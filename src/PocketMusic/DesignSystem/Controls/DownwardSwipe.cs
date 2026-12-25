@@ -94,7 +94,7 @@ internal sealed class DownwardSwipe
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_pointer is not null || !e.GetCurrentPoint(_surface).Properties.IsLeftButtonPressed || !_canStart(e)) return;
+        if (_pointer is not null || !Touch.Is(e) || !e.GetCurrentPoint(_surface).Properties.IsLeftButtonPressed || !_canStart(e)) return;
         Reset();
         _pointer = e.Pointer;
         _start = Position(e);

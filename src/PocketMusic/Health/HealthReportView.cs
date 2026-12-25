@@ -132,9 +132,10 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
         : HealthReportState.Data;
 
     /// <summary>
-    /// Where «Исправлять названия и обложки» stands, or <see langword="null"/> where the work is not there.
+    /// Where «Исправлять названия и обложки» stands, or <see langword="null"/> where the work is not there:
+    /// on a computer the folder is the owner's own, and its files are not renamed.
     /// </summary>
-    internal HealthTidyState? Tidy => background is null ? null
+    internal HealthTidyState? Tidy => background is null || !HostFeatures.Current.IsPhone ? null
         : !background.Switches.Tidy ? HealthTidyState.Off
         : !(Report?.TidyDue ?? LastTidyDue) ? HealthTidyState.Tidy
         : (Report is { } report ? !report.Analysis.Complete : LastAnalysisPending) ? HealthTidyState.Analyzing : HealthTidyState.Due;
@@ -361,6 +362,9 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
                 return;
             }
 
+            // What only the analysis of the sound can tell would be waited for forever where there is none.
+            if (!HostFeatures.Current.AnalyzesMusic)
+                report = report with { Counts = [.. report.Counts.Where(count => !count.NeedsAnalysis)], Analysis = new(0, 0) };
             Report = report;
             _batches = batches;
             Failed = false;

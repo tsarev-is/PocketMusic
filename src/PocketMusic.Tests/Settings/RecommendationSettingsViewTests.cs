@@ -33,7 +33,7 @@ public sealed class RecommendationSettingsViewTests
             Rig = rig;
             var playback = new CoordinatorPlayback();
             Messages = new SnackbarQueue(playback.Clock, new DesignBehaviorTests.Timeout());
-            var actions = new RecommendationActions(rig.Reactions, rig.Exposures, rig.Session, rig.Settings, playback, Messages, NullLogger<RecommendationActions>.Instance);
+            var actions = new RecommendationActions(rig.Reactions, rig.Exposures, rig.Settings, playback, Messages, NullLogger<RecommendationActions>.Instance);
             Model = new RecommendationSettingsViewModel(actions, new TasteReset(rig.Affinities, rig.Graph), Navigator, Messages);
             Sheets = new SheetHost { Page = content(Model) };
             _window = DesignTestApp.Show(Sheets);

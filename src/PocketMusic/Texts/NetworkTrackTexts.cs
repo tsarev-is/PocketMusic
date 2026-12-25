@@ -17,14 +17,13 @@ public static class NetworkTrackTexts
     internal static string SwitchedOff => Strings.NetworkTracks_SwitchedOff;
     internal static string Download => Strings.NetworkTracks_Download;
     internal static string Wish => Strings.NetworkTracks_Wish;
-    internal static string Why => Strings.NetworkTracks_Why;
     internal static string WifiAndMobile => Strings.NetworkTracks_WifiAndMobile;
     internal static string WifiOnly => Strings.NetworkTracks_WifiOnly;
     internal static string Off => Strings.NetworkTracks_Off;
     internal static string Cache => Strings.NetworkTracks_Cache;
-    internal static string CacheHint => Strings.NetworkTracks_CacheHint;
+    internal static string CacheHint => HostFeatures.Current.IsPhone ? Strings.NetworkTracks_CacheHint : Strings.NetworkTracks_CacheHintComputer;
     internal static string KeepReplayed => Strings.NetworkTracks_KeepReplayed;
-    internal static string KeepReplayedHint => Strings.NetworkTracks_KeepReplayedHint;
+    internal static string KeepReplayedHint => HostFeatures.Current.IsPhone ? Strings.NetworkTracks_KeepReplayedHint : Strings.NetworkTracks_KeepReplayedHintComputer;
     internal static string Offline => Strings.NetworkTracks_Offline;
 
     /// <summary>
@@ -33,7 +32,7 @@ public static class NetworkTrackTexts
     internal static string Loading => Strings.NetworkTracks_Loading;
 
     /// <summary>
-    /// Names a value of «Новое из сети».
+    /// Names a value of «Новое из сети». A computer has no mobile network to tell apart: there it is only on or off.
     /// </summary>
     /// <param name="mode">
     /// The value.
@@ -43,8 +42,9 @@ public static class NetworkTrackTexts
     /// </returns>
     public static string Mode(NetworkTrackMode mode) => mode switch
     {
-        NetworkTrackMode.WifiOnly => WifiOnly,
         NetworkTrackMode.Off => Off,
+        _ when !HostFeatures.Current.IsPhone => Strings.NetworkTracks_On,
+        NetworkTrackMode.WifiOnly => WifiOnly,
         _ => WifiAndMobile,
     };
 

@@ -128,6 +128,27 @@ public interface ILibraryCommands
     Task RestoreTracksAsync(IReadOnlyList<long> trackIds);
 
     /// <summary>
+    /// Puts tracks into the trash, or takes them out of it, as another device decided it.
+    /// </summary>
+    /// <param name="trackIds">
+    /// The tracks.
+    /// </param>
+    /// <param name="trash">
+    /// Into the trash, not out of it.
+    /// </param>
+    /// <param name="allows">
+    /// Asked about each track in the transaction of the change: what the owner did to it meanwhile stays.
+    /// </param>
+    /// <param name="done">
+    /// Told of each changed track in the same transaction.
+    /// </param>
+    /// <returns>
+    /// The tracks that were changed.
+    /// </returns>
+    Task<IReadOnlyList<long>> MoveTracksAsync(IReadOnlyList<long> trackIds, bool trash, Func<SqliteConnection, long, bool> allows, Action<SqliteConnection, long> done) =>
+        throw new NotSupportedException();
+
+    /// <summary>
     /// Undoes a restore using the track's original trash timestamp, while the track is still active.
     /// </summary>
     Task UndoRestoreTrackAsync(long trackId, DateTimeOffset? trashedAt);
@@ -195,6 +216,7 @@ public sealed class LibraryCommands : ILibraryCommands
     /// <inheritdoc />
     public async Task<LibraryUndo> ChangeVisibilityAsync(IReadOnlyList<long> trackIds, bool trash, long? albumToHide = null)
     {
+        if (trash) await _scanner.NameFilesAsync(trackIds).ConfigureAwait(false);
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var result = await _writer.ExecuteAsync(c =>
         {
@@ -301,15 +323,26 @@ public sealed class LibraryCommands : ILibraryCommands
     }
 
     /// <inheritdoc />
-    public Task TrashTracksAsync(IReadOnlyList<long> trackIds)
+    public async Task TrashTracksAsync(IReadOnlyList<long> trackIds)
     {
-        return UpdateTracksAsync(trackIds, "state = 'trashed', trashed_at = @now", "state = 'active'", LibraryChangeKind.Trashed);
+        await _scanner.NameFilesAsync(trackIds).ConfigureAwait(false);
+        await UpdateTracksAsync(trackIds, Trashed, "state = 'active'", LibraryChangeKind.Trashed).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public Task RestoreTracksAsync(IReadOnlyList<long> trackIds)
     {
-        return UpdateTracksAsync(trackIds, "state = 'active', trashed_at = NULL", "state = 'trashed'", LibraryChangeKind.Restored);
+        return UpdateTracksAsync(trackIds, Restored, "state = 'trashed'", LibraryChangeKind.Restored);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<long>> MoveTracksAsync(IReadOnlyList<long> trackIds, bool trash, Func<SqliteConnection, long, bool> allows,
+        Action<SqliteConnection, long> done)
+    {
+        if (!trash)
+            return await UpdateTracksAsync(trackIds, Restored, "state = 'trashed'", LibraryChangeKind.Restored, allows, done).ConfigureAwait(false);
+        await _scanner.NameFilesAsync(trackIds).ConfigureAwait(false);
+        return await UpdateTracksAsync(trackIds, Trashed, "state = 'active'", LibraryChangeKind.Trashed, allows, done).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -389,11 +422,15 @@ public sealed class LibraryCommands : ILibraryCommands
         return TrashTracksAsync([trackId]);
     }
 
-    private async Task UpdateTracksAsync(IReadOnlyList<long> trackIds, string set, string condition, LibraryChangeKind kind)
+    private const string Trashed = "state = 'trashed', trashed_at = @now";
+    private const string Restored = "state = 'active', trashed_at = NULL";
+
+    private async Task<IReadOnlyList<long>> UpdateTracksAsync(IReadOnlyList<long> trackIds, string set, string condition, LibraryChangeKind kind,
+        Func<SqliteConnection, long, bool>? allows = null, Action<SqliteConnection, long>? done = null)
     {
         if (trackIds.Count == 0)
         {
-            return;
+            return [];
         }
 
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
@@ -401,10 +438,19 @@ public sealed class LibraryCommands : ILibraryCommands
         {
             var (list, parameters) = Sql.InList(trackIds);
             var ids = c.Query($"SELECT id FROM track WHERE id IN {list} AND {condition}", r => r.GetInt64(0), parameters);
+            if (allows is not null)
+            {
+                ids.RemoveAll(id => !allows(c, id));
+            }
+
             if (ids.Count > 0)
             {
                 var (changedList, changedParameters) = Sql.InList(ids, "c");
                 c.Execute($"UPDATE track SET {set} WHERE id IN {changedList}", [.. changedParameters, ("@now", now)]);
+                if (done is not null)
+                {
+                    ids.ForEach(id => done(c, id));
+                }
             }
 
             if (kind is LibraryChangeKind.Hidden or LibraryChangeKind.Trashed)
@@ -412,6 +458,7 @@ public sealed class LibraryCommands : ILibraryCommands
             return ids;
         }).ConfigureAwait(false);
         _events.Raise(new LibraryChange(changed, kind));
+        return changed;
     }
 
     private async Task UpdateReleaseAsync(long releaseId, string set, LibraryChangeKind kind, bool assemble = false)

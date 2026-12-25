@@ -52,7 +52,7 @@ public sealed partial class LibraryScreen
             Section.Playlists => Strings.EmptyPlaylists,
             Section.Folders => Strings.LibEmptyFolders,
             _ => Strings.LibEmptyTracks,
-        }, Strings.LibEmptyHint, Strings.LibAddFiles, actions.Shell?.ImportEntry?.AddFilesCommand);
+        }, HostFeatures.Current.IsPhone ? Strings.LibEmptyHint : Strings.LibEmptyHintComputer, Strings.LibAddFiles, actions.Shell?.ImportEntry?.AddFilesCommand);
     }
 
     private async Task<bool> AddOverview(PagedItems items, bool overview, bool noPlaylists)
@@ -92,7 +92,8 @@ public sealed partial class LibraryScreen
             }));
         }
         if (overview && !itemsHaveMusic && likes == 0 && actions.Shell?.ImportEntry is { } entry)
-            items.Add(new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle, Strings.LibraryEmptyText, Strings.LibAddFiles, entry.AddFilesCommand));
+            items.Add(new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle,
+                HostFeatures.Current.IsPhone ? Strings.LibraryEmptyText : Strings.LibraryEmptyTextComputer, Strings.LibAddFiles, entry.AddFilesCommand));
         return emptyPlaylists;
     }
 
@@ -394,8 +395,13 @@ public sealed partial class LibraryScreen
             }
         }
         else
-            items.Add(PlaybackButtons.Create(GetValue(FontScaleProperty) >= 1.5,
-                shuffle => actions.Run(() => actions.PlayAsync(PlaySpec(), info.Title, shuffle: shuffle))));
+        {
+            var playback = PlaybackButtons.Create(GetValue(FontScaleProperty) >= 1.5,
+                shuffle => actions.Run(() => actions.PlayAsync(PlaySpec(), info.Title, shuffle: shuffle)));
+            if (!HostFeatures.Current.IsPhone) PlaybackButtons.KeepToLabels(playback, true);
+            items.Add(playback);
+        }
+
         if (model.Target is FolderRef f)
         {
             var folders = new ListSpec(Section.Folders, new(ListSort.Name), model.Query, Folder: f.Path);
@@ -418,7 +424,7 @@ public sealed partial class LibraryScreen
             radio.Name = "ArtistRadio";
             buttons.Children.Add(radio);
         }
-        if (buttons.Children.Count > 0) header.Children.Add(buttons);
+        if (buttons.Children.Count > 0) header.Details.Children.Add(buttons);
         ApplyHeaderColor(header, cover);
         return header;
     }
@@ -448,9 +454,9 @@ public sealed partial class LibraryScreen
         var state = (ShownPart(info) with { Tracks = 0, Duration = 0 }, await CoversOfAsync(info), saved, excluded, CompactPlayback);
         var playlist = (LibraryHeader)Keep("playlist", state, () =>
         {
-            var result = new LibraryHeader(this, info, ArtSlot(info, 144), metadata, saved);
-            if (info.Subtitle.Length > 0) result.Children.Add(Ui.Text(info.Subtitle, "Body", 4));
-            if (excluded) result.Children.Add(Ui.Text(RecommendationTexts.PlaylistExcluded, "Subhead", 3));
+            var result = new LibraryHeader(this, info, ArtSlot(info, HostFeatures.Current.IsPhone ? 144 : 200), metadata, saved);
+            if (info.Subtitle.Length > 0) result.Details.Children.Add(Ui.Text(info.Subtitle, "Body", 4));
+            if (excluded) result.Details.Children.Add(Ui.Text(RecommendationTexts.PlaylistExcluded, "Subhead", 3));
             var buttons = new WrapPanel { ItemSpacing = 16 };
             if (model.Smart)
                 buttons.Children.Add(Ui.Button(LibraryLabels.Action(LibraryAction.EditRules),
@@ -460,7 +466,7 @@ public sealed partial class LibraryScreen
                 buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit, "link"));
                 buttons.Children.Add(Ui.Button(Strings.LibAddTracks, () => actions.Open(new AddTracksRef(info.Id, info.Title)), "link"));
             }
-            if (buttons.Children.Count > 0) result.Children.Add(buttons);
+            if (buttons.Children.Count > 0) result.Details.Children.Add(buttons);
             return result;
         });
         items.WhenShown(() =>
@@ -474,7 +480,7 @@ public sealed partial class LibraryScreen
     }
 
     // The accent of the header and the backdrop of the page follow the cover of the album or the photo of the artist.
-    private void ApplyHeaderColor(StackPanel header, string? cover)
+    private void ApplyHeaderColor(Control header, string? cover)
     {
         var scope = (Application.Current as App)?.Theme.ForScreen(header);
         if (cover != null && Ui.Service<IArtworkPalette>() is { } palette && Ui.Service<Core.Library.Artwork.ThumbnailCache>() is { } thumbnails)

@@ -535,7 +535,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
 
         lock (_timerGate)
         {
-            if (_playing.IsPlaying || _presence is { IsVisible: true })
+            if (_presence?.HoldsWork(_playing.IsPlaying) ?? _playing.IsPlaying)
             {
                 _coversWait |= anew;
                 return;

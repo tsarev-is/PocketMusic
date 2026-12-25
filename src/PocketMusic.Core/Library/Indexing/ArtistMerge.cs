@@ -315,6 +315,10 @@ internal static class ArtistMerge
                 SELECT 'artist',@to,kind,created_at_utc,surface,context_track_id FROM feedback
                 WHERE target_type='artist' AND target_id=@from
                 ON CONFLICT(target_type,target_id,kind) DO UPDATE SET created_at_utc=min(created_at_utc,excluded.created_at_utc);
+            """, ("@from", from), ("@to", to), ("@basis", basis));
+        foreach (var kind in new[] { "like", "never" })
+            Sync.SyncChanges.Carry(c, Sync.SyncChanges.Feedback, $"artist:{kind}:{from}", $"artist:{kind}:{to}");
+        c.Execute("""
             DELETE FROM feedback WHERE target_type='artist' AND target_id=@from;
             UPDATE taste_signal SET target_id=@to WHERE target_type='artist' AND target_id=@from;
             UPDATE artist AS dst SET followed=1,follow_auto_download=src.follow_auto_download,follow_types=src.follow_types,

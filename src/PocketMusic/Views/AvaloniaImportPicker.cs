@@ -32,4 +32,13 @@ public sealed class AvaloniaImportPicker : IImportPicker
             .Select(file => new PickedFile(file.Path.IsAbsoluteUri ? file.Path.AbsoluteUri : file.Path.OriginalString, file.Name, null))
             .ToList();
     }
+
+    /// <inheritdoc />
+    public async Task<string?> PickFolderAsync()
+    {
+        if (Window.Top?.StorageProvider is not { CanPickFolder: true } storage)
+            return null;
+        var folders = await storage.OpenFolderPickerAsync(new());
+        return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+    }
 }

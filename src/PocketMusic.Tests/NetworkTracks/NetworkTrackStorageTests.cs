@@ -190,9 +190,8 @@ public sealed class NetworkTrackAdoptionTests
         Assert.That(rig.Library.Count("SELECT count(*) FROM taste_signal s JOIN artist a ON a.id = s.target_id WHERE s.target_type = 'artist' AND a.name = 'Другой'"), Is.Zero);
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task NeverTakesATrackOutOfAnEditionThatIsOutAlready(bool artist)
+    [Test]
+    public async Task NeverTakesATrackOutOfAnEditionThatIsOutAlready()
     {
         await using var rig = await EditionRig.CreateAsync();
         var network = await rig.Taste.NetworkTrackAsync("Песня", "Чужой", id: "abc");
@@ -206,8 +205,7 @@ public sealed class NetworkTrackAdoptionTests
         var catalogue = new Core.Playback.LibraryPlaybackCatalogue(rig.Taste.Library.Database, rig.Taste.Library.Storage, rig.Taste.Library.Scanner, new Core.Platform.LocalFileSystem());
         Assert.That(catalogue.GetTracks([network])[network].IsRefused, Is.False);
 
-        var target = artist ? (await rig.Taste.Reactions.TargetsAsync(network))!.Artists.Single() : new(Core.Recommendations.Signals.FeedbackTargetType.Recording, network, "Песня");
-        await rig.Taste.Reactions.NeverAsync(target, "mix", network);
+        await rig.Taste.Reactions.NeverAsync(new(Core.Recommendations.Signals.FeedbackTargetType.Recording, network, "Песня"), "mix", network);
 
         Assert.That((await rig.Store.OpenAsync(1))!.Rows.Select(r => r.Title), Is.EqualTo(new[] { "Другая" }));
         var tracks = catalogue.GetTracks([network, -2]);

@@ -3,21 +3,37 @@ using System.Xml;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Podcasts;
 
-public sealed record PodcastsRef : NavRef;
+/// <summary>
+/// The podcasts.
+/// </summary>
+/// <param name="Link">
+/// The address to offer a subscription to; <see langword="null"/> opens the page as it is.
+/// </param>
+public sealed record PodcastsRef(string? Link = null) : NavRef;
 public sealed record PodcastRef(long Id) : NavRef;
-public sealed record PodcastSearchRef : NavRef;
+
+/// <summary>
+/// The search of podcasts.
+/// </summary>
+/// <param name="Channels">
+/// Whether channels of YouTube are looked for.
+/// </param>
+public sealed record PodcastSearchRef(bool Channels = false) : NavRef;
 
 public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh refresh, PodcastDownloads downloads,
     PodcastSearchClient search, PodcastConsent consent, TimeProvider time, ILogger<PodcastViewModel> logger,
-    INavigator? navigation = null, IPodcastPlayback? player = null, IStorageAccess? access = null, IPublishFileSystem? files = null) : ObservableObject
+    INavigator? navigation = null, IPodcastPlayback? player = null, IStorageAccess? access = null, IPublishFileSystem? files = null,
+    VideoPodcasts? videos = null) : ObservableObject
 {
     internal PodcastConsent Consent => consent;
     internal TimeProvider Time => time;
@@ -31,10 +47,58 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
     internal string Message { get; private set; } = "";
     private int _actions;
     private bool _refreshing;
+
+    // The visit whose refresh reads the lists of channels now.
+    private CancellationTokenSource? _reading;
     private Dictionary<Uri, Uri> _moved = [];
     internal bool Busy => _actions > 0 || _refreshing;
     internal event Action<Episode>? EpisodeChanged;
-    internal bool SearchingAllowed => consent.Main.Enabled && consent.Search.Enabled;
+    internal bool SearchingAllowed => consent.Main.Enabled && (SearchChannels ? AreVideosAllowed : consent.Search.Enabled);
+
+    /// <summary>
+    /// Whether the search looks for channels of YouTube.
+    /// </summary>
+    internal bool SearchChannels { get; private set; }
+
+    /// <summary>
+    /// Whether YouTube may be asked.
+    /// </summary>
+    internal bool AreVideosAllowed => videos is not null && consent.AreVideosAllowed;
+
+    /// <summary>
+    /// Whether the last action needs YouTube, which is switched off.
+    /// </summary>
+    internal bool NeedsYouTube { get; private set; }
+
+    /// <summary>
+    /// The podcast whose page is open.
+    /// </summary>
+    internal Podcast? Current => Show is { } id ? Shows.FirstOrDefault(show => show.Id == id) : null;
+
+    /// <summary>
+    /// Whether older videos of the open channel can be loaded.
+    /// </summary>
+    internal bool HasOlder => AreVideosAllowed && Current is { IsVideos: true } show && videos!.HasOlder(show);
+
+    /// <summary>
+    /// Whether older videos are loading.
+    /// </summary>
+    internal bool IsLoadingOlder { get; private set; }
+
+    /// <summary>
+    /// Why the last loading of older videos failed; empty when it did not.
+    /// </summary>
+    internal string OlderMessage { get; private set; } = "";
+
+    /// <summary>
+    /// The loading of older videos has begun or ended; the episodes that were there stay.
+    /// </summary>
+    internal event Action? OlderChanged;
+
+    // The page opened marks everything as seen, while its rows still show what was new.
+    private long? _lookedBefore;
+    private bool _isReading;
+    private bool _isStale;
     internal static string Offline => Strings.Podcasts_Offline;
     internal static string Unavailable => Strings.Podcasts_Unavailable;
     private CancellationTokenSource? _lifetime;
@@ -46,24 +110,65 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
         _lifetime = new CancellationTokenSource();
         consent.Main.Changed += ConsentChanged;
         consent.Search.Changed += ConsentChanged;
+        consent.SourceToggled += SourceToggled;
         if (!SearchPage)
         {
             downloads.Changed += DownloadChanged;
             store.ProgressChanged += ProgressChanged;
         }
+        RefreshedFeeds? feeds = null;
         await RunAsync(async token =>
         {
             await Task.WhenAll(consent.Main.Ready, consent.Search.Ready).WaitAsync(token);
             await ReadAsync(token);
-            if (consent.Main.Enabled && !SearchPage && Show is null && !await refresh.RefreshAsync(false, token))
-                Message = Offline;
+            if (consent.Main.Enabled && !SearchPage && Show is null)
+                feeds = await RefreshFeedsAsync(false, token);
+            // A channel from a file or a backup has only what its feed tells: the rest is read when it is opened first.
+            if (AreVideosAllowed && Current is { IsVideos: true } show && !Episodes.Any(item => item.PodcastId == show.Id && item.Duration > 0))
+                await videos!.CompleteAsync(show, token);
         }, Offline, refreshing: true);
+        await ReadListsAsync(feeds);
+    }
+
+    private async Task<RefreshedFeeds> RefreshFeedsAsync(bool force, CancellationToken token)
+    {
+        var feeds = await refresh.RefreshFeedsAsync(force, token);
+        if (!feeds.IsComplete)
+            Message = Offline;
+        return feeds;
+    }
+
+    // The lists of channels can take minutes. The page is not busy meanwhile, and the podcasts can be refreshed again.
+    private async Task ReadListsAsync(RefreshedFeeds? feeds)
+    {
+        if (feeds is not { Lists.Count: > 0 } || _lifetime is not { } life || _reading == life)
+            return;
+        _reading = life;
+        try
+        {
+            var isComplete = await refresh.ReadListsAsync(feeds with { IsComplete = true }, life.Token);
+            await ReadAsync(life.Token);
+            if (isComplete || _lifetime != life)
+                return;
+            Message = Offline;
+            OnPropertyChanged("");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            logger.LogInformation($"The lists of the channels could not be read ({ex.GetType().Name}).");
+        }
+        finally
+        {
+            if (_reading == life)
+                _reading = null;
+        }
     }
 
     internal void Leave()
     {
         consent.Main.Changed -= ConsentChanged;
         consent.Search.Changed -= ConsentChanged;
+        consent.SourceToggled -= SourceToggled;
         downloads.Changed -= DownloadChanged;
         store.ProgressChanged -= ProgressChanged;
         _lifetime?.Cancel();
@@ -71,9 +176,15 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
         _lifetime = null;
         Results = [];
         Message = "";
+        NeedsYouTube = false;
+        OlderMessage = "";
+        IsLoadingOlder = false;
+        _lookedBefore = null;
         _actions = 0;
         _refreshing = false;
     }
+
+    private void SourceToggled(object? sender, ServiceToggledEventArgs args) => ConsentChanged(sender, args);
 
     private void ConsentChanged(object? sender, EventArgs args) => Dispatcher.UIThread.Post(() =>
     {
@@ -84,6 +195,8 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
             Results = [];
             Message = "";
         }
+        if (AreVideosAllowed)
+            NeedsYouTube = false;
         OnPropertyChanged("");
         if (sender == consent.Main && consent.Main.Enabled && !SearchPage)
             _ = RefreshAsync(false);
@@ -103,11 +216,22 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
 
     private void DownloadChanged() => Dispatcher.UIThread.Post(async () =>
     {
-        if (_lifetime is not { } life)
+        // Several episodes put in the queue at once need one reading.
+        _isStale = true;
+        if (_isReading)
             return;
-        try { await ReadAsync(life.Token); }
+        _isReading = true;
+        try
+        {
+            while (_isStale && _lifetime is { } life)
+            {
+                _isStale = false;
+                await ReadAsync(life.Token);
+            }
+        }
         catch (OperationCanceledException) { }
         catch (Exception ex) { logger.LogInformation("Cannot update episode rows ({Type}).", ex.GetType().Name); }
+        finally { _isReading = false; }
     });
 
     private async Task ReadAsync(CancellationToken token)
@@ -117,8 +241,25 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
             _moved = await store.MovedAsync(token);
         if (!SearchPage)
             Episodes = await store.EpisodesAsync(token);
+        if (Current is { IsVideos: true } show)
+        {
+            _lookedBefore ??= show.LookedAt;
+            if (show.Fresh > 0)
+                await store.LookedAsync(show.Id);
+        }
         OnPropertyChanged("");
     }
+
+    /// <summary>
+    /// Whether the video has appeared since the owner last looked.
+    /// </summary>
+    /// <param name="item">
+    /// The episode.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> on the page of its channel only.
+    /// </returns>
+    internal bool IsFresh(Episode item) => item is { IsNew: true, Arrived: { } arrived } && arrived > _lookedBefore;
 
     internal async Task RunAsync(Func<CancellationToken, Task> action, string error, bool finding = false,
         bool refreshing = false, bool link = false)
@@ -131,6 +272,7 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
         else
             _actions++;
         Message = "";
+        NeedsYouTube = false;
         OnPropertyChanged("");
         try
         {
@@ -143,8 +285,18 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
             logger.LogInformation("Podcast action failed ({Type}).", ex.GetType().Name);
             if (token.IsCancellationRequested || finding && !SearchingAllowed)
                 return;
-            Message = finding && ex is InvalidDataException or JsonException ? Unavailable
-                : link && ex is InvalidDataException or XmlException ? Strings.Podcasts_NoFeed : error;
+            if (ex is OutboundServiceDisabledException && consent.Main.Enabled && !consent.AreVideosAllowed)
+            {
+                NeedsYouTube = true;
+                return;
+            }
+            Message = ex switch
+            {
+                VideoException when finding => Strings.Podcasts_ChannelsUnavailable,
+                VideoException { Reason: var reason } => VideoTexts.ChannelFailure(reason),
+                _ => finding && ex is InvalidDataException or JsonException ? SearchChannels ? Strings.Podcasts_ChannelsUnavailable : Unavailable
+                    : link && ex is InvalidDataException or XmlException ? Strings.Podcasts_NoFeed : error,
+            };
         }
         finally
         {
@@ -159,26 +311,77 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
         }
     }
 
-    internal Task RefreshAsync(bool force) => RunAsync(async token =>
+    internal async Task RefreshAsync(bool force)
     {
-        if (!await refresh.RefreshAsync(force, token))
-            Message = Offline;
-    }, Offline, refreshing: true);
+        RefreshedFeeds? feeds = null;
+        await RunAsync(async token => feeds = await RefreshFeedsAsync(force, token), Offline, refreshing: true);
+        await ReadListsAsync(feeds);
+    }
 
     internal Task FindAsync(string text)
     {
         if (Busy || !SearchingAllowed || string.IsNullOrWhiteSpace(text))
             return Task.CompletedTask;
         Results = [];
+        var channels = SearchChannels;
         return RunAsync(async token =>
         {
-            var rows = await search.FindAsync(text, token);
-            if (token.IsCancellationRequested || !SearchingAllowed)
+            var rows = channels ? await videos!.FindAsync(text, token) : await search.FindAsync(text, token);
+            if (token.IsCancellationRequested || !SearchingAllowed || channels != SearchChannels)
                 return;
             Results = rows;
             if (rows.Count == 0)
                 Message = Strings.Podcasts_NothingFound;
         }, Strings.Podcasts_FindFailed, finding: true);
+    }
+
+    /// <summary>
+    /// Chooses what the search looks for.
+    /// </summary>
+    /// <param name="channels">
+    /// Whether it is channels of YouTube.
+    /// </param>
+    internal void SearchFor(bool channels)
+    {
+        SearchChannels = channels;
+        Results = [];
+        Message = "";
+        NeedsYouTube = false;
+        OnPropertyChanged("");
+    }
+
+    /// <summary>
+    /// Loads the next older videos of the open channel.
+    /// </summary>
+    /// <returns>
+    /// The loading.
+    /// </returns>
+    internal async Task OlderAsync()
+    {
+        if (_lifetime is not { } life || IsLoadingOlder || !HasOlder || Current is not { } show)
+            return;
+        IsLoadingOlder = true;
+        OlderMessage = "";
+        OlderChanged?.Invoke();
+        try
+        {
+            await videos!.OlderAsync(show, life.Token);
+            Episodes = await store.EpisodesAsync(life.Token);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            logger.LogInformation($"Older videos could not be loaded ({ex.GetType().Name}).");
+            if (_lifetime == life)
+                OlderMessage = ex is VideoException { Reason: var reason } ? VideoTexts.ChannelFailure(reason) : Strings.Podcasts_OlderFailed;
+        }
+        finally
+        {
+            if (_lifetime == life)
+            {
+                IsLoadingOlder = false;
+                OlderChanged?.Invoke();
+            }
+        }
     }
 
     // A feed that has moved is saved under its new address, while the search still gives the old one.
@@ -191,9 +394,14 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
     internal Task ImportAsync(IReadOnlyList<Subscription> list) => RunAsync(async token =>
     {
         // Once confirmed, the import belongs to the owner even after the page closes.
-        var complete = await refresh.ImportAsync(list);
-        if (!token.IsCancellationRequested)
-            Message = complete ? Strings.Podcasts_Imported : Strings.Podcasts_ImportedPartly;
+        var result = await refresh.ImportAsync(list);
+        if (token.IsCancellationRequested)
+            return;
+        var added = result.LeftOut.Count == list.Count ? "" : result.IsComplete ? Strings.Podcasts_Imported : Strings.Podcasts_ImportedPartly;
+        var names = string.Join(", ", result.LeftOut);
+        NeedsYouTube = result.LeftOut.Count > 0 && !AreVideosAllowed;
+        var leftOut = result.LeftOut.Count == 0 ? "" : Loc.Format(NeedsYouTube ? Strings.Podcasts_ImportNeedsYouTube : Strings.Podcasts_ImportNotFound, names);
+        Message = string.Join('\n', new[] { added, leftOut }.Where(text => text.Length > 0));
     }, Strings.Podcasts_ImportFailed);
 
     internal Task ResetAsync(Episode item) => RunAsync(async _ =>
@@ -223,11 +431,12 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
     }, Strings.Podcasts_ExportFailed);
 
     internal Task PlayAsync(Episode item, PodcastSegment segment) => RunAsync(_ =>
-        player?.StartEpisode(item.Id, segment) ?? Task.CompletedTask, Strings.Podcasts_PlayFailed);
+        item is { Video: not null, Downloaded: false } && consent.Main.Enabled && !AreVideosAllowed ? throw new OutboundServiceDisabledException()
+            : player?.StartEpisode(item.Id, segment) ?? Task.CompletedTask, Strings.Podcasts_PlayFailed);
 
-    internal Task DownloadAsync(Episode item) => RunAsync(async _ =>
+    internal Task DownloadAsync(params IReadOnlyList<Episode> items) => RunAsync(async _ =>
     {
-        if (!await downloads.EnqueueAsync(item))
+        if (!await downloads.EnqueueAsync(items))
             Message = Strings.Podcasts_DownloadRetry;
     }, Strings.Podcasts_DownloadFailed);
 }

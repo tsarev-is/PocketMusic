@@ -20,6 +20,10 @@ internal sealed class MoreSettingsView : SettingsPageView
         about.Description = Strings.Settings_AboutHint;
         var background = Link(BackgroundTexts.Title, new SettingsBackgroundRef(), Icons.Refresh);
         background.Description = BackgroundTexts.Hint;
+        // The jobs of the system and the search through the shared storage are things of a phone.
+        background.IsVisible = HostFeatures.Current.IsPhone;
+        var findMusic = Link(Strings.SettingsFindMusic, new SettingsFolderSearchRef(), Icons.Folder);
+        findMusic.IsVisible = HostFeatures.Current.IsPhone;
         var bottom = new SettingsCard(background, about);
         if (model.CarMode is { } car)
         {
@@ -31,8 +35,8 @@ internal sealed class MoreSettingsView : SettingsPageView
             bottom.Children.Insert(0, row);
         }
 
-        Content = SettingsLayout.CardPage(Strings.Settings_More,
-            new SettingsCard(Link(Strings.SettingsFindMusic, new SettingsFolderSearchRef(), Icons.Folder),
+        Content = SettingsLayout.CardPage(Strings.Settings_More, WindowCard(),
+            new SettingsCard(findMusic,
                 Link(HistoryImportTexts.SettingsEntry, new HistoryImportRef(), Icons.UploadFile)),
             new SettingsCard(Link(HealthTexts.Title, new HealthReportRef(), Icons.FactCheck), hidden),
             bottom);
@@ -43,5 +47,39 @@ internal sealed class MoreSettingsView : SettingsPageView
         {
             if (property is null or nameof(SettingsViewModel.Usage)) RenderUsage();
         });
+    }
+
+    // The window of a computer: what its cross does, and whether the app is there from the start.
+    private SettingsCard WindowCard()
+    {
+        if (Ui.Service<IWindowBehavior>() is not { } window) return new SettingsCard { IsVisible = false };
+        SettingsRow closing = null!;
+        closing = new SettingsRow(Strings.Window_Closing, Strings.SettingsOpen, () => OpenChoice(closing, Strings.Window_Closing, window.StaysInTray, Label, [true, false], stays =>
+        {
+            window.StaysInTray = stays;
+            closing.Value = Label(stays);
+            return Task.CompletedTask;
+        })) { Name = "WindowClosing", Icon = Icons.Close, Value = Label(window.StaysInTray), Description = Strings.Window_ClosingHint };
+        SettingsRow icon = null!;
+        icon = new SettingsRow(Strings.Window_TrayIcon, Strings.SettingsOpen, () => OpenChoice(icon, Strings.Window_TrayIcon, window.HasPlainTrayIcon, Look, [true, false], plain =>
+        {
+            window.HasPlainTrayIcon = plain;
+            icon.Value = Look(plain);
+            return Task.CompletedTask;
+        })) { Name = "WindowTrayIcon", Icon = Icons.Palette, Value = Look(window.HasPlainTrayIcon) };
+        SettingsRow start = null!;
+        start = Toggle(Strings.Window_StartsWithSystem, () =>
+        {
+            window.StartWithSystem(!window.StartsWithSystem);
+            start.IsOn = window.StartsWithSystem;
+        });
+        start.Name = "WindowAutostart";
+        start.Icon = Icons.PlayArrow;
+        start.Description = Strings.Window_StartsWithSystemHint;
+        start.IsOn = window.StartsWithSystem;
+        return new SettingsCard(closing, icon, start);
+
+        static string Look(bool plain) => plain ? Strings.Window_TrayIconPlain : Strings.Window_TrayIconColor;
+        static string Label(bool stays) => stays ? Strings.Window_ToTray : Strings.Window_Quit;
     }
 }

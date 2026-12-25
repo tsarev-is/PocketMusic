@@ -183,7 +183,7 @@ public sealed class LibraryEditTests
         Assert.That(track[3], Is.EqualTo(new[] { LibraryAction.Hide, LibraryAction.Trash }));
         Assert.That(TrackMenuBuilder.Build("visible", false, true, false, false, false, reactions: true)[3],
             Is.EqualTo(new[] { LibraryAction.LessLike, LibraryAction.Hide, LibraryAction.Trash }),
-            "«Меньше такого» stands before «Скрыть» and «В корзину»");
+            "«Не рекомендовать такое» stands before «Скрыть» and «В корзину»");
         Assert.That(TrackMenuBuilder.Build("visible", false, true, false, true, false, hideOthers: true)[3],
             Is.EqualTo(new[] { LibraryAction.Hide, LibraryAction.HideOthers, LibraryAction.Trash }));
         Assert.That(ObjectMenuBuilder.Build(Section.Albums, false, hidden: true).Single(), Is.EqualTo(new[] { LibraryAction.Unhide }));

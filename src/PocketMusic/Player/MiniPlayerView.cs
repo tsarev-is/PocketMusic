@@ -2,12 +2,15 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Presentation.Color;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -118,9 +121,21 @@ public sealed class MiniPlayerView : Border
         };
         _open.Click += (_, _) =>
         {
-            if (!Swipe.ConsumeClick())
-                model.Open();
+            if (Swipe.ConsumeClick())
+                return;
+            if (!IsTinted && Toggle is { } toggle) toggle();
+            else model.Open();
         };
+
+        // The surface answers for everything on it and lets no part of its content hear the mouse: the artist is found by the place.
+        _open.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (ArtistRequested is not { } open || !IsOnArtist(e) || !e.GetCurrentPoint(_open).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            open();
+        }, RoutingStrategies.Tunnel);
+        _open.PointerMoved += (_, e) => PointAtArtist(IsOnArtist(e));
+        _open.PointerExited += (_, _) => PointAtArtist(false);
 
         _playPause.Click += (_, _) =>
         {
@@ -171,6 +186,43 @@ public sealed class MiniPlayerView : Border
     internal Artwork Cover => _cover;
 
     /// <summary>
+    /// Gets or sets what a press does in the bar of a wide window, which stays under the full player.
+    /// </summary>
+    internal Action? Toggle { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the view colors its own background after the cover and draws the line of the position.
+    /// </summary>
+    internal bool IsTinted
+    {
+        get => _tinted;
+        set
+        {
+            if (_tinted == value) return;
+            _tinted = value;
+            _progress.IsVisible = value;
+            // In a wide window this is the left end of the bar: what plays, with a larger cover. The controls stand in the middle of it.
+            MaxHeight = value ? MaxHeightAtLargeFont : double.PositiveInfinity;
+            _cover.Width = _cover.Height = value ? CoverSize : WideCoverSize;
+            PointAtArtist(false);
+            ShowButtons();
+            UpdateTint();
+        }
+    }
+
+    private bool _tinted = true;
+
+    // Only the letters of the name, not the rest of its line.
+    private bool IsOnArtist(PointerEventArgs e) => !IsTinted && ArtistRequested is not null && _artist.IsEffectivelyVisible
+        && e.GetPosition(_artist) is var at && at.X >= 0 && at.Y >= 0 && at.Y < _artist.Bounds.Height && at.X < Math.Min(_artist.Bounds.Width, _artist.TextLayout.Width);
+
+    private void PointAtArtist(bool on)
+    {
+        _artist.TextDecorations = on ? TextDecorations.Underline : null;
+        _open.Cursor = on ? new Cursor(StandardCursorType.Hand) : null;
+    }
+
+    /// <summary>
     /// Mixes <c>surface1</c> with 12 % of the accent; the change runs 400 ms.
     /// </summary>
     /// <param name="accent">
@@ -178,6 +230,13 @@ public sealed class MiniPlayerView : Border
     /// </param>
     public void UpdateTint(Rgb? accent = null)
     {
+        if (!IsTinted)
+        {
+            // In a wide window the bar goes on past this view, in one plain color, and has a bar of its own for the position.
+            Background = Brushes.Transparent;
+            return;
+        }
+
         if (this.TryFindResource("Surface1", ActualThemeVariant, out var surface) && surface is ISolidColorBrush s
             && this.TryFindResource("Accent", ActualThemeVariant, out var shown) && shown is ISolidColorBrush a)
         {
@@ -282,12 +341,19 @@ public sealed class MiniPlayerView : Border
         {
             _title.Text = session.Title;
             _artist.Text = session.IsLoading ? session.ArtistLine : _model.RadioLabel ?? session.Artist;
+            if (session.State.Remote is { } remote)
+            {
+                _artist.Text = !remote.IsReachable ? Loc.Format(Strings.Player_OutputLostDevice, remote.Device) : string.IsNullOrEmpty(_artist.Text) ? remote.Device : $"{remote.Device} · {_artist.Text}";
+            }
+
             _artist.IsVisible = !string.IsNullOrEmpty(_artist.Text);
             ShowPreview(session.IsPreview);
             if (_next is { } next)
             {
                 next.IsEnabled = session.CanSkipNext;
             }
+
+            ShowButtons();
 
             if (_playPause.Playing != session.ShowsPause)
             {
@@ -313,6 +379,21 @@ public sealed class MiniPlayerView : Border
             UpdateProgress();
         }
     }
+
+    private const double CoverSize = 44;
+    private const double WideCoverSize = 56;
+
+    // A wide bar has buttons of its own; only what a preview offers stays beside its name.
+    private void ShowButtons()
+    {
+        _playPause.IsVisible = IsTinted;
+        _next!.IsVisible = IsTinted || _model.Session.IsPreview;
+    }
+
+    /// <summary>
+    /// Raised when the owner pressed the name of the artist in the bar of a wide window.
+    /// </summary>
+    internal event Action? ArtistRequested;
 
     private void ShowTrackMenu()
     {

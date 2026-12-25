@@ -14,6 +14,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
@@ -76,7 +77,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal SnackbarQueue Messages => messages;
     internal LibraryEvents Changes => changes;
     internal IHaptics? Haptics => haptics;
-    internal string LibraryPath => Path.Combine(storage.CollectionRoot, "Library");
+    internal string LibraryPath => storage.LibraryRoot;
     internal ShellViewModel? Shell => navigator.Host as ShellViewModel;
     internal SheetHost? Sheets => (Shell?.Surface as ShellView)?.Sheets;
     internal void Open(NavRef target) => navigator.Open(target);
@@ -210,6 +211,9 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0, recommendations is not null, row.Status == "generated", row.Status == "smart", row.Status == "hidden");
             excluded = row.Kind == Section.Playlists && row.Id != 0 && recommendations is not null && await playlists.IsExcludedAsync(row.Id);
         }
+        // The queue stands beside the page on a computer, where a track is dragged to its place.
+        if (!HostFeatures.Current.IsPhone)
+            groups = [.. groups.Select(group => group.Where(action => action != Next && (action != Append || row.Kind != Section.Tracks || !IsQueued(row.Id))).ToArray())];
         var items = groups.Select(group => group.Select(action =>
         {
             var item = Marked(Item(action, () => ExecuteAsync(action, row, model, surface)), action == ExcludeFromRecommendations && excluded);
@@ -248,12 +252,24 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 more.Add(new(ShellTexts.EditTags, Icons.Edit, () => { albumFiles.EditTags(release); return null; }));
             }
         }
+        if (recommendations is not null && row.Kind == Section.Tracks && Sheets is { } choice && items.FindIndex(group => group.Exists(item => item.Label == LibraryLabels.Action(LessLike))) is >= 0 and var last)
+        {
+            // The answers of every menu of a track, with what was answered before.
+            var place = items[last].FindIndex(item => item.Label == LibraryLabels.Action(LessLike));
+            items[last].RemoveAt(place);
+            items[last].InsertRange(place, await recommendations.AnswerItemsAsync(choice, row.Id, surface));
+        }
+        // An artist that is excluded already is taken back at the same place.
+        if (row.Kind == Section.Artists && recommendations is { } reactions && Array.FindIndex(groups, group => group.Contains(Never)) is >= 0 and var never
+            && await reactions.Reactions.ArtistNeverAsync(row.Title, null, row.Id) is { } said)
+            items[never] = [new(RecommendationTexts.ReturnArtist, Icons.Undo, () => { reactions.Run(() => reactions.AllowArtistAsync(said)); return null; })];
         if (row.Kind == Section.Artists && Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
             items.Insert(1, [await FollowItemAsync(follows, row)]);
         if (row is { Kind: Section.Artists, Id: > 0 } && Ui.Service<ArtistCorrectionFlow>() is { } corrections && Sheets is { } artistHost
             && await corrections.MenuAsync(artistHost, row.Id) is { Count: > 0 } correct)
-            items.Insert(items.Count > 1 && items[^1].Exists(item => item.IsDestructive || item.Label == LibraryLabels.Action(Never)) ? items.Count - 1 : items.Count, [.. correct]);
+            items.Insert(items.Count > 1 && items[^1].Exists(item => item.IsDestructive || item.Label == LibraryLabels.Action(Never) || item.Label == RecommendationTexts.ReturnArtist) ? items.Count - 1 : items.Count, [.. correct]);
         if (extra?.Count > 0) items[0].InsertRange(0, extra);
+        items.RemoveAll(group => group.Count == 0);
         // An artist has no photo in the library: its sheet shows the artist picture, as its row does.
         var bitmap = row.Cover == null || row.Kind == Section.Artists ? null : await artwork.LoadCoverAsync(row.Cover, 160);
         var cover = bitmap == null ? null : new CoverImage(bitmap);
@@ -326,6 +342,11 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     {
         if (Sheets is { } host) host.Show(ActionMenu.Create(title, subtitle, null, groups, host, messages));
     }
+
+    /// <summary>
+    /// Whether a track is in the queue already.
+    /// </summary>
+    internal bool IsQueued(long track) => playback.State.Queue.Entries.Any(entry => entry.TrackId == track);
 
     internal Task AppendFromSwipeAsync(long track) => playback.AddToEnd([track]);
 
@@ -473,7 +494,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 try
                 {
                     if (await commands.FindFileAsync(row.Id) == FindFileResult.NotFound)
-                        messages.Show(new(Strings.LibReturnFile, ActionLabel: Strings.LibRemove,
+                        messages.Show(new(HostFeatures.Current.IsPhone ? Strings.LibReturnFile : Strings.LibReturnFileComputer, ActionLabel: Strings.LibRemove,
                             Action: () => Run(() => ExecuteAsync(spec.Playlist != null ? Remove : RemoveMissing, row, model))));
                 }
                 finally { SearchingFile = null; FindingChanged?.Invoke(); Refresh(); }
@@ -518,7 +539,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 Notice(string.Format(Strings.LibPlaylistDeleted, row.Title), undo);
                 return;
             case LessLike:
-                if (recommendations is not null && Sheets is { } reactionHost) await recommendations.ShowLessLikeAsync(reactionHost, row.Id, surface);
+                if (recommendations is not null && Sheets is { } reactionHost) await recommendations.DislikeAsync(row.Id, surface, reactionHost);
                 return;
             case Never:
                 if (recommendations is not null) await recommendations.NeverAsync(new(FeedbackTargetType.Artist, row.Id, row.Title), surface);
@@ -576,6 +597,15 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         Notice(excluded ? RecommendationTexts.PlaylistExcluded : RecommendationTexts.PlaylistCounted,
             new(() => playlists.SetExcludedAsync(playlist, !excluded)));
     }
+
+    /// <summary>
+    /// Why the file of a track is missing. On a computer the owner can choose another music folder; the tracks of the former one say so,
+    /// because nothing is wrong with their files.
+    /// </summary>
+    internal string MissingReason(ListRow row) => !HostFeatures.Current.IsPhone && row.Path is { Length: > 0 } path
+        && !path.StartsWith(storage.LibraryRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            ? Strings.FileInAnotherFolder
+            : Strings.FileMissing;
 
     internal event Action? FindingChanged;
     internal long? SearchingFile { get; private set; }

@@ -197,6 +197,9 @@
     <data name="LibRemovedFromLibrary" xml:space="preserve"><value>Убрано из библиотеки</value></data>
     <data name="LibRemove" xml:space="preserve"><value>Убрать</value></data>
     <data name="LibReturnFile" xml:space="preserve"><value>Файл не найден. Верните его в Music/&#x2060;PocketMusic или уберите трек</value></data>
+  <data name="LibEmptyHintComputer" xml:space="preserve"><value>Добавьте файлы, перетащите их в окно или положите музыку в папку с музыкой</value></data>
+  <data name="LibReturnFileComputer" xml:space="preserve"><value>Файл не найден. Верните его в папку с музыкой или уберите трек</value></data>
+  <data name="LibraryEmptyTextComputer" xml:space="preserve"><value>Добавьте файлы, перетащите их в окно или положите музыку в выбранную папку.</value></data>
     <data name="LibFormat" xml:space="preserve"><value>Формат</value></data>
     <data name="LibPinPlay" xml:space="preserve"><value>играть</value></data>
     <data name="LibPinOpen" xml:space="preserve"><value>открыть</value></data>
@@ -216,7 +219,7 @@
     <data name="LibAddCount" xml:space="preserve"><value>Добавить ({0})</value></data>
     <data name="LibSelectedCount" xml:space="preserve"><value>Выбрано {0}</value></data>
     <data name="LibNoMatches" xml:space="preserve"><value>Ничего не найдено по „{0}“</value></data>
-    <data name="LibPinDescription" xml:space="preserve"><value>{0} „{1}“, касание: {2}</value></data>
+    <data name="LibPinDescription" xml:space="preserve"><value>{0} „{1}“, по нажатию: {2}</value></data>
     <data name="LibPlaylistMetadata" xml:space="preserve"><value>Плейлист · {0} · изменён {1}</value></data>
     <data name="LibArtistMetadata" xml:space="preserve"><value>{0} · {1} в библиотеке</value></data>
     <data name="LibDiscNumber" xml:space="preserve"><value>Диск {0}</value></data>
@@ -351,7 +354,7 @@
     <value>Удалить {0} навсегда?</value>
   </data>
   <data name="SettingsDeleteWarning" xml:space="preserve">
-    <value>Файлы будут удалены с телефона</value>
+    <value>Файлы будут удалены с этого устройства</value>
   </data>
   <data name="SettingsDelete" xml:space="preserve">
     <value>Удалить</value>
@@ -413,6 +416,7 @@
   <data name="SettingsNoSnapshots" xml:space="preserve">
     <value>Копий не найдено в Music/&#x2060;PocketMusic/.backup</value>
   </data>
+  <data name="SettingsNoSnapshotsComputer" xml:space="preserve"><value>Копий не найдено</value></data>
   <data name="SettingsSnapshotUnknownSize" xml:space="preserve">
     <value>Размер неизвестен</value>
   </data>
@@ -669,15 +673,15 @@
   <data name="Podcasts.Downloads" xml:space="preserve"><value>Загрузки подкастов</value></data>
   <data name="Podcasts.EmptyContinue" xml:space="preserve"><value>Начните слушать эпизод. Здесь можно будет продолжить с того же места.</value></data>
   <data name="Podcasts.EmptyNew" xml:space="preserve"><value>Новых эпизодов пока нет. Потяните список вниз, чтобы проверить ещё раз.</value></data>
-  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>Чтобы подписаться, найдите подкаст по названию или добавьте его по ссылке.</value></data>
+  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>Чтобы подписаться, найдите подкаст или канал YouTube по названию либо добавьте его по ссылке.</value></data>
   <data name="Podcasts.Enable" xml:space="preserve"><value>Включить</value></data>
   <data name="Podcasts.EnablePodcasts" xml:space="preserve"><value>Включить подкасты</value></data>
   <data name="Podcasts.Intro" xml:space="preserve"><value>Подписывайтесь на подкасты, скачивайте эпизоды и слушайте без интернета. Плеер запомнит, где вы остановились.</value></data>
-  <data name="Podcasts.Explanation" xml:space="preserve"><value>Ленты, обложки и эпизоды запрашиваются с серверов авторов и счётчиков скачиваний. Они видят адрес телефона и выбранные эпизоды. История прослушиваний музыки и коллекция не отправляются. Ночное обновление включается отдельно.</value></data>
+  <data name="Podcasts.Explanation" xml:space="preserve"><value>Ленты, обложки и эпизоды запрашиваются с серверов авторов и счётчиков скачиваний. Они видят ваш сетевой адрес и выбранные эпизоды. Каналы YouTube запрашиваются у YouTube, только пока он включён в «Источниках»: он видит ваш сетевой адрес, каналы из подписок и выбранные видео. История прослушиваний музыки и коллекция не отправляются. Ночное обновление включается отдельно.</value></data>
   <data name="Podcasts.ExportFailed" xml:space="preserve"><value>Не удалось сохранить файл OPML</value></data>
   <data name="Podcasts.ExportOpml" xml:space="preserve"><value>Выгрузить OPML</value></data>
   <data name="Podcasts.Exported" xml:space="preserve"><value>Подписки сохранены в Playlists/podcasts.opml</value></data>
-  <data name="Podcasts.FeedAddress" xml:space="preserve"><value>Адрес RSS-ленты</value></data>
+  <data name="Podcasts.FeedAddress" xml:space="preserve"><value>Адрес RSS-ленты или YouTube</value></data>
   <data name="Podcasts.FeedUnavailable" xml:space="preserve"><value>Лента недоступна</value></data>
   <data name="Podcasts.Find" xml:space="preserve"><value>Найти</value></data>
   <data name="Podcasts.FindFailed" xml:space="preserve"><value>Не удалось найти, проверьте сеть</value></data>
@@ -688,7 +692,7 @@
   <data name="Podcasts.ImportedPartly" xml:space="preserve"><value>Подписки добавлены, часть лент не удалось обновить</value></data>
   <data name="Podcasts.InDownloads" xml:space="preserve"><value>В загрузках</value></data>
   <data name="Podcasts.KeepPlayed" xml:space="preserve"><value>Не удалять</value></data>
-  <data name="Podcasts.MainHint" xml:space="preserve"><value>Ленты, обложки и эпизоды с серверов авторов</value></data>
+  <data name="Podcasts.MainHint" xml:space="preserve"><value>Ленты, обложки и эпизоды с серверов авторов, а для каналов YouTube с YouTube</value></data>
   <data name="Podcasts.MarkFailed" xml:space="preserve"><value>Не удалось отметить эпизод</value></data>
   <data name="Podcasts.MarkPlayed" xml:space="preserve"><value>Отметить прослушанным</value></data>
   <data name="Podcasts.MinutesLeft" xml:space="preserve"><value>осталось {0} мин</value></data>
@@ -712,7 +716,7 @@
   <data name="Podcasts.ResetProgress" xml:space="preserve"><value>Сбросить прогресс</value></data>
   <data name="Podcasts.ResumeDownload" xml:space="preserve"><value>Продолжить загрузку</value></data>
   <data name="Podcasts.RetryDownload" xml:space="preserve"><value>Повторить загрузку</value></data>
-  <data name="Podcasts.SearchExplanation" xml:space="preserve"><value>Текст, который вы ввели, уходит в Apple (itunes.apple.com) вместе с адресом телефона. История прослушиваний, подписки и коллекция не отправляются.</value></data>
+  <data name="Podcasts.SearchExplanation" xml:space="preserve"><value>Текст, который вы ввели, уходит в Apple (itunes.apple.com) вместе с вашим сетевым адресом. История прослушиваний, подписки и коллекция не отправляются.</value></data>
   <data name="Podcasts.SearchHint" xml:space="preserve"><value>В Apple уходит только текст по нажатию «Найти»</value></data>
   <data name="Podcasts.SearchName" xml:space="preserve"><value>Поиск подкастов через iTunes</value></data>
   <data name="Podcasts.SettingFailed" xml:space="preserve"><value>Не удалось изменить настройку</value></data>
@@ -790,6 +794,11 @@
   <data name="Settings.SoulseekOff" xml:space="preserve"><value>Soulseek выключен</value></data>
   <data name="Settings.SoulseekPassword" xml:space="preserve"><value>Пароль</value></data>
   <data name="Settings.SoulseekPeersSee" xml:space="preserve"><value>Пиры видят имена папок и файлов.</value></data>
+  <data name="Settings.SoulseekSecretUnavailable" xml:space="preserve"><value>Сохранённый пароль сейчас не прочитать: хранилище паролей системы заблокировано или не запущено. Разблокируйте его и нажмите «Повторить»</value></data>
+  <data name="Settings.SoulseekForget" xml:space="preserve"><value>Забыть сохранённый пароль</value></data>
+  <data name="Settings.SoulseekForgetConfirm" xml:space="preserve"><value>Забыть</value></data>
+  <data name="Settings.SoulseekForgetText" xml:space="preserve"><value>Нужно, только если хранилище паролей уже не вернётся. Pocket Music забудет всё, что там хранил: вы заново войдёте, свяжете устройства и один раз введёте пароль резервной копии. Музыка, плейлисты и история останутся.</value></data>
+  <data name="Settings.SecretsUnavailable" xml:space="preserve"><value>Сохранённые входы сейчас недоступны: хранилище паролей системы заблокировано или не запущено</value></data>
   <data name="Settings.SoulseekRetry" xml:space="preserve"><value>Повторить</value></data>
   <data name="Settings.SoulseekSave" xml:space="preserve"><value>Сохранить</value></data>
   <data name="Settings.SoulseekShare" xml:space="preserve"><value>Раздавать коллекцию</value></data>
@@ -851,7 +860,7 @@
   <data name="Stats.Popularity" xml:space="preserve"><value>Популярность</value></data>
   <data name="Stats.PopularityNotRanked" xml:space="preserve"><value>Популярность не участвует в ранжировании.</value></data>
   <data name="Stats.RankedName" xml:space="preserve"><value>{0}. {1} „{2}“, {3}</value></data>
-  <data name="Stats.ReadFailed" xml:space="preserve"><value>Не удалось прочитать данные на телефоне.</value></data>
+  <data name="Stats.ReadFailed" xml:space="preserve"><value>Не удалось прочитать данные.</value></data>
   <data name="Stats.Recommendations" xml:space="preserve"><value>Рекомендации</value></data>
   <data name="Stats.RecommendationsGuessed" xml:space="preserve"><value>Рекомендации угадали {0}</value></data>
   <data name="Stats.Recommended" xml:space="preserve"><value>Рекомендовано</value></data>
@@ -1029,7 +1038,7 @@
   <data name="Radio.ServiceHint" xml:space="preserve"><value>Поиск станций в каталоге Radio Browser и потоки станций с их серверов, только пока станция играет</value></data>
   <data name="Radio.SheetCatalog" xml:space="preserve"><value>Текст поиска, выбранный жанр и страна уходят в общественный каталог Radio Browser. Логотипы станций загружаются с их адресов.</value></data>
   <data name="Radio.SheetNever" xml:space="preserve"><value>Каталог не узнаёт, какую станцию вы слушаете. История прослушиваний, отметки ♥ и коллекция не отправляются никогда.</value></data>
-  <data name="Radio.SheetStream" xml:space="preserve"><value>Поток идёт с сервера станции, только пока она играет. Сервер видит адрес телефона и время прослушивания.</value></data>
+  <data name="Radio.SheetStream" xml:space="preserve"><value>Поток идёт с сервера станции, только пока она играет. Сервер видит ваш сетевой адрес и время прослушивания.</value></data>
   <data name="Radio.SheetTitle" xml:space="preserve"><value>Что уходит наружу</value></data>
   <data name="Radio.StationServer" xml:space="preserve"><value>Сервер станции</value></data>
   <data name="Radio.StationSpeech" xml:space="preserve"><value>Станция „{0}“</value></data>
@@ -1064,24 +1073,11 @@
   <data name="Recommendations.Disliked" xml:space="preserve"><value>Не нравится</value></data>
   <data name="Recommendations.EditionHint" xml:space="preserve"><value>Подборка „{0}“. {1}</value></data>
   <data name="Recommendations.EditionName" xml:space="preserve"><value>Подборка „{0}“</value></data>
-  <data name="Recommendations.EvidenceExploring" xml:space="preserve"><value>Этого исполнителя вы почти не слушали</value></data>
-  <data name="Recommendations.EvidenceFavoriteTrack" xml:space="preserve"><value>По вашим прослушиваниям и отметкам</value></data>
-  <data name="Recommendations.EvidenceInCollection" xml:space="preserve"><value>Пока прослушиваний мало, подборки собираются по составу коллекции</value></data>
-  <data name="Recommendations.EvidenceLabel" xml:space="preserve"><value>Лейбл: {0}</value></data>
-  <data name="Recommendations.EvidenceListenBrainz" xml:space="preserve"><value>По данным ListenBrainz</value></data>
-  <data name="Recommendations.EvidenceLongSilent" xml:space="preserve"><value>Прослушиваний: {0}, последнее больше двух месяцев назад</value></data>
-  <data name="Recommendations.EvidenceMusicBrainz" xml:space="preserve"><value>По данным MusicBrainz</value></data>
-  <data name="Recommendations.EvidenceNewInStyle" xml:space="preserve"><value>Стиль: {0}</value></data>
-  <data name="Recommendations.EvidenceOnRepeat" xml:space="preserve"><value>Прослушиваний за 30 дней: {0}</value></data>
-  <data name="Recommendations.EvidenceOwnCollection" xml:space="preserve"><value>Отдельной причины выбрать именно его нет</value></data>
-  <data name="Recommendations.EvidenceProducer" xml:space="preserve"><value>Продюсер, по данным MusicBrainz</value></data>
-  <data name="Recommendations.EvidenceSound" xml:space="preserve"><value>По анализу звучания на телефоне</value></data>
-  <data name="Recommendations.EvidenceStyle" xml:space="preserve"><value>Общий стиль: {0}</value></data>
-  <data name="Recommendations.EvidenceTasteFacet" xml:space="preserve"><value>Звучит как то, что вы часто слушаете</value></data>
-  <data name="Recommendations.EvidenceUsualNow" xml:space="preserve"><value>По вашим прослушиваниям в эти часы за восемь недель</value></data>
+  <data name="Recommendations.ExcludeArtist" xml:space="preserve"><value>Исключить исполнителя</value></data>
+  <data name="Recommendations.ExcludeNamed" xml:space="preserve"><value>Исключить: {0}</value></data>
+  <data name="Recommendations.Excluded" xml:space="preserve"><value>Исключён</value></data>
   <data name="Recommendations.ExcludePlaylist" xml:space="preserve"><value>Не учитывать в рекомендациях</value></data>
   <data name="Recommendations.ExcludePlaylistHint" xml:space="preserve"><value>Прослушивания и порядок треков не влияют на ваш вкус</value></data>
-  <data name="Recommendations.ExcludeSession" xml:space="preserve"><value>Не учитывать эту сессию</value></data>
   <data name="Recommendations.Failed" xml:space="preserve"><value>Не удалось сохранить. Попробуйте ещё раз</value></data>
   <data name="Recommendations.InCollection" xml:space="preserve"><value>В коллекции</value></data>
   <data name="Recommendations.KindArtist" xml:space="preserve"><value>Исполнитель</value></data>
@@ -1092,23 +1088,17 @@
   <data name="Recommendations.LanguageRussian" xml:space="preserve"><value>Русский</value></data>
   <data name="Recommendations.Languages" xml:space="preserve"><value>Языки</value></data>
   <data name="Recommendations.Less" xml:space="preserve"><value>Меньше нового</value></data>
-  <data name="Recommendations.LessLike" xml:space="preserve"><value>Меньше такого</value></data>
+  <data name="Recommendations.LessLike" xml:space="preserve"><value>Не рекомендовать такое</value></data>
   <data name="Recommendations.MoodNotSelected" xml:space="preserve"><value>{0}, настроение радио, не выбрано</value></data>
   <data name="Recommendations.MoodSelected" xml:space="preserve"><value>{0}, настроение радио, выбрано</value></data>
   <data name="Recommendations.Moods" xml:space="preserve"><value>Настроение радио</value></data>
   <data name="Recommendations.More" xml:space="preserve"><value>Больше нового</value></data>
-  <data name="Recommendations.MoreLike" xml:space="preserve"><value>Больше такого</value></data>
-  <data name="Recommendations.Never" xml:space="preserve"><value>Никогда</value></data>
-  <data name="Recommendations.NeverArtist" xml:space="preserve"><value>Не играть никогда исполнителя {0}</value></data>
   <data name="Recommendations.NeverEmpty" xml:space="preserve"><value>Пока пусто</value></data>
   <data name="Recommendations.NeverEmptyHint" xml:space="preserve"><value>Здесь будут исполнители, треки и стили, которые вы исключили</value></data>
   <data name="Recommendations.NeverPlay" xml:space="preserve"><value>Не играть никогда</value></data>
-  <data name="Recommendations.NeverStyle" xml:space="preserve"><value>Не играть никогда стиль {0}</value></data>
-  <data name="Recommendations.NeverTrack" xml:space="preserve"><value>Не играть никогда этот трек</value></data>
   <data name="Recommendations.NewEdition" xml:space="preserve"><value>новый выпуск</value></data>
   <data name="Recommendations.NewEditionBadge" xml:space="preserve"><value>Новый выпуск</value></data>
   <data name="Recommendations.NotCounted" xml:space="preserve"><value>Не учитывалось</value></data>
-  <data name="Recommendations.NotNow" xml:space="preserve"><value>Не сейчас</value></data>
   <data name="Recommendations.Noted" xml:space="preserve"><value>Учтём</value></data>
   <data name="Recommendations.NothingExcluded" xml:space="preserve"><value>Предлагать все</value></data>
   <data name="Recommendations.Novelty" xml:space="preserve"><value>Знакомое {0} %, новое {1} %</value></data>
@@ -1116,7 +1106,6 @@
   <data name="Recommendations.NoveltyTitle" xml:space="preserve"><value>Знакомое и новое</value></data>
   <data name="Recommendations.On" xml:space="preserve"><value>включено</value></data>
   <data name="Recommendations.OpenMyRadio" xml:space="preserve"><value>{0}, {1}, открыть</value></data>
-  <data name="Recommendations.OpenTrack" xml:space="preserve"><value>Открыть трек</value></data>
   <data name="Recommendations.PlayMyRadio" xml:space="preserve"><value>Играть Моё радио</value></data>
   <data name="Recommendations.PlaylistCounted" xml:space="preserve"><value>Плейлист снова учитывается в рекомендациях</value></data>
   <data name="Recommendations.PlaylistExcluded" xml:space="preserve"><value>Плейлист не учитывается в рекомендациях</value></data>
@@ -1153,9 +1142,9 @@
   <data name="Recommendations.ResetQuestion" xml:space="preserve"><value>Сбросить профиль?</value></data>
   <data name="Recommendations.ResetText" xml:space="preserve"><value>Приложение забудет, что вам нравится. История, любимое, плейлисты и список «Не играть никогда» останутся.</value></data>
   <data name="Recommendations.Return" xml:space="preserve"><value>Вернуть</value></data>
+  <data name="Recommendations.ReturnArtist" xml:space="preserve"><value>Вернуть исполнителя</value></data>
   <data name="Recommendations.Returned" xml:space="preserve"><value>Возвращено</value></data>
   <data name="Recommendations.Save" xml:space="preserve"><value>Сохранить</value></data>
-  <data name="Recommendations.SessionExcluded" xml:space="preserve"><value>Сессия не учитывается</value></data>
   <data name="Recommendations.SimilarArtists" xml:space="preserve"><value>Похожие исполнители</value></data>
   <data name="Recommendations.SimilarCollaboration" xml:space="preserve"><value>Есть совместные записи</value></data>
   <data name="Recommendations.SimilarLabel" xml:space="preserve"><value>Тот же лейбл</value></data>
@@ -1190,14 +1179,13 @@
   <data name="Recommendations.WeekThu" xml:space="preserve"><value>чт</value></data>
   <data name="Recommendations.WeekTue" xml:space="preserve"><value>вт</value></data>
   <data name="Recommendations.WeekWed" xml:space="preserve"><value>ср</value></data>
-  <data name="Recommendations.WhyTitle" xml:space="preserve"><value>Почему этот трек</value></data>
   <data name="Recommendations.YearFrom" xml:space="preserve"><value>С года</value></data>
   <data name="Recommendations.YearTo" xml:space="preserve"><value>По год</value></data>
   <data name="Recommendations.Years" xml:space="preserve"><value>Годы выпуска</value></data>
   <data name="Recommendations.YearsFrom" xml:space="preserve"><value>с {0}</value></data>
   <data name="Recommendations.YearsInvalid" xml:space="preserve"><value>Укажите годы четырьмя цифрами, первый не позже второго</value></data>
   <data name="Recommendations.YearsTo" xml:space="preserve"><value>по {0}</value></data>
-  <data name="Sound.About" xml:space="preserve"><value>Модель определяет темп, настроение, вокал и стили треков. Анализ идёт на телефоне, музыка и результаты никуда не отправляются.</value></data>
+  <data name="Sound.About" xml:space="preserve"><value>Модель определяет темп, настроение, вокал и стили треков. Анализ идёт на этом устройстве, музыка и результаты никуда не отправляются.</value></data>
   <data name="Sound.Cancel" xml:space="preserve"><value>Отменить</value></data>
   <data name="Sound.Continue" xml:space="preserve"><value>Продолжить</value></data>
   <data name="Sound.Damaged" xml:space="preserve"><value>Файл модели повреждён</value></data>
@@ -1394,7 +1382,7 @@
   <data name="Editions.AutoplayDefaultHint" xml:space="preserve"><value>После очереди играют похожие треки</value></data>
   <data name="Editions.AutoplayHint" xml:space="preserve"><value>Похожие треки из коллекции после конца очереди</value></data>
   <data name="Editions.Candidates" xml:space="preserve"><value>Кандидаты „Открытий“</value></data>
-  <data name="Editions.CandidatesHint" xml:space="preserve"><value>Ночью по Wi-Fi приложение ищет исполнителей, которых нет в коллекции: раз в неделю в YouTube Music, Bandcamp и SoundCloud, а для радио и миксов каждую ночь в YouTube Music, до 100 поисков. Раз в неделю оно ищет и новинки ваших главных стилей в Bandcamp. Если установлен анализ звучания, загружает до 100 фрагментов найденного и сравнивает их на телефоне. Уходят только имена этих исполнителей, названия стилей и запросы фрагментов</value></data>
+  <data name="Editions.CandidatesHint" xml:space="preserve"><value>Ночью по Wi-Fi приложение ищет исполнителей, которых нет в коллекции: раз в неделю в YouTube Music, Bandcamp и SoundCloud, а для радио и миксов каждую ночь в YouTube Music, до 100 поисков. Раз в неделю оно ищет и новинки ваших главных стилей в Bandcamp. Если установлен анализ звучания, загружает до 100 фрагментов найденного и сравнивает их на этом устройстве. Уходят только имена этих исполнителей, названия стилей и запросы фрагментов</value></data>
   <data name="Editions.ColdStart" xml:space="preserve"><value>Подборки станут точнее через несколько дней</value></data>
   <data name="Editions.Delayed" xml:space="preserve"><value>Обновление задержалось</value></data>
   <data name="Editions.Discography" xml:space="preserve"><value>Дискография</value></data>
@@ -1449,7 +1437,7 @@
   <data name="Editions.Previous" xml:space="preserve"><value>Прошлый выпуск</value></data>
   <data name="Editions.Queued" xml:space="preserve"><value>В очереди</value></data>
   <data name="Editions.RadioEnded" xml:space="preserve"><value>Похожие треки закончились</value></data>
-  <data name="Editions.ReadFailed" xml:space="preserve"><value>Не удалось прочитать данные на телефоне.</value></data>
+  <data name="Editions.ReadFailed" xml:space="preserve"><value>Не удалось прочитать данные.</value></data>
   <data name="Editions.Refuse" xml:space="preserve"><value>Не интересно</value></data>
   <data name="Editions.Refused" xml:space="preserve"><value>Скрыто</value></data>
   <data name="Editions.RightNowHint" xml:space="preserve"><value>Появится, когда накопится история в это время суток</value></data>
@@ -1786,16 +1774,19 @@
   <data name="NetworkTracks.Cache" xml:space="preserve"><value>Запас новой музыки</value></data>
   <data name="NetworkTracks.CacheGigabytes" xml:space="preserve"><value>{0} ГБ</value></data>
   <data name="NetworkTracks.CacheHint" xml:space="preserve"><value>Новое для подборок и радио загружается заранее по Wi-Fi</value></data>
+  <data name="NetworkTracks.CacheHintComputer" xml:space="preserve"><value>Новое для подборок и радио загружается заранее, пока окно свёрнуто и музыка не играет</value></data>
   <data name="NetworkTracks.CacheMegabytes" xml:space="preserve"><value>{0} МБ</value></data>
   <data name="NetworkTracks.CacheReady" xml:space="preserve"><value>{0}. Готово: {1}</value></data>
   <data name="NetworkTracks.KeepReplayed" xml:space="preserve"><value>Добавлять в коллекцию, если переслушали</value></data>
   <data name="NetworkTracks.KeepReplayedHint" xml:space="preserve"><value>Новый трек, который вы послушали дважды, остаётся на телефоне насовсем</value></data>
+  <data name="NetworkTracks.KeepReplayedHintComputer" xml:space="preserve"><value>Новый трек, который вы послушали дважды, остаётся на компьютере насовсем</value></data>
   <data name="NetworkTracks.Download" xml:space="preserve"><value>Скачать</value></data>
   <data name="NetworkTracks.FromNetwork" xml:space="preserve"><value>из сети</value></data>
   <data name="NetworkTracks.Hint" xml:space="preserve"><value>Треки, которых нет в коллекции, играют по сети. Наружу уходит только ID трека</value></data>
   <data name="NetworkTracks.NeedsNetwork" xml:space="preserve"><value>Нужна сеть</value></data>
   <data name="NetworkTracks.Off" xml:space="preserve"><value>Выключено</value></data>
   <data name="NetworkTracks.Offline" xml:space="preserve"><value>Нет сети. Играем из коллекции</value></data>
+  <data name="NetworkTracks.On" xml:space="preserve"><value>Включено</value></data>
   <data name="NetworkTracks.Loading" xml:space="preserve"><value>Загружается</value></data>
   <data name="NetworkTracks.Operation" xml:space="preserve"><value>Поток трека из сети</value></data>
   <data name="NetworkTracks.SavedWithout.Few" xml:space="preserve"><value>Сохранено без {0} треков из сети</value></data>
@@ -1803,7 +1794,6 @@
   <data name="NetworkTracks.SavedWithout.One" xml:space="preserve"><value>Сохранено без {0} трека из сети</value></data>
   <data name="NetworkTracks.SwitchedOff" xml:space="preserve"><value>Выключено в настройках</value></data>
   <data name="NetworkTracks.Title" xml:space="preserve"><value>Новое из сети</value></data>
-  <data name="NetworkTracks.Why" xml:space="preserve"><value>Почему этот трек</value></data>
   <data name="NetworkTracks.WifiAndMobile" xml:space="preserve"><value>Wi-Fi и мобильные</value></data>
   <data name="NetworkTracks.WifiOnly" xml:space="preserve"><value>Только Wi-Fi</value></data>
   <data name="NetworkTracks.Wish" xml:space="preserve"><value>В желаемое</value></data>
@@ -1857,6 +1847,7 @@
   <data name="Search.OnlineBackToSearch" xml:space="preserve"><value>Назад к поиску</value></data>
   <data name="Search.OnlineBandcampBlocked" xml:space="preserve"><value>Bandcamp недоступен из текущей сети. Попробуйте позже или выберите другой источник</value></data>
   <data name="Search.OnlineBandcampBroken" xml:space="preserve"><value>Bandcamp: не удалось прочитать ответ. Попробуйте позже или обновите приложение</value></data>
+  <data name="Search.OnlineBandcampFreeComputer" xml:space="preserve"><value>Бесплатно на Bandcamp: скачайте архив в нужном формате в браузере и добавьте его кнопкой «Добавить файлы»</value></data>
   <data name="Search.OnlineBandcampFree" xml:space="preserve"><value>Бесплатно на Bandcamp: скачайте архив в нужном формате в браузере и поделитесь им с PocketMusic</value></data>
   <data name="Search.OnlineBandcampLimited" xml:space="preserve"><value>Bandcamp ограничил прослушивание этого релиза</value></data>
   <data name="Search.OnlineBandcampPageMissing" xml:space="preserve"><value>Страница Bandcamp не найдена</value></data>
@@ -2049,7 +2040,7 @@
   <data name="DataSafety.PrivateNotReadable" xml:space="preserve"><value>Закрытая часть сейчас не читается</value></data>
   <data name="DataSafety.PrivatePartNo" xml:space="preserve"><value>Закрытая часть (история): нет</value></data>
   <data name="DataSafety.PrivatePartYes" xml:space="preserve"><value>Закрытая часть (история): есть</value></data>
-  <data name="DataSafety.ReplacesLibrary" xml:space="preserve"><value>Библиотека этого телефона будет заменена. Прежняя база хранится до следующей копии.</value></data>
+  <data name="DataSafety.ReplacesLibrary" xml:space="preserve"><value>Библиотека этого устройства будет заменена. Прежняя база хранится до следующей копии.</value></data>
   <data name="DataSafety.Restore" xml:space="preserve"><value>Восстановить</value></data>
   <data name="DataSafety.RestoreFailed" xml:space="preserve"><value>Не удалось восстановить. Библиотека не изменена.</value></data>
   <data name="DataSafety.RestoreQuestion" xml:space="preserve"><value>Восстановить?</value></data>
@@ -2057,7 +2048,7 @@
   <data name="DataSafety.RestoreWithoutHistory" xml:space="preserve"><value>Восстановить без истории</value></data>
   <data name="DataSafety.Retry" xml:space="preserve"><value>Повторить</value></data>
   <data name="DataSafety.SnapshotsHeading" xml:space="preserve"><value>Копии</value></data>
-  <data name="DataSafety.StageBinding" xml:space="preserve"><value>Поиск файлов на телефоне</value></data>
+  <data name="DataSafety.StageBinding" xml:space="preserve"><value>Поиск файлов на этом устройстве</value></data>
   <data name="DataSafety.StageDecrypting" xml:space="preserve"><value>Проверка пароля и чтение истории</value></data>
   <data name="DataSafety.StageMigrating" xml:space="preserve"><value>Обновление базы</value></data>
   <data name="DataSafety.StageSwitching" xml:space="preserve"><value>Замена библиотеки</value></data>
@@ -2253,7 +2244,7 @@
   <data name="Transfer.EmptyTitle" xml:space="preserve"><value>Пока пусто</value></data>
   <data name="Transfer.Expanded" xml:space="preserve"><value>развёрнуто</value></data>
   <data name="Transfer.Finished" xml:space="preserve"><value>Перенос завершён</value></data>
-  <data name="Transfer.FollowDisclosure" xml:space="preserve"><value>Если идентификатор исполнителя (MBID) неизвестен, приложение отправит имя в MusicBrainz для выбора исполнителя. Если совпадений несколько, приложение запросит в MusicBrainz релизы до пяти исполнителей по их MBID, а в Cover Art Archive получит обложки по идентификаторам групп релизов. Раз в сутки по Wi-Fi радар проверяет новые релизы по MBID. Без MBID проверка ждёт вашего выбора. Архив и идентификаторы Spotify и YouTube остаются на телефоне. Автозагрузка выключена.</value></data>
+  <data name="Transfer.FollowDisclosure" xml:space="preserve"><value>Если идентификатор исполнителя (MBID) неизвестен, приложение отправит имя в MusicBrainz для выбора исполнителя. Если совпадений несколько, приложение запросит в MusicBrainz релизы до пяти исполнителей по их MBID, а в Cover Art Archive получит обложки по идентификаторам групп релизов. Раз в сутки по Wi-Fi радар проверяет новые релизы по MBID. Без MBID проверка ждёт вашего выбора. Архив и идентификаторы Spotify и YouTube остаются на этом устройстве. Автозагрузка выключена.</value></data>
   <data name="Transfer.FollowFailed" xml:space="preserve"><value>Не удалось подписаться</value></data>
   <data name="Transfer.FromArchive" xml:space="preserve"><value>Из архива · {0}</value></data>
   <data name="Transfer.Heart" xml:space="preserve"><value>Отметить любимым</value></data>
@@ -2417,6 +2408,7 @@
   <data name="Downloads.DownloadingLower" xml:space="preserve"><value>скачивается</value></data>
   <data name="Downloads.Downloads" xml:space="preserve"><value>Загрузки</value></data>
   <data name="Downloads.EditionMismatch" xml:space="preserve"><value>Расхождение с изданием</value></data>
+  <data name="Downloads.EmptyTextComputer" xml:space="preserve"><value>Скачивайте из поиска или вставьте туда ссылку</value></data>
   <data name="Downloads.EmptyText" xml:space="preserve"><value>Скачивайте из поиска или делитесь ссылкой с приложением</value></data>
   <data name="Downloads.EmptyTitle" xml:space="preserve"><value>Загрузок нет</value></data>
   <data name="Downloads.EnterArtist" xml:space="preserve"><value>Введите имя исполнителя</value></data>
@@ -2711,6 +2703,25 @@
   <data name="Car.Title" xml:space="preserve"><value>Режим машины</value></data>
   <data name="Car.Yes" xml:space="preserve"><value>Да, машина</value></data>
   <data name="Controls.InCollection" xml:space="preserve"><value>есть в коллекции</value></data>
+  <data name="Controls.Volume" xml:space="preserve"><value>Громкость {0} %</value></data>
+  <data name="Shelf.Back" xml:space="preserve"><value>Листать назад</value></data>
+  <data name="Shelf.Forward" xml:space="preserve"><value>Листать вперёд</value></data>
+  <data name="Controls.Mute" xml:space="preserve"><value>Выключить звук</value></data>
+  <data name="Controls.Unmute" xml:space="preserve"><value>Включить звук</value></data>
+  <data name="Window.Closing" xml:space="preserve"><value>При закрытии окна</value></data>
+  <data name="Window.ClosingHint" xml:space="preserve"><value>В трее музыка играет дальше, а телефон может синхронизироваться</value></data>
+  <data name="Window.ToTray" xml:space="preserve"><value>Свернуть в трей</value></data>
+  <data name="Window.Quit" xml:space="preserve"><value>Закрыть приложение</value></data>
+  <data name="Window.TrayIcon" xml:space="preserve"><value>Значок в трее</value></data>
+  <data name="Window.TrayIconPlain" xml:space="preserve"><value>Монохромный</value></data>
+  <data name="Window.TrayIconColor" xml:space="preserve"><value>Цветной</value></data>
+  <data name="Window.StartsWithSystem" xml:space="preserve"><value>Запускать вместе с системой</value></data>
+  <data name="Window.StartsWithSystemHint" xml:space="preserve"><value>Приложение откроется в трее, без окна</value></data>
+  <data name="Tray.Open" xml:space="preserve"><value>Открыть Pocket Music</value></data>
+  <data name="Tray.Quit" xml:space="preserve"><value>Выйти</value></data>
+  <data name="Sidebar.Collapse" xml:space="preserve"><value>Свернуть панель</value></data>
+  <data name="Sidebar.Expand" xml:space="preserve"><value>Развернуть панель</value></data>
+  <data name="Sidebar.Name" xml:space="preserve"><value>Ваши плейлисты</value></data>
   <data name="Controls.Selected" xml:space="preserve"><value>выбрано</value></data>
   <data name="Gallery.Actions" xml:space="preserve"><value>Действия</value></data>
   <data name="Gallery.Albums" xml:space="preserve"><value>Альбомы</value></data>
@@ -2878,6 +2889,7 @@
   <data name="Shell.History" xml:space="preserve"><value>Было</value></data>
   <data name="Shell.Home" xml:space="preserve"><value>Главная</value></data>
   <data name="Shell.HomeEmptyText" xml:space="preserve"><value>Положите музыку в папку Music/⁠PocketMusic или добавьте файлы.</value></data>
+  <data name="Shell.HomeEmptyTextComputer" xml:space="preserve"><value>Добавьте файлы, перетащите их в окно или положите музыку в папку с музыкой.</value></data>
   <data name="Shell.HomeEmptyTitle" xml:space="preserve"><value>Здесь появится ваша музыка</value></data>
   <data name="Shell.InstrumentAccordion" xml:space="preserve"><value>аккордеон</value></data>
   <data name="Shell.InstrumentAcousticGuitar" xml:space="preserve"><value>акустическая гитара</value></data>
@@ -2944,6 +2956,7 @@
   <data name="Shell.NotInPlaylists" xml:space="preserve"><value>Нет в плейлистах</value></data>
   <data name="Shell.NotVerified" xml:space="preserve"><value>Проверка ещё не выполнена</value></data>
   <data name="Shell.NothingNext" xml:space="preserve"><value>Дальше ничего нет</value></data>
+  <data name="Shell.NothingNextHintComputer" xml:space="preserve"><value>Нажмите на трек в списке правой кнопкой и выберите «В конец очереди»</value></data>
   <data name="Shell.NothingNextHint" xml:space="preserve"><value>Свайп вправо добавляет трек в конец очереди</value></data>
   <data name="Shell.NowPlaying" xml:space="preserve"><value>Сейчас играет</value></data>
   <data name="Shell.Open" xml:space="preserve"><value>Открыть</value></data>
@@ -2968,8 +2981,8 @@
   <data name="Shell.Previous" xml:space="preserve"><value>Предыдущий</value></data>
   <data name="Shell.ProvenanceCollection" xml:space="preserve"><value>Найден в коллекции</value></data>
   <data name="Shell.ProvenanceDownload" xml:space="preserve"><value>Скачан</value></data>
-  <data name="Shell.ProvenanceFolderCopy" xml:space="preserve"><value>Скопирован из папки телефона</value></data>
-  <data name="Shell.ProvenanceFolderMove" xml:space="preserve"><value>Перенесён из папки телефона</value></data>
+  <data name="Shell.ProvenanceFolderCopy" xml:space="preserve"><value>Скопирован из другой папки</value></data>
+  <data name="Shell.ProvenanceFolderMove" xml:space="preserve"><value>Перенесён из другой папки</value></data>
   <data name="Shell.ProvenanceInbox" xml:space="preserve"><value>Из папки Inbox</value></data>
   <data name="Shell.ProvenancePicker" xml:space="preserve"><value>Добавлен из файлов</value></data>
   <data name="Shell.ProvenanceSection" xml:space="preserve"><value>Происхождение и проверка</value></data>
@@ -2991,11 +3004,15 @@
   <data name="Shell.SeekForward" xml:space="preserve"><value>Перемотать на 10 с вперёд</value></data>
   <data name="Shell.SeekToLine" xml:space="preserve"><value>Перемотать к строке</value></data>
   <data name="Shell.SelectLines" xml:space="preserve"><value>Выбрать строки</value></data>
-  <data name="Shell.SelectLinesPrompt" xml:space="preserve"><value>Коснитесь нужных строк</value></data>
+  <data name="Shell.SelectLinesPrompt" xml:space="preserve"><value>Выберите нужные строки</value></data>
   <data name="Shell.SelectedLines" xml:space="preserve"><value>Выбрано {0}</value></data>
   <data name="Shell.SelectionLimit" xml:space="preserve"><value>Можно выбрать до 5 строк</value></data>
   <data name="Shell.SeparateArtists" xml:space="preserve"><value>Разъединить исполнителей</value></data>
   <data name="Shell.Settings" xml:space="preserve"><value>Настройки</value></data>
+  <data name="Share.LinkCopied" xml:space="preserve"><value>Ссылка скопирована в буфер обмена</value></data>
+  <data name="Share.FileLinkCopied" xml:space="preserve"><value>Ссылка скопирована в буфер обмена. Трек можно скачать, пока на этом компьютере открыт Pocket Music</value></data>
+  <data name="Share.LyricsCopied" xml:space="preserve"><value>Текст скопирован в буфер обмена</value></data>
+  <data name="Share.CopyFailed" xml:space="preserve"><value>Не удалось скопировать текст. Попробуйте ещё раз</value></data>
   <data name="Share.SoulseekOff" xml:space="preserve"><value>Активируйте Soulseek, чтобы поделиться этим треком</value></data>
   <data name="Share.SharingOff" xml:space="preserve"><value>Включите «Раздавать коллекцию» в настройках Soulseek, чтобы поделиться этим треком</value></data>
   <data name="Share.NotInCollection" xml:space="preserve"><value>Этого трека нет в раздаче, отправить его нельзя</value></data>
@@ -3105,6 +3122,7 @@
   <data name="Updates.Install" xml:space="preserve"><value>Установить</value></data>
   <data name="Updates.Automatic" xml:space="preserve"><value>Скачивать обновления автоматически</value></data>
   <data name="Updates.AutomaticHint" xml:space="preserve"><value>По Wi-Fi приложение само проверяет выпуски на GitHub. Установку подтверждаете вы.</value></data>
+  <data name="Updates.AutomaticHintComputer" xml:space="preserve"><value>Раз в сутки приложение само проверяет выпуски на GitHub. Установку подтверждаете вы.</value></data>
   <data name="Updates.Channel" xml:space="preserve"><value>Обновления приложения</value></data>
   <data name="Updates.ChannelDescription" xml:space="preserve"><value>Новая версия Pocket Music готова к установке</value></data>
   <data name="Updates.NotificationText" xml:space="preserve"><value>Версия {0} скачана. Нажмите, чтобы установить.</value></data>
@@ -3113,10 +3131,21 @@
   <data name="Updates.CardReady" xml:space="preserve"><value>Скачана, можно установить</value></data>
   <data name="Updates.CardDownloading" xml:space="preserve"><value>Скачиваем: {0} из {1}</value></data>
   <data name="Updates.Later" xml:space="preserve"><value>Позже</value></data>
+  <data name="Settings.ComputerMusic" xml:space="preserve"><value>Музыка на компьютере</value></data>
+  <data name="SettingsMusicFolder" xml:space="preserve"><value>Папка с музыкой</value></data>
+  <data name="SettingsMusicFolderChoose" xml:space="preserve"><value>Выбрать папку</value></data>
+  <data name="LibraryGateTitleComputer" xml:space="preserve"><value>Выберите папку с музыкой</value></data>
+  <data name="LibraryGateTextComputer" xml:space="preserve"><value>Pocket Music показывает и играет музыку из выбранной папки. База, обложки и резервные копии хранятся отдельно.</value></data>
+  <data name="LibraryGateTitleAway" xml:space="preserve"><value>Папка с музыкой не подключена</value></data>
+  <data name="LibraryGateTextAway" xml:space="preserve"><value>Диска с папкой нет на месте. Подключите его, и библиотека откроется сама, или выберите другую папку. Из библиотеки ничего не удалено.</value></data>
+  <data name="FileInAnotherFolder" xml:space="preserve"><value>В другой папке с музыкой</value></data>
+  <data name="SettingsMusicFolderHint" xml:space="preserve"><value>Если выбрать другую папку, треки из этой станут в списках серыми и не будут играть, пока вы снова не выберете эту папку. Файлы не изменятся, любимое, плейлисты и история прослушивания сохранятся.</value></data>
+  <data name="LibraryFolderErrorTitleComputer" xml:space="preserve"><value>Не удалось подготовить папки коллекции.</value></data>
   <data name="Settings.PhoneMusic" xml:space="preserve"><value>Музыка на телефоне</value></data>
   <data name="Settings.FreeSpace" xml:space="preserve"><value>Свободно {0}</value></data>
   <data name="Settings.Sound" xml:space="preserve"><value>Звук</value></data>
   <data name="Settings.SoundHint" xml:space="preserve"><value>Эквалайзер, громкость, переходы</value></data>
+  <data name="Settings.SoundHintNoEqualizer" xml:space="preserve"><value>Громкость, переходы</value></data>
   <data name="Settings.Volume" xml:space="preserve"><value>Громкость</value></data>
   <data name="Settings.Transitions" xml:space="preserve"><value>Переходы</value></data>
   <data name="Settings.Filters" xml:space="preserve"><value>Фильтры</value></data>
@@ -3210,8 +3239,135 @@
   <data name="Setup.Phone" xml:space="preserve"><value>Сеть и батарея</value></data>
   <data name="Setup.LinkHint" xml:space="preserve"><value>Soulseek, качество, сеть и батарея на одной странице</value></data>
   <data name="Health.TidyOff" xml:space="preserve"><value>Выключено: названия, обложки и папки альбомов не приводятся в порядок</value></data>
-  <data name="Health.TidyDue" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Ночью это делается само</value></data>
-  <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Ночью это делается само, по мере анализа библиотеки</value></data>
+  <data name="Health.TidyDue" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Приложение делает это и само, в фоне</value></data>
+  <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Приложение делает это и само, в фоне, по мере анализа библиотеки</value></data>
   <data name="Health.TidyOk" xml:space="preserve"><value>Названия, обложки и папки альбомов в порядке, можно отдавать в Soulseek</value></data>
   <data name="Health.TidyStart" xml:space="preserve"><value>Разобрать</value></data>
+  <data name="Podcasts.YouTubeChannel" xml:space="preserve"><value>Канал YouTube</value></data>
+  <data name="Podcasts.YouTubePlaylist" xml:space="preserve"><value>Плейлист YouTube</value></data>
+  <data name="Podcasts.NewVideos.Few" xml:space="preserve"><value>новых видео</value></data>
+  <data name="Podcasts.NewVideos.Many" xml:space="preserve"><value>новых видео</value></data>
+  <data name="Podcasts.NewVideos.One" xml:space="preserve"><value>новое видео</value></data>
+  <data name="Podcasts.NewVideosMore" xml:space="preserve"><value>{0}+ новых видео</value></data>
+  <data name="Podcasts.NewVideo" xml:space="preserve"><value>Новое</value></data>
+  <data name="Podcasts.VideosUnavailable" xml:space="preserve"><value>Больше недоступно на YouTube</value></data>
+  <data name="Podcasts.VideosOff" xml:space="preserve"><value>YouTube выключен в «Источниках». Включите его, чтобы видеть новые видео и слушать нескачанные.</value></data>
+  <data name="Podcasts.OpenSources" xml:space="preserve"><value>Открыть «Источники»</value></data>
+  <data name="Podcasts.OlderVideos" xml:space="preserve"><value>Показать более старые видео</value></data>
+  <data name="Podcasts.OlderLoading" xml:space="preserve"><value>Загружаем более старые видео</value></data>
+  <data name="Podcasts.OlderFailed" xml:space="preserve"><value>Не удалось показать более старые видео, проверьте сеть</value></data>
+  <data name="Podcasts.FindChannel" xml:space="preserve"><value>Найти канал YouTube</value></data>
+  <data name="Podcasts.ChannelName" xml:space="preserve"><value>Название канала</value></data>
+  <data name="Podcasts.Channels" xml:space="preserve"><value>Каналы YouTube</value></data>
+  <data name="Podcasts.FindChannelHint" xml:space="preserve"><value>Текст уходит в YouTube по нажатию «Найти»</value></data>
+  <data name="Podcasts.ChannelsUnavailable" xml:space="preserve"><value>Поиск YouTube сейчас недоступен, канал можно добавить по ссылке</value></data>
+  <data name="Podcasts.LinkHint" xml:space="preserve"><value>RSS-лента подкаста либо канал, плейлист или видео на YouTube. По видео добавится его канал.</value></data>
+  <data name="Podcasts.ChooseEpisodes" xml:space="preserve"><value>Выбрать эпизоды для загрузки</value></data>
+  <data name="Podcasts.DownloadChosen" xml:space="preserve"><value>Скачать {0}</value></data>
+  <data name="Podcasts.Episode.Few" xml:space="preserve"><value>эпизода</value></data>
+  <data name="Podcasts.Episode.Many" xml:space="preserve"><value>эпизодов</value></data>
+  <data name="Podcasts.Episode.One" xml:space="preserve"><value>эпизод</value></data>
+  <data name="Podcasts.Chosen" xml:space="preserve"><value>Выбрано</value></data>
+  <data name="Podcasts.RoughDate" xml:space="preserve"><value>примерно {0}</value></data>
+  <data name="Podcasts.ChannelGone" xml:space="preserve"><value>Такого канала или плейлиста нет на YouTube</value></data>
+  <data name="Podcasts.VideoGone" xml:space="preserve"><value>Этого видео больше нет на YouTube</value></data>
+  <data name="Podcasts.VideoPrivate" xml:space="preserve"><value>Автор закрыл доступ к видео</value></data>
+  <data name="Podcasts.VideoAge" xml:space="preserve"><value>YouTube даёт это видео только взрослым со входом в аккаунт</value></data>
+  <data name="Podcasts.VideoRegion" xml:space="preserve"><value>Видео недоступно в вашей стране</value></data>
+  <data name="Podcasts.VideoMembers" xml:space="preserve"><value>Видео доступно только спонсорам канала</value></data>
+  <data name="Podcasts.VideoNotOver" xml:space="preserve"><value>Трансляция ещё не закончилась</value></data>
+  <data name="Podcasts.VideoRefused" xml:space="preserve"><value>YouTube сейчас отклоняет запросы, попробуйте позже</value></data>
+  <data name="Podcasts.VideoUnclear" xml:space="preserve"><value>YouTube ответил непонятно, попробуйте позже</value></data>
+  <data name="Podcasts.NoVideos" xml:space="preserve"><value>На этом канале нет видео, которые можно слушать</value></data>
+  <data name="Playback.VideosOff" xml:space="preserve"><value>YouTube выключен в «Источниках»</value></data>
+  <data name="Outbound.PodcastChannelSearch" xml:space="preserve"><value>Поиск каналов YouTube</value></data>
+  <data name="Downloads.ChannelAsPodcast" xml:space="preserve"><value>Слушать канал как подкаст</value></data>
+  <data name="Podcasts.ImportNeedsYouTube" xml:space="preserve"><value>Не добавлены, потому что YouTube выключен: {0}</value></data>
+  <data name="Podcasts.ImportNotFound" xml:space="preserve"><value>Не удалось добавить каналы: {0}</value></data>
+  <data name="Sync.Title" xml:space="preserve"><value>Синхронизация</value></data>
+  <data name="Sync.WithComputer" xml:space="preserve"><value>Синхронизация с компьютером</value></data>
+  <data name="Sync.WithPhone" xml:space="preserve"><value>Синхронизация с телефоном</value></data>
+  <data name="Sync.Hint" xml:space="preserve"><value>Музыка, плейлисты, миксы и место, где вы остановились, по вашей сети</value></data>
+  <data name="Sync.PhoneIntro" xml:space="preserve"><value>На компьютере откройте «Настройки», «Синхронизация с телефоном» и наведите камеру на код. Оба устройства должны быть в одной сети.</value></data>
+  <data name="Sync.ComputerIntro" xml:space="preserve"><value>На телефоне откройте «Настройки», «Синхронизация с компьютером» и наведите камеру на этот код. Оба устройства должны быть в одной сети.</value></data>
+  <data name="Sync.ComputerKnown" xml:space="preserve"><value>Знакомому телефону код не нужен: он подключается сам, пока Pocket Music запущен, в том числе в трее.</value></data>
+  <data name="Sync.FirstAdds" xml:space="preserve"><value>Первая синхронизация только добавляет, ничего не удаляется. Потом устройства остаются одинаковыми: удалённое на одном уходит в корзину на другом.</value></data>
+  <data name="Sync.CodeName" xml:space="preserve"><value>Код для телефона</value></data>
+  <data name="Sync.TypedLabel" xml:space="preserve"><value>Без камеры введите на телефоне:</value></data>
+  <data name="Sync.Opening" xml:space="preserve"><value>Подготовка кода</value></data>
+  <data name="Sync.Scan" xml:space="preserve"><value>Сканировать код</value></data>
+  <data name="Sync.Type" xml:space="preserve"><value>Ввести код</value></data>
+  <data name="Sync.TypeHint" xml:space="preserve"><value>Буквы и цифры показаны под картинкой на компьютере</value></data>
+  <data name="Sync.Connect" xml:space="preserve"><value>Подключиться</value></data>
+  <data name="Sync.SyncNow" xml:space="preserve"><value>Синхронизировать с {0}</value></data>
+  <data name="Sync.Last" xml:space="preserve"><value>Последняя синхронизация: {0}</value></data>
+  <data name="Sync.NeverSynced" xml:space="preserve"><value>Ещё не синхронизировалось</value></data>
+  <data name="Sync.Devices" xml:space="preserve"><value>Знакомые устройства</value></data>
+  <data name="Sync.Looking" xml:space="preserve"><value>Поиск: {0}</value></data>
+  <data name="Sync.LookingHint" xml:space="preserve"><value>Запустите Pocket Music на компьютере. Оба устройства должны быть в одной сети.</value></data>
+  <data name="Sync.Connecting" xml:space="preserve"><value>Подключение</value></data>
+  <data name="Sync.Comparing" xml:space="preserve"><value>Сравнение библиотек</value></data>
+  <data name="Sync.Copying" xml:space="preserve"><value>Копирование файлов</value></data>
+  <data name="Sync.Applying" xml:space="preserve"><value>Обновление библиотеки</value></data>
+  <data name="Sync.Cancel" xml:space="preserve"><value>Отменить</value></data>
+  <data name="Sync.Done" xml:space="preserve"><value>Синхронизировано с {0}</value></data>
+  <data name="Sync.NothingChanged" xml:space="preserve"><value>На этом устройстве менять ничего не пришлось</value></data>
+  <data name="Sync.Added" xml:space="preserve"><value>Добавлено треков: {0}</value></data>
+  <data name="Sync.Changed" xml:space="preserve"><value>Внесено изменений: {0}</value></data>
+  <data name="Sync.Trashed" xml:space="preserve"><value>Перемещено в корзину: {0}</value></data>
+  <data name="Sync.Failed" xml:space="preserve"><value>Не удалось: {0}. Следующая синхронизация попробует ещё раз.</value></data>
+  <data name="Sync.NoSpace" xml:space="preserve"><value>На этом устройстве не хватает свободного места</value></data>
+  <data name="Sync.Ok" xml:space="preserve"><value>Готово</value></data>
+  <data name="Sync.Again" xml:space="preserve"><value>Повторить</value></data>
+  <data name="Sync.Forget" xml:space="preserve"><value>Забыть это устройство</value></data>
+  <data name="Sync.ForgetTitle" xml:space="preserve"><value>Забыть {0}?</value></data>
+  <data name="Sync.ForgetText" xml:space="preserve"><value>Снова синхронизироваться с ним можно будет только по новому коду. Всё скопированное останется. На другом устройстве забудьте это тоже.</value></data>
+  <data name="Sync.ForgetConfirm" xml:space="preserve"><value>Забыть</value></data>
+  <data name="Sync.ForgetFailed" xml:space="preserve"><value>Забыть устройство не удалось: хранилище паролей системы заблокировано или не запущено</value></data>
+  <data name="Sync.Cancelled" xml:space="preserve"><value>Синхронизация отменена. Полученные файлы останутся, следующая синхронизация продолжит с этого места.</value></data>
+  <data name="Sync.CancelledThere" xml:space="preserve"><value>Синхронизацию отменили на другом устройстве. Полученные файлы останутся.</value></data>
+  <data name="Sync.NotFound" xml:space="preserve"><value>Компьютер не найден. Проверьте, что на нём запущен Pocket Music и что оба устройства в одной сети. Мешать может и брандмауэр компьютера.</value></data>
+  <data name="Sync.Lost" xml:space="preserve"><value>Соединение прервалось. Полученные файлы останутся, следующая синхронизация продолжит с этого места.</value></data>
+  <data name="Sync.BadCode" xml:space="preserve"><value>Это не код Pocket Music или в нём ошибка</value></data>
+  <data name="Sync.CodeRefused" xml:space="preserve"><value>Код больше не действует. Возьмите тот, который компьютер показывает сейчас.</value></data>
+  <data name="Sync.NotPaired" xml:space="preserve"><value>Устройства больше не знакомы. Сканируйте код ещё раз.</value></data>
+  <data name="Sync.Busy" xml:space="preserve"><value>Компьютер синхронизируется с другим устройством. Повторите, когда он закончит.</value></data>
+  <data name="Sync.Version" xml:space="preserve"><value>Версии Pocket Music на устройствах не подходят друг к другу. Обновите обе.</value></data>
+  <data name="Sync.NoFolder" xml:space="preserve"><value>Папка с музыкой недоступна, поэтому ничего не изменено. Подключите её или выберите заново и повторите.</value></data>
+  <data name="Sync.NoFolderThere" xml:space="preserve"><value>Папка с музыкой на другом устройстве недоступна, поэтому ничего не изменено. Подключите её там и повторите.</value></data>
+  <data name="Sync.NoSecrets" xml:space="preserve"><value>Ключи знакомых устройств сейчас не прочитать: хранилище паролей системы заблокировано или не запущено</value></data>
+  <data name="Sync.NoNetwork" xml:space="preserve"><value>Компьютер сейчас не в локальной сети, или его порты заняты</value></data>
+  <data name="Sync.Unexpected" xml:space="preserve"><value>Синхронизация остановилась из-за ошибки. Полученные файлы останутся.</value></data>
+  <data name="Sync.CameraDenied" xml:space="preserve"><value>У Pocket Music нет доступа к камере. Разрешите его в настройках системы или введите код вручную.</value></data>
+  <data name="Sync.CameraFailed" xml:space="preserve"><value>Камера сейчас не работает. Введите код вручную.</value></data>
+  <data name="Sync.NoNetworkYet" xml:space="preserve"><value>Компьютер сейчас не в локальной сети. Код появится, как только он подключится.</value></data>
+  <data name="Sync.PlaylistRemoved" xml:space="preserve"><value>Удалён здесь, потому что удалён на другом устройстве</value></data>
+  <data name="Sync.PlaylistBringBack" xml:space="preserve"><value>Вернуть</value></data>
+  <data name="Sync.ScanHint" xml:space="preserve"><value>Наведите камеру на код на компьютере</value></data>
+  <data name="Sync.QueueBack" xml:space="preserve"><value>Вернуть мою очередь</value></data>
+  <data name="Sync.QueueFrom" xml:space="preserve"><value>Очередь с устройства {0}</value></data>
+  <data name="Sync.MusicHint" xml:space="preserve"><value>Если выключено, передаются только плейлисты, отметки, исправления и история</value></data>
+  <data name="Sync.Music" xml:space="preserve"><value>Копировать файлы музыки</value></data>
+  <data name="Sync.MixesHint" xml:space="preserve"><value>Одно устройство составляет, второе берёт готовые</value></data>
+  <data name="Sync.Mixes" xml:space="preserve"><value>Одинаковые миксы</value></data>
+  <data name="Sync.PlaybackHint" xml:space="preserve"><value>Пока играет одно устройство, второе показывает его музыку и управляет ею. После паузы можно продолжить с той же секунды на любом из них</value></data>
+  <data name="Sync.Playback" xml:space="preserve"><value>Продолжать с того же места</value></data>
+  <data name="Sync.AutoHint" xml:space="preserve"><value>В одной сети Wi-Fi устройства сами обмениваются изменениями</value></data>
+  <data name="Sync.Auto" xml:space="preserve"><value>Синхронизировать автоматически</value></data>
+  <data name="Player.OutputConnecting" xml:space="preserve"><value>Подключение</value></data>
+  <data name="Player.OutputLost" xml:space="preserve"><value>Нет связи</value></data>
+  <data name="Player.OutputLostDevice" xml:space="preserve"><value>Нет связи с {0}</value></data>
+  <data name="Playback.RemoteLost" xml:space="preserve"><value>{0} не отвечает. На нём должен быть запущен Pocket Music, а сеть должна быть та же</value></data>
+  <data name="Playback.RemoteReceives" xml:space="preserve"><value>{0} сначала получит эту музыку</value></data>
+  <data name="Playback.RemoteLacks" xml:space="preserve"><value>Этой музыки нет на {0}</value></data>
+  <data name="Playback.RemoteFailed" xml:space="preserve"><value>{0} не может это включить</value></data>
+  <data name="Playback.RemoteOnly" xml:space="preserve"><value>Это есть только на {0} и продолжает играть там</value></data>
+  <data name="Player.OutputThisComputer" xml:space="preserve"><value>Этот компьютер</value></data>
+  <data name="Player.OutputAsleep" xml:space="preserve"><value>Откройте Pocket Music на телефоне</value></data>
+  <data name="Player.OutputConnect" xml:space="preserve"><value>Подключить телефон</value></data>
+  <data name="LibAddMusic" xml:space="preserve"><value>Добавить музыку</value></data>
+  <data name="LibAddMusicHint" xml:space="preserve"><value>Файлы или папку. Их можно и просто перетащить в окно</value></data>
+  <data name="LibAddFolder" xml:space="preserve"><value>Добавить папку</value></data>
+  <data name="Import.DropHere" xml:space="preserve"><value>Отпустите, чтобы добавить в библиотеку</value></data>
+  <data name="Import.NothingNew" xml:space="preserve"><value>Новой музыки там нет</value></data>
 </root>

@@ -15,8 +15,11 @@ public static class Opml
         var list = new Dictionary<Uri, Subscription>();
         while (reader.Read())
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "outline" &&
-                PodcastHttp.Address(reader.GetAttribute("xmlUrl")) is { } feed)
+                PodcastHttp.Address(reader.GetAttribute("xmlUrl")) is { } address)
+            {
+                var feed = YouTubeFeed.Canonical(address);
                 list[feed] = new(reader.GetAttribute("title") ?? reader.GetAttribute("text") ?? feed.IdnHost, feed);
+            }
         if (list.Count == 0)
             throw new InvalidDataException();
         return list.Values.ToList();

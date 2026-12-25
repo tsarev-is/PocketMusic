@@ -139,6 +139,11 @@ public sealed record IndexRequest(
     bool KeepTrack = false)
 {
     internal string? ReleaseSourceKey { get; init; }
+
+    /// <summary>
+    /// Whether a new file becomes a track of its own also when its names are those of another one.
+    /// </summary>
+    internal bool IsOwnTrack { get; init; }
 }
 
 /// <summary>
@@ -185,4 +190,9 @@ public sealed record IndexOutcome(long FileId, long? TrackId, IndexOutcomeKind K
     /// The tracks left without a file: another recording took the place of theirs.
     /// </summary>
     internal IReadOnlyList<long> Displaced { get; init; } = [];
+
+    /// <summary>
+    /// The tracks that left the trash: their file is not the one that was sent there.
+    /// </summary>
+    internal IReadOnlyList<long> Restored { get; init; } = [];
 }

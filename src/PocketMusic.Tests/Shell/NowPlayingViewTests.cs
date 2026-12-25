@@ -199,7 +199,10 @@ public sealed class NowPlayingViewTests
         shell.Click("NowPlayingMenuButton");
         ShellHarness.PumpUntil(() => shell.View.Sheets.IsOpen || view.FindAncestorOfType<SheetHost>()?.IsOpen == true);
         var menu = shell.Window.GetVisualDescendants().OfType<BottomSheet>().SelectMany(s => s.GetVisualDescendants()).OfType<Button>().Select(AutomationProperties.GetName).ToArray();
-        Assert.That(menu, Is.SupersetOf(new[] { "Скачать", "В желаемое", "К альбому", "К исполнителю", "Больше такого", "Никогда" }));
+        Assert.That(menu, Is.SupersetOf(new[] { "Скачать", "В желаемое", "К альбому", "К исполнителю" }));
+        Assert.That(menu[^1], Is.EqualTo("Не рекомендовать такое"));
+        Assert.That(menu.Count(name => name?.StartsWith("Исключить исполнителя", StringComparison.Ordinal) == true), Is.EqualTo(1));
+        Assert.That(menu.Intersect(["Больше такого", "Меньше такого", "Не сейчас", "Никогда", "Почему этот трек"]), Is.Empty);
         Assert.That(shell.View.HandleBack(), Is.True);
         Settle(shell);
 
@@ -230,7 +233,7 @@ public sealed class NowPlayingViewTests
 
         shell.Click(control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueueRowMenu"));
         ShellHarness.PumpUntil(() => shell.View.IsQueueRowMenuOpen);
-        Assert.That(shell.View.LastQueueRowMenu!.GetVisualDescendants().OfType<Button>().Select(AutomationProperties.GetName), Is.SupersetOf(new[] { "Добавить в любимое", "Скачать", "В желаемое", "Не сейчас" }));
+        Assert.That(shell.View.LastQueueRowMenu!.GetVisualDescendants().OfType<Button>().Select(AutomationProperties.GetName), Is.SupersetOf(new[] { "Добавить в любимое", "Скачать", "В желаемое", "Не рекомендовать такое" }));
 
         shell.Network.Access.Set(Core.NetworkTracks.NetworkTrackRefusal.NoNetwork);
         ShellHarness.PumpUntil(() => shell.Queue.Rows.Any(r => r.Secondary == "Чужой · Нужна сеть"));
@@ -1235,6 +1238,27 @@ public sealed class NowPlayingViewTests
         shell.Click(MenuRows(shell, "Поделиться").Single());
         ShellHarness.PumpUntil(() => shell.Share.Shared.Count == 2);
         Assert.That(shell.Share.Shared[1], Is.EqualTo(shell.Share.Shared[0]));
+    }
+
+    [AvaloniaTest]
+    public async Task Share_OnAComputer_CopiesTheLinkAndSaysSo()
+    {
+        await using var shell = ShellHarness.Create(network: true, sharing: true);
+        shell.Network!.Add("Stream", "Artist");
+        var clipboard = new RecordingClipboard();
+        using var share = new PocketMusic.Sharing.TrackShareActions(new(shell.Library.Writer, new(shell.Library.Writer, shell.Library.Time)), clipboard,
+            shell.Snackbars, shell.Navigator, Microsoft.Extensions.Logging.Abstractions.NullLogger<PocketMusic.Sharing.TrackShareActions>.Instance);
+
+        share.Share(-1);
+        await share.Pending;
+        Assert.That(clipboard.Copied, Is.EqualTo(new[] { "https://music.youtube.com/watch?v=Stream" }), "the link alone");
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Ссылка скопирована в буфер обмена"));
+
+        shell.Snackbars.Dismiss(shell.Snackbars.Current);
+        clipboard.Refuses = true;
+        share.Share(-1);
+        await share.Pending;
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Не удалось поделиться треком. Попробуйте ещё раз"));
     }
 
     [AvaloniaTest]

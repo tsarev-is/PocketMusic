@@ -404,6 +404,36 @@ public sealed class DownloadPipelineTests
     }
 
     [Test]
+    public async Task ByteDuplicateThatOnlyTheProviderShows_GivesTheExistingTrack()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var existing = await h.Safety.Publisher.PublishAsync(h.Safety.Share(h.Safety.Stage("Кукушка")));
+        h.Files.ProviderOnly.Add(existing.TargetPath!);
+        h.Files.TagWriter = (path, _) =>
+        {
+            File.AppendAllText(path, "tags");
+            return true;
+        };
+        h.Engine.Scripts.Enqueue((unit, root, token) => Copying(unit, root, File.ReadAllBytes(existing.TargetPath!)));
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+
+        await h.RunAsync();
+
+        Assert.That((await h.JobAsync(id)).TrackId, Is.EqualTo(existing.TrackId));
+        Assert.That(h.Safety.LibraryFiles(), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void FilesOfTheCollection_AreLookedForTheWayTheAppReachesThem()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "only-the-provider-shows.mp3");
+        var files = new LocalDownloadFiles(Microsoft.Extensions.Logging.Abstractions.NullLogger<LocalDownloadFiles>.Instance,
+            new FaultyFileSystem { ProviderOnly = { path } });
+
+        Assert.That((files.FileExists(path), files.CollectionFileExists(path)), Is.EqualTo((false, true)));
+    }
+
+    [Test]
     public async Task NoFileAccess_WaitsAndPublishesAfterTheGrant()
     {
         await using var h = await DownloadHarness.CreateAsync();

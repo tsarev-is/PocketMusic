@@ -332,11 +332,34 @@ public sealed class ReviewRestoreTests
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
     }
 
+    [Test]
+    public void AFileFoundAtAnotherPlace_TakesItsTrackOutOfTheTrash()
+    {
+        var kept = Write("Музыка/a.mp3", "AAAA");
+        var moved = Write("Любимое/b.mp3", "BBBB");
+        using var database = Database();
+        Insert(database, 1, kept, 4, Sha("AAAA"));
+        Insert(database, 2, Path.Combine(_library, "Музыка", "b.mp3"), 4, Sha("BBBB"));
+        database.Execute("INSERT INTO track (id, state, trashed_at) VALUES (1, 'trashed', 5), (2, 'trashed', 5); INSERT INTO track_file (track_id, file_id) VALUES (1, 1), (2, 2)");
+
+        new FileBinder(new LocalFileSystem()).Bind(database, _library, 100, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Text(database, "SELECT path FROM file WHERE id = 2"), Is.EqualTo(moved));
+            Assert.That(Text(database, "SELECT state FROM track WHERE id = 2"), Is.EqualTo("active"), "Nobody sent the file at that place to the trash.");
+            Assert.That(Text(database, "SELECT count(*) FROM track WHERE id = 2 AND trashed_at IS NULL"), Is.EqualTo("1"));
+            Assert.That(Text(database, "SELECT state FROM track WHERE id = 1"), Is.EqualTo("trashed"));
+        });
+    }
+
     private SqliteConnection Database()
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        connection.Execute("CREATE TABLE file (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, sha256 TEXT, publish_state TEXT NOT NULL DEFAULT 'published', missing_since INTEGER)");
+        connection.Execute("CREATE TABLE file (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, sha256 TEXT, publish_state TEXT NOT NULL DEFAULT 'published', missing_since INTEGER); "
+            + "CREATE TABLE track (id INTEGER PRIMARY KEY, state TEXT NOT NULL DEFAULT 'active', trashed_at INTEGER); "
+            + "CREATE TABLE track_file (track_id INTEGER NOT NULL, file_id INTEGER NOT NULL)");
         return connection;
     }
 

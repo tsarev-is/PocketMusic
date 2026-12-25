@@ -60,7 +60,7 @@ public sealed class ReplacementTargetTests
                     (34, "telegram_source"), (35, "library_health"), (36, "library_health_replace"), (37, "artist_follow"),
                     (38, "recommendations"), (39, "quality_upgrades"), (40, "remove_telegram"), (41, "m3_leftovers"), (42, "generated_playlists"), (43, "wishlist_recheck"), (44, "home_surfaces"),
                     (45, "listening_recaps"), (46, "smart_playlists"), (47, "audio_embeddings"), (48, "internet_radio"), (49, "smooth_transitions"), (50, "discovery_by_sound"), (51, "recommendations_v2"), (52, "podcasts"), (53, "network_tracks"), (54, "network_search"), (55, "joint_credits"), (56, "album_quality_check"),
-                    (57, "network_loudness"), (58, "mix_family"), (59, "quality_offers"), (60, "quality_replacement"), (61, "copy_edition"), (62, "tidy_names"), (63, "album_changes"), (64, "mix_replaced"), (65, "artist_joins"), (66, "lyrics_of_every_file"),
+                    (57, "network_loudness"), (58, "mix_family"), (59, "quality_offers"), (60, "quality_replacement"), (61, "copy_edition"), (62, "tidy_names"), (63, "album_changes"), (64, "mix_replaced"), (65, "artist_joins"), (66, "lyrics_of_every_file"), (67, "podcast_videos"), (68, "device_sync"), (69, "device_link"), (70, "sync_marks"), (71, "shared_player_settings"), (72, "sync_repairs"),
                 }));
                 await runner.ApplyAsync(connection, CancellationToken.None);
 

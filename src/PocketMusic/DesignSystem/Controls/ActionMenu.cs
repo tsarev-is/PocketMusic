@@ -38,11 +38,15 @@ public static class ActionMenu
     /// <param name="loadCover">
     /// Configures the artwork to load its cover when the sheet opens.
     /// </param>
+    /// <param name="tellsMore">
+    /// Whether the heading says what the row the menu was opened from does not: a question, another copy, a reason. Only then does a
+    /// menu at the pointer show it.
+    /// </param>
     /// <returns>
     /// The sheet.
     /// </returns>
     public static BottomSheet Create(string title, string subtitle, IImage? cover, IEnumerable<IEnumerable<MenuAction>> actions,
-        SheetHost host, SnackbarQueue messages, PlaceholderArt? fallback = null, Action<Artwork>? loadCover = null)
+        SheetHost host, SnackbarQueue messages, PlaceholderArt? fallback = null, Action<Artwork>? loadCover = null, bool tellsMore = false)
     {
         var header = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
         var artwork = new Artwork { Fallback = fallback, Source = cover, Name = "ActionMenuArtwork" };
@@ -51,7 +55,7 @@ public static class ActionMenu
         header.Place(new StackPanel { Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);
         // A menu without a second line is read by its title alone, without a comma that leads nowhere.
         AutomationProperties.SetName(header, subtitle.Length == 0 ? title : title + ", " + subtitle);
-        return new BottomSheet(header, Rows(actions, host, messages));
+        return new BottomSheet(header, Rows(actions, host, messages)) { Kind = SheetKind.Menu, IsBesideItsSubject = !tellsMore };
     }
 
     /// <summary>

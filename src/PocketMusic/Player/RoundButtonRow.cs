@@ -16,9 +16,31 @@ internal sealed class RoundButtonRow : Panel
 
     internal RoundButtonRow() => this.GetResourceObservable("Font.Scale").Subscribe(new Avalonia.Reactive.AnonymousObserver<object?>(_ => InvalidateMeasure()));
 
+    private bool _plain;
+
+    /// <summary>
+    /// Whether the buttons stand one after another at their own widths, as beside a mouse.
+    /// </summary>
+    internal bool IsPlain
+    {
+        get => _plain;
+        set
+        {
+            if (_plain == value) return;
+            _plain = value;
+            InvalidateMeasure();
+        }
+    }
+
     /// <inheritdoc />
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (_plain)
+        {
+            foreach (var button in Children) button.Measure(Size.Infinity);
+            return new Size(Children.Sum(button => button.DesiredSize.Width), Children.Count == 0 ? 0 : Children.Max(button => button.DesiredSize.Height));
+        }
+
         var (_, cell, rows) = Cells(availableSize.Width);
         var height = 0d;
         foreach (var row in rows)
@@ -37,6 +59,18 @@ internal sealed class RoundButtonRow : Panel
     /// <inheritdoc />
     protected override Size ArrangeOverride(Size finalSize)
     {
+        if (_plain)
+        {
+            var left = 0d;
+            foreach (var button in Children)
+            {
+                button.Arrange(new Rect(left, (finalSize.Height - button.DesiredSize.Height) / 2, button.DesiredSize.Width, button.DesiredSize.Height));
+                left += button.DesiredSize.Width;
+            }
+
+            return finalSize;
+        }
+
         var (start, cell, rows) = Cells(finalSize.Width);
         var top = 0d;
         foreach (var row in rows)

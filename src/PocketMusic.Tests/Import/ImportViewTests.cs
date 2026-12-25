@@ -725,6 +725,40 @@ public sealed class ImportViewTests
         Assert.That(_snackbars.Current?.Text, Is.EqualTo(PocketMusic.Resources.Strings.LibActionFailed));
     }
 
+    [AvaloniaTest]
+    public async Task AFolderAndAFile_AreCopiedIntoTheLibrary_AndTheOriginalsStay()
+    {
+        var folder = Path.Combine(_fx.Library.Root, "outside", "Album");
+        Directory.CreateDirectory(Path.Combine(folder, "CD 2"));
+        var first = Path.Combine(folder, "one.mp3");
+        var second = Path.Combine(folder, "CD 2", "two.mp3");
+        var single = Path.Combine(_fx.Library.Root, "outside", "three #1 100%.mp3");
+        // Dropped from Inbox it is copied like any other file; only what the app itself takes in there is cleared away.
+        var waiting = Path.Combine(PocketMusic.Core.Library.CollectionPaths.Inbox(_fx.Library.Storage.CollectionRoot), ".four.mp3");
+        Directory.CreateDirectory(Path.GetDirectoryName(waiting)!);
+        foreach (var (path, title) in new[] { (first, "One"), (second, "Two"), (single, "Three"), (waiting, "Four") })
+            File.WriteAllBytes(path, _fx.Mp3(title));
+        File.WriteAllText(Path.Combine(folder, "notes.txt"), "text");
+        var finder = new FolderFinder(_fx.Library.Storage, NullLogger<FolderFinder>.Instance, _fx.Library.Database);
+        var entry = new ImportEntryViewModel(_fx.Service, _picker, Folders(), NullLogger<ImportEntryViewModel>.Instance, _snackbars, finder);
+
+        await entry.AddAsync([folder, single, waiting]);
+        await _fx.Service.WaitIdleAsync();
+
+        var items = await _fx.Store.GetAllItemsAsync();
+        Assert.That(items.Select(i => (i.DisplayName, i.State)), Is.EquivalentTo(new[]
+        {
+            ("one.mp3", ImportItemState.Done), ("two.mp3", ImportItemState.Done), ("three #1 100%.mp3", ImportItemState.Done), (".four.mp3", ImportItemState.Done),
+        }));
+        Assert.That(new[] { first, second, single, waiting }, Has.All.Exist);
+
+        // The same folder again has nothing new.
+        await entry.AddAsync([folder]);
+        ShellHarness.PumpUntil(() => _snackbars.Current is not null);
+        Assert.That(_snackbars.Current?.Text, Is.EqualTo(PocketMusic.Resources.Strings.Import_NothingNew));
+        Assert.That(await _fx.Store.GetAllItemsAsync(), Has.Count.EqualTo(4));
+    }
+
     private (ShellViewModel Model, ShellView View, Window Window) ShowMain()
     {
         var gate = new AccessGateViewModel(_fx.Library.Storage, _status, _fx.Library.AppState, NullLogger<AccessGateViewModel>.Instance, _fx.Progress);

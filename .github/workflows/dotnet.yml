@@ -1,6 +1,7 @@
 name: Build
 
-# dev: tests and the APK. main: the same, then the release of a new version.
+# dev: tests, the APK and the packages of the desktop client. main: the same, then the release of a new version.
+# The app for the phone and the desktop client have versions and releases of their own.
 on:
   push:
     branches: [ "main", "dev" ]
@@ -27,21 +28,28 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       new: ${{ steps.version.outputs.new }}
+      desktop-version: ${{ steps.version.outputs.desktop-version }}
+      desktop-new: ${{ steps.version.outputs.desktop-new }}
     steps:
       - uses: actions/checkout@v7
 
       - name: Read the version
         id: version
         run: |
+          look() { # <prefix of the outputs> <version> <tag>
+            tag=$(git ls-remote --tags origin "refs/tags/$3")
+            echo "$1version=$2" >> "$GITHUB_OUTPUT"
+            if [ -n "$tag" ]; then
+              echo "$3 is already released."
+              echo "$1new=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "$1new=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
           version=$(grep -oP '<ApplicationDisplayVersion>\K[^<]+' src/PocketMusic.Android/PocketMusic.Android.csproj)
-          tag=$(git ls-remote --tags origin "refs/tags/v$version")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ -n "$tag" ]; then
-            echo "Version $version is already released."
-            echo "new=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "new=true" >> "$GITHUB_OUTPUT"
-          fi
+          look "" "$version" "v$version"
+          version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
+          look desktop- "$version" "desktop-v$version"
 
   test:
     name: Test
@@ -134,6 +142,81 @@ jobs:
           # As long as a failed job can be run again.
           retention-days: 30
 
+  desktop:
+    name: Desktop (${{ matrix.system }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: linux
+            package: PocketMusic-x86_64.AppImage
+          - system: windows
+            package: PocketMusic-Setup-x64.exe
+    env:
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-desktop-${{ matrix.system }}-${{ hashFiles('src/Directory.Packages.props') }}
+          restore-keys: nuget-desktop-${{ matrix.system }}-
+
+      - name: Build
+        working-directory: src
+        run: dotnet publish PocketMusic.Desktop -c Release -r ${{ matrix.system == 'linux' && 'linux-x64' || 'win-x64' }} --self-contained -o "$RUNNER_TEMP/publish"
+
+      - name: Make the AppImage
+        if: matrix.system == 'linux'
+        run: bash build/desktop/appimage.sh "$RUNNER_TEMP/publish" "$RUNNER_TEMP/$PACKAGE"
+
+      - name: Start the AppImage
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends xvfb xauth dbus-daemon libice6 libsm6 libfontconfig1 libasound2t64 libegl1 libgl1 libgbm1 libwayland-egl1 libwayland-cursor0
+          version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
+          bash build/desktop/check-appimage.sh "$RUNNER_TEMP/$PACKAGE" "$version"
+
+      - name: Make the installer
+        if: matrix.system == 'windows'
+        run: |
+          version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
+          bash build/desktop/windows-installer.sh "$RUNNER_TEMP/publish" "$version" "$RUNNER_TEMP/$PACKAGE"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.system }}
+          path: ${{ runner.temp }}/${{ matrix.package }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  # The installer is made on Linux, so it is tried where it has to work.
+  desktop-windows-check:
+    name: Desktop (install on Windows)
+    needs: desktop
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-windows
+          path: ${{ runner.temp }}/setup
+
+      - name: Install, start and remove
+        shell: pwsh
+        run: ./build/desktop/check-installer.ps1 "$env:RUNNER_TEMP/setup/PocketMusic-Setup-x64.exe"
+
   release:
     name: Release
     needs: [ version, test, apk ]
@@ -164,7 +247,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')
+          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '[.[].tagName | select(startswith("v"))][0] // empty')
           if [ -z "$last" ]; then
             echo "No release to compare with."
             exit 0
@@ -183,4 +266,69 @@ jobs:
             exit 1
           fi
           awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^(## \[|\[[^]]+\]: )/ { exit } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" "$RUNNER_TEMP/PocketMusic-$VERSION.apk" --target "$GITHUB_SHA" --title "Pocket Music $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" "$RUNNER_TEMP/PocketMusic-$VERSION.apk" --target "$GITHUB_SHA" --title "Pocket Music $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest
+
+  desktop-release:
+    name: Release of the desktop client
+    needs: [ version, test, desktop, desktop-windows-check ]
+    if: github.ref == 'refs/heads/main' && needs.version.outputs.desktop-new == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.desktop-version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/desktop
+
+      # The client updates itself from this release: the names of the files and of the tag must stay as they are.
+      # It is never the latest one: phones look for their update there.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh api "repos/$GH_REPO/git/ref/tags/desktop-v$VERSION" > /dev/null 2>&1; then
+            echo "::error::The tag desktop-v$VERSION appeared during the build."
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          Pocket Music for the computer.
+
+          - Linux: \`PocketMusic-x86_64.AppImage\`, allow it to run and open it.
+          - Windows: \`PocketMusic-Setup-x64.exe\`.
+
+          What is new: [CHANGELOG](https://github.com/$GH_REPO/blob/desktop-v$VERSION/CHANGELOG.md)
+          NOTES
+          gh release create "desktop-v$VERSION" "$RUNNER_TEMP/desktop/PocketMusic-x86_64.AppImage" "$RUNNER_TEMP/desktop/PocketMusic-Setup-x64.exe" \
+            --target "$GITHUB_SHA" --title "Pocket Music for the computer $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest=false
+
+  # GitHub has one latest release, and it is the one of the phone. The links to the desktop client lead to this release of their own:
+  # its tag and the names of its files never change, and only a new version of the client replaces them.
+  desktop-latest:
+    name: Links to the latest desktop client
+    needs: [ version, desktop-release ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.desktop-version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/desktop
+
+      - name: Replace the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash build/desktop/publish-latest.sh "$VERSION" "$GITHUB_SHA" "$RUNNER_TEMP/desktop"

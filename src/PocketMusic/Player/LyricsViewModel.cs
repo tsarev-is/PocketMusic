@@ -8,6 +8,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 
@@ -502,11 +503,32 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
             return false;
         }
 
-        var lines = Lines.Skip(_selection.First).Take(_selection.Last - _selection.First + 1).Select(line => line.Text);
-        var shared = _share.Share(ShellTexts.SharedLyrics(lines, Artist, Title));
+        var shared = _share.Share(SelectedText());
         ClearSelection();
         return shared;
     }
+
+    /// <summary>
+    /// «Поделиться» of a computer: the selected lines go to the clipboard.
+    /// </summary>
+    /// <returns>
+    /// What to tell the owner; <see langword="null"/> when the share sheet of the system opened instead.
+    /// </returns>
+    public async Task<string?> ShareOrCopyAsync()
+    {
+        if (!_selection.IsActive || _share is not ICopyText clipboard)
+        {
+            Share();
+            return null;
+        }
+
+        var text = SelectedText();
+        ClearSelection();
+        return await clipboard.CopyAsync(text) ? Strings.Share_LyricsCopied : Strings.Share_CopyFailed;
+    }
+
+    private string SelectedText() =>
+        ShellTexts.SharedLyrics(Lines.Skip(_selection.First).Take(_selection.Last - _selection.First + 1).Select(line => line.Text), Artist, Title);
 
     /// <summary>
     /// «Найти текст» and «Повторить»: asks LRCLIB at once and shows what came back.

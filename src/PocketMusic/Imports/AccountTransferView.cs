@@ -48,7 +48,7 @@ public sealed class AccountTransferView : UserControl
         _hint.Name = "TransferApplyHint";
         var scroll = new ScrollViewer { Content = _body };
         DockPanel.SetDock(_footer, Dock.Bottom);
-        Content = SettingsLayout.PageWithContent(AccountTransferTexts.Transfer, new DockPanel { Children = { _footer, scroll } });
+        Content = SettingsLayout.PageWithContent(AccountTransferTexts.Transfer, WideLayout.Center(new DockPanel { Children = { _footer, scroll } }), isColumn: true);
         model.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName is nameof(model.SelectionCount) or nameof(model.CanApply) or nameof(model.Questions))

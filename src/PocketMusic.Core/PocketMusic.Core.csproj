@@ -41,5 +41,7 @@
     <ItemGroup>
         <InternalsVisibleTo Include="PocketMusic.Tests" />
         <InternalsVisibleTo Include="PocketMusic.Android" />
+        <InternalsVisibleTo Include="PocketMusic" />
+        <InternalsVisibleTo Include="PocketMusic.Desktop" />
     </ItemGroup>
 </Project>

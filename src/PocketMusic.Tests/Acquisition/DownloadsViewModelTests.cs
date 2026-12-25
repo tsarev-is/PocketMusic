@@ -78,6 +78,58 @@ public sealed class DownloadsViewModelTests
     }
 
     [AvaloniaTest]
+    [TestCase("https://www.youtube.com/@space")]
+    [TestCase("https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv")]
+    public async Task ASharedChannelIsOfferedAsAPodcastAndNeverDownloaded(string url)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var nav = new Navigator();
+        using var services = new ServiceCollection().AddSingleton<INavigator>(nav).BuildServiceProvider();
+        using var messages = new DesignSystem.SnackbarQueue(h.Library.Time, new DesignBehaviorTests.Timeout());
+        await new Downloads.LinkIntake(h.Coordinator, messages, services).ReceiveAsync(url);
+        ShellHarness.PumpUntil(() => messages.Current is not null);
+        Assert.That(await h.Store.GetAllAsync(), Is.Empty);
+        var snackbar = messages.Current!;
+        Assert.That((snackbar.Text, snackbar.ActionLabel), Is.EqualTo(("Слушать канал как подкаст", "Подписаться")));
+        h.Library.Time.Advance(TimeSpan.FromSeconds(7));
+        Assert.That(messages.Current, Is.SameAs(snackbar));
+        messages.Activate(snackbar);
+        Assert.That(nav.Opened.Single(), Is.EqualTo(new PocketMusic.Podcasts.PodcastsRef(url)));
+    }
+
+    [AvaloniaTest]
+    public async Task ASharedChannelTheOwnerIsSubscribedToOpens()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        await using var rig = await Podcasts.PodcastRig.CreateAsync();
+        _ = new Podcasts.FakeTube(rig, 3);
+        await rig.Refresh.SubscribeAsync(Podcasts.FakeTube.Feed);
+        var nav = new Navigator();
+        using var services = new ServiceCollection().AddSingleton<INavigator>(nav).AddSingleton(rig.Store).BuildServiceProvider();
+        using var messages = new DesignSystem.SnackbarQueue(h.Library.Time, new DesignBehaviorTests.Timeout());
+        await new Downloads.LinkIntake(h.Coordinator, messages, services).ReceiveAsync("https://youtube.com/@Space?si=x");
+        ShellHarness.PumpUntil(() => nav.Opened.Count > 0);
+        Assert.That(nav.Opened.Single(), Is.EqualTo(new PocketMusic.Podcasts.PodcastRef((await rig.Store.ShowsAsync()).Single().Id)));
+        Assert.That(messages.Current, Is.Null);
+        Assert.That(await h.Store.GetAllAsync(), Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task AChannelSharedWithOtherLinksLeavesThemToTheDownloads()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var messages = new DesignSystem.SnackbarQueue(h.Library.Time, new DesignBehaviorTests.Timeout());
+        await new Downloads.LinkIntake(h.Coordinator, messages, services).ReceiveAsync(
+            "https://www.youtube.com/@space https://youtu.be/good https://www.youtube.com/playlist?list=PLabcdefghijklmnop");
+        ShellHarness.PumpUntil(() => messages.Current is not null);
+        Assert.That((await h.Store.GetAllAsync()).Select(job => job.Url).ToArray(), Has.Length.EqualTo(2).And.None.Contains("space"));
+        Assert.That(messages.Current!.ActionLabel, Is.EqualTo("Подписаться"));
+        messages.Dismiss(messages.Current);
+        Assert.That(messages.Current!.Text, Is.EqualTo("Ссылка добавлена в загрузки"));
+    }
+
+    [AvaloniaTest]
     public async Task ASharedLinkThatFailsDoesNotTakeTheOthersWithIt()
     {
         await using var h = await DownloadHarness.CreateAsync();

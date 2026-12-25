@@ -26,7 +26,7 @@ public readonly record struct TasteEvent(long RecordingId, TasteSignalKind Kind,
 /// </summary>
 internal static class TasteEvents
 {
-    // Listens that tell nothing: marked by the journal, from a session with «Не учитывать эту сессию», or started from a playlist
+    // Listens that tell nothing: marked by an earlier version of the app, which could leave a session uncounted, or started from a playlist
     // with «Не учитывать в рекомендациях».
     internal static readonly string CountedListen = Counted("e");
 
@@ -45,7 +45,7 @@ internal static class TasteEvents
     internal static string Eligible(string row) =>
         $"""
         {row}.excluded = 0
-            AND NOT ({row}.surface_type = 'playlist' AND {row}.surface_id IN (SELECT CAST(id AS TEXT) FROM playlist WHERE exclude_from_recs = 1))
+            AND NOT ({row}.surface_type = 'playlist' AND coalesce({row}.surface_id, '') IN (SELECT CAST(id AS TEXT) FROM playlist WHERE exclude_from_recs = 1))
         """;
 
     private const string ImportedSkip = "e.end_reason IN ('skip_next', 'skip_prev')";

@@ -36,7 +36,7 @@ public sealed partial class SearchView
         var bar = new UniformGrid { Name = "SearchModes", Columns = 2, ColumnSpacing = 8, Margin = new Thickness(16, 8, 16, 0), Children = { _modeCollection, _modeNetwork } };
         AutomationProperties.SetName(bar, OnlineSearchTexts.ModeName);
         _modeBar = bar;
-        return bar;
+        return WideLayout.Limit(bar, 480);
     }
 
     private void ShowMode()
@@ -554,7 +554,7 @@ public sealed partial class SearchView
             }));
         }
 
-        host.Show(ActionMenu.Create(title, "", null, [actions], host, messages));
+        host.Show(ActionMenu.Create(title, "", null, [actions], host, messages, tellsMore: true));
     }
 
     // The sheet of «Подробности» when the Soulseek server excluded a phrase of the query.

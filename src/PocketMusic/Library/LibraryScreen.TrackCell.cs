@@ -135,7 +135,8 @@ public sealed partial class LibraryScreen
             }
             UpdateModel();
             track.TrackId = next.Status == "visible" ? next.Id : null;
-            screen.ShowReason(track, next);
+            track.SetInlineAction(null, null);
+            screen.WatchRows();
             OfferVisibility(next);
             if (attached && next.Status == "missing") screen.actions.FindingChanged += UpdateModel;
             track.ArtworkFallback = Fallback(next);
@@ -199,7 +200,7 @@ public sealed partial class LibraryScreen
             if (row == null) return;
             var reason = row.Status switch
             {
-                "missing" => screen.actions.SearchingFile == row.Id ? Strings.LibFindingFile : Strings.FileMissing,
+                "missing" => screen.actions.SearchingFile == row.Id ? Strings.LibFindingFile : screen.actions.MissingReason(row),
                 "not_in_library" => HistoryImportTexts.NotInCollection,
                 "trashed" => Strings.LibInTrash,
                 "hidden" => Strings.LibHiddenTrack,

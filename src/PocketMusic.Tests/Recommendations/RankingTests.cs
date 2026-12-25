@@ -410,7 +410,6 @@ public sealed class RankingTests
 
         Assert.That(reason, Is.EqualTo(new Explanation(ExplanationKind.OwnCollection, Artist: "А")));
         Assert.That(RecommendationTexts.Reason(reason), Is.EqualTo("Из вашей коллекции"));
-        Assert.That(RecommendationTexts.Evidence(reason), Does.Not.Contain("не слушали"));
     }
 
     [Test]

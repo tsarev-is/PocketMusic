@@ -190,7 +190,8 @@ public sealed class SmartPlaylistTests
         lib.Time.Advance(TimeSpan.FromMilliseconds(500));
         Assert.That(refreshes, Is.EqualTo(1));
         var entry = await journal.InsertOpenAsync(new(3, 3, "session", 1, 0, 60000, 0, "tracks", null, "user", EventRoute.Speaker, null, null));
-        await journal.CloseAsync(entry, 50000, 49000, 49000, PlayEndReason.Stop, excluded: true);
+        await lib.Writer.ExecuteAsync(c => c.Execute("UPDATE play_event SET excluded = 1 WHERE id = @id", ("@id", entry)));
+        await journal.CloseAsync(entry, 50000, 49000, 49000, PlayEndReason.Stop);
         lib.Time.Advance(TimeSpan.FromSeconds(2));
         Assert.That(refreshes, Is.EqualTo(2));
         Assert.That(snapshot, Is.EqualTo(new[] { 3, 2, 1 }));
@@ -298,7 +299,8 @@ public sealed class SmartPlaylistTests
         await favorites.AddAsync(1, "tracks");
         Assert.That(await Count(), Is.EqualTo(3));
         var entry = await journal.InsertOpenAsync(new(3, 3, "session", 1, 0, 60000, 0, "tracks", null, "user", EventRoute.Speaker, null, null));
-        await journal.CloseAsync(entry, 50000, 49000, 49000, PlayEndReason.Stop, excluded: true);
+        await lib.Writer.ExecuteAsync(c => c.Execute("UPDATE play_event SET excluded = 1 WHERE id = @id", ("@id", entry)));
+        await journal.CloseAsync(entry, 50000, 49000, 49000, PlayEndReason.Stop);
         Assert.That(await Count(), Is.EqualTo(2));
         await smart.SaveAsync("Tracks", new("all", [new("favorite", "is_true")], new()), id);
         Assert.That(await Count(), Is.Zero);

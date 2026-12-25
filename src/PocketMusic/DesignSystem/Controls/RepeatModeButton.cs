@@ -23,7 +23,7 @@ public sealed class RepeatModeButton : Button
             field = value;
             icon.Text = value == RepeatMode.One ? Icons.RepeatOne : Icons.Repeat;
             icon.IsFilled = value != RepeatMode.Off;
-            icon.Role(TextBlock.ForegroundProperty, icon.IsFilled ? "Accent" : "Text.Primary");
+            icon.ShowOn(icon.IsFilled);
             AutomationProperties.SetName(this, value switch
             { RepeatMode.All => Strings.RepeatAll, RepeatMode.One => Strings.RepeatOne, _ => Strings.RepeatOff });
         }

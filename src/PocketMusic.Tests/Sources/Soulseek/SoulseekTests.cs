@@ -99,6 +99,47 @@ public sealed class SoulseekTests
     }
 
     [Test]
+    public async Task APasswordThatCannotBeReadNow_IsNotASignOut()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.Secrets.IsUnavailable = true;
+        var wire = new FakeSoulseekWire();
+        using var session = fixture.NewSession(wire);
+        await session.Ready;
+        Assert.That((session.Status, session.SignedIn), Is.EqualTo((SoulseekAccountStatus.SecretUnavailable, true)));
+        await session.SetLimitsAsync(2, 0);
+        Assert.ThrowsAsync<SoulseekTransferException>(() => session.ConnectAsync(CancellationToken.None));
+        Assert.ThrowsAsync<IOException>(() => session.SignOutAsync());
+        Assert.That(session.Status, Is.EqualTo(SoulseekAccountStatus.SecretUnavailable));
+        Assert.That(fixture.Library.Read(c => c.Scalar<string>("SELECT secret_ref FROM source_account")), Is.EqualTo(fixture.Secrets.Values.Keys.Single()));
+
+        fixture.Secrets.IsUnavailable = false;
+        await session.RetryAsync();
+        Assert.That(session.Status, Is.EqualTo(SoulseekAccountStatus.Connected));
+    }
+
+    [Test]
+    public async Task APasswordThatWillNotComeBack_CanBeForgotten()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        using var session = fixture.NewSession(new FakeSoulseekWire());
+        await session.Ready;
+        await session.ForgetAsync();
+        Assert.That(fixture.Secrets.Values, Has.Count.EqualTo(1), "one that can be read is not given up");
+
+        fixture.Secrets.IsUnavailable = true;
+        using var locked = fixture.NewSession(new FakeSoulseekWire());
+        await locked.Ready;
+        await locked.ForgetAsync();
+
+        Assert.That((locked.Status, locked.SignedIn, locked.Preferences.Enabled), Is.EqualTo((SoulseekAccountStatus.SignedOut, false, true)));
+        Assert.That(fixture.Library.Read(c => c.Scalar<string>("SELECT secret_ref FROM source_account")), Is.Null);
+        Assert.That(await locked.SignInAsync("name", "new password"), Is.EqualTo(SoulseekSignIn.Connected));
+    }
+
+    [Test]
     public async Task ADisconnectedSessionRetriesAfterBackoff()
     {
         await using var fixture = await SoulseekFixture.CreateAsync();

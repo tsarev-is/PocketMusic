@@ -10,9 +10,9 @@ internal static class AlbumHeading
     /// <summary>
     /// Adds the picture, the title, the artist and the line of facts, and returns the title and that line.
     /// </summary>
-    internal static (TextBlock Title, TextBlock Metadata) Add(StackPanel header, Control picture, string title, string? artist, string metadata, Action? openArtist)
+    internal static (TextBlock Title, TextBlock Metadata) Add(StackPanel header, Control? picture, string title, string? artist, string metadata, Action? openArtist)
     {
-        header.Children.Add(picture);
+        if (picture is not null) header.Children.Add(picture);
         var heading = Ui.Text(title, "Title1", 2);
         heading.Name = "AlbumHeading";
         AutomationProperties.SetHeadingLevel(heading, 1);

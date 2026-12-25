@@ -92,6 +92,51 @@ public sealed class SettingsStoreTests
     }
 
     [Test]
+    public async Task AChoiceOfAnotherDeviceIsTakenWithItsTime_UnlessALaterOneWasMadeHere()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var store = Create(library);
+        await store.SetAsync(SettingsKeys.Crossfade, 4);
+        var key = SettingsKeys.Crossfade.Name;
+        long At() => library.Count("SELECT at FROM sync_setting");
+        var mine = At();
+        var heard = new List<string>();
+        store.Changed += heard.Add;
+
+        await store.TakeAsync(key, "9", mine - 1);
+        Assert.That((store.Get(SettingsKeys.Crossfade), At(), heard.Count), Is.EqualTo((4, mine, 0)));
+        await store.TakeAsync(key, "6", mine + 5_000);
+        Assert.That((store.Get(SettingsKeys.Crossfade), At(), heard.Count), Is.EqualTo((6, mine + 5_000, 1)));
+        await store.TakeAsync(key, null, mine + 9_000);
+        Assert.That((store.Get(SettingsKeys.Crossfade), At(), library.Count("SELECT count(*) FROM app_setting")), Is.EqualTo((SettingsKeys.Crossfade.Default, mine + 9_000, 0L)));
+
+        // A choice that is on its way into the database while the other one comes.
+        using var hold = new ManualResetEventSlim();
+        var busy = library.Writer.ExecuteAsync(_ => hold.Wait());
+        var taken = store.TakeAsync(key, "8", mine + 60_000);
+        var chosen = store.SetAsync(SettingsKeys.Crossfade, 3);
+        hold.Set();
+        await Task.WhenAll(busy, taken, chosen);
+        Assert.That((store.Get(SettingsKeys.Crossfade), library.Count("SELECT CAST(value AS INTEGER) FROM app_setting")), Is.EqualTo((3, 3L)));
+    }
+
+    [Test]
+    public async Task TheTimesOfTheSharedPreferencesAreInTheOpenBackup()
+    {
+        await using var fixture = await BackupFixture.CreateAsync(tracks: 0, password: false);
+        var library = fixture.Data.Library;
+        var store = Create(library);
+        await store.SetAsync(SettingsKeys.Crossfade, 4);
+        await store.SetAsync(SettingsKeys.Crossfade, SettingsKeys.Crossfade.Default);
+
+        var snapshot = await fixture.Service.RunNowAsync();
+        var part = Path.Combine(library.Root, "verified-open.db");
+        PartBuilder.ReadOpenPart(snapshot.Open.Path!, part, new Core.Platform.LocalFileSystem());
+
+        Assert.That(BackupFixture.Text(part, "SELECT key FROM sync_setting"), Is.EqualTo(SettingsKeys.Crossfade.Name), "a return to the default has no other trace");
+    }
+
+    [Test]
     public async Task KeyboardPreferencesPersistAndRemainEligibleForOpenBackups()
     {
         await using var fixture = await BackupFixture.CreateAsync(tracks: 0, password: false);

@@ -612,7 +612,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
 
     private bool HasModal()
     {
-        return Surface?.HasSheet == true || NowPlaying?.IsLyricsOpen == true || Safety?.Restore.IsOpen == true
+        return Surface?.HasSheet == true || NowPlaying?.LyricsTakeBack == true || Safety?.Restore.IsOpen == true
             || FolderStep is { IsVisible: true, IsRescan: true };
     }
 
@@ -622,7 +622,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         {
             Surface.CloseTopSheet();
         }
-        else if (NowPlaying?.IsLyricsOpen == true)
+        else if (NowPlaying?.LyricsTakeBack == true)
         {
             // A selection of lines goes first; the page of the lyrics goes with the next «назад».
             NowPlaying.BackFromLyrics();

@@ -174,6 +174,21 @@ public sealed class DiscoveryShelfTests
     }
 
     [Test]
+    public async Task AnArtistExcludedAfterTheShelfWasMadeLeavesIt()
+    {
+        await using var rig = await ShelfRig.CreateAsync(neighbours: 2);
+        rig.YouTube.Has = _ => true;
+        await rig.Shelf.RunAsync(default);
+        var offers = (await rig.ShownAsync()).Offers;
+
+        var receipt = await rig.Taste.Taste.Reactions.NeverArtistAsync(offers[0].Artist, offers[0].ArtistMbid, null, "artist_page");
+        Assert.That((await rig.ShownAsync()).Offers.Select(o => o.Id), Is.EqualTo(new[] { offers[1].Id }));
+
+        await rig.Taste.Taste.Reactions.UndoAsync(receipt);
+        Assert.That((await rig.ShownAsync()).Offers, Has.Count.EqualTo(2));
+    }
+
+    [Test]
     public async Task ARefusedCandidateNeverReturnsAndAnUnansweredOneRestsForFourWeeks()
     {
         await using var rig = await ShelfRig.CreateAsync(neighbours: 2);

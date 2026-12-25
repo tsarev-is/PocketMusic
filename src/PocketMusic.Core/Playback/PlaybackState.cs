@@ -15,9 +15,15 @@ public sealed record PlaybackState(
         new(LoudnessBasis.NoData), new(OutputKind.Speaker), null);
 
     /// <summary>
-    /// The entries the queue passes over: the app had chosen them, and the owner answered with «Меньше такого». A press on one plays it.
+    /// The entries the queue passes over: the app had chosen them, and the owner answered with «Меньше такого» or excluded an artist of the track.
+    /// A press on one plays it.
     /// </summary>
     public ImmutableHashSet<long> PassedOver { get; init; } = [];
+
+    /// <summary>
+    /// The entries of <see cref="PassedOver"/> with an excluded artist.
+    /// </summary>
+    public ImmutableHashSet<long> Excluded { get; init; } = [];
 
     /// <summary>
     /// Whether «следующий» has somewhere to go in the queue (<see cref="PlaybackQueue.CanSkipNext"/>) past the entries it passes over.
@@ -57,4 +63,25 @@ public sealed record PlaybackState(
     /// «Сейчас играет» say «Загружается» from the press to the first sound.
     /// </summary>
     public bool IsLoading { get; init; }
+
+    /// <summary>
+    /// Gets where the current track of the queue stands while something else than the queue is open, in milliseconds.
+    /// </summary>
+    public long QueuePositionMs { get; init; }
+
+    /// <summary>
+    /// Gets the other device that plays, controlled from here; <see langword="null"/> while this one plays itself.
+    /// </summary>
+    public RemoteOutput? Remote { get; init; }
 }
+
+/// <summary>
+/// Another device that plays while this one is its remote control.
+/// </summary>
+/// <param name="Device">
+/// Its name.
+/// </param>
+/// <param name="IsReachable">
+/// Whether it answers now.
+/// </param>
+public sealed record RemoteOutput(string Device, bool IsReachable);

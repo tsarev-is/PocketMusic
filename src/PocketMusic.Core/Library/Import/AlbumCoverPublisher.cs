@@ -68,21 +68,35 @@ public sealed class AlbumCoverPublisher
     /// <param name="logger">
     /// Log.
     /// </param>
+    /// <param name="directories">
+    /// The private folders, where the covers are kept.
+    /// </param>
+    /// <param name="tags">
+    /// Reads the covers of the files.
+    /// </param>
+    /// <param name="storage">
+    /// Where the collection is: no cover is written into it through a link.
+    /// </param>
     public AlbumCoverPublisher(
         LibraryDbWriter writer,
         IPublishFileSystem files,
         IThumbnailQueue thumbnails,
         LibraryEvents events,
-        ILogger<AlbumCoverPublisher> logger, IAppDirectories? directories = null, TagReader? tags = null)
+        ILogger<AlbumCoverPublisher> logger, IAppDirectories? directories = null, TagReader? tags = null, IStorageAccess? storage = null)
     {
         _writer = writer;
-        _files = files;
+        _files = storage is null ? files : CollectionFileSystem.Of(files, storage);
         _thumbnails = thumbnails;
         _events = events;
         _logger = logger;
         _tags = tags;
         _coverDirectory = Path.Combine(Path.GetDirectoryName(directories?.DatabaseDirectory ?? writer.Database.Path)!, "cover-assets");
     }
+
+    /// <summary>
+    /// The folder of the app with covers that lie beside no music.
+    /// </summary>
+    internal string AssetFolder => _coverDirectory;
 
     /// <summary>
     /// The image the archive means as its cover: a name <c>cover</c>, <c>folder</c> or <c>front</c> (any case), otherwise the largest.
@@ -348,7 +362,7 @@ public sealed class AlbumCoverPublisher
             try
             {
                 token.ThrowIfCancellationRequested();
-                using (var stream = _files.OpenWrite(part))
+                using (var stream = _files.OpenNew(part))
                     stream.Write(bytes);
                 _files.Replace(part, path);
             }
@@ -637,7 +651,8 @@ public sealed class AlbumCoverPublisher
 
     private void CopyToFolder(string source, string target, string hash, string? originalHash, CancellationToken token)
     {
-        var part = PublishPartPath(target);
+        // The end of the name is that of the audio files: the reconciliation deletes an abandoned one.
+        var part = HiddenName.Beside(target, ".pocketmusic.part");
         try
         {
             _files.Copy(source, part, null, token);
@@ -657,11 +672,5 @@ public sealed class AlbumCoverPublisher
         {
             _files.Delete(part);
         }
-    }
-
-    private static string PublishPartPath(string target)
-    {
-        // The same hidden name as the audio files get: the reconciliation deletes an abandoned one.
-        return Path.Combine(Path.GetDirectoryName(target) ?? string.Empty, "." + Path.GetFileName(target) + ".pocketmusic.part");
     }
 }

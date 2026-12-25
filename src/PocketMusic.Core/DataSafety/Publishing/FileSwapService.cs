@@ -146,7 +146,7 @@ public sealed partial class FileSwapService
         CopyVerifier? verifier = null, IAudioAnalyzer? audio = null)
     {
         _writer = writer;
-        _files = files;
+        _files = CollectionFileSystem.Of(files, storage);
         _storage = storage;
         _directories = directories;
         _tags = tags;
@@ -998,14 +998,17 @@ public sealed partial class FileSwapService
     private bool IsStaging(string path) => Path.IsPathFullyQualified(path) && Path.GetFullPath(path) == path
         && path != _directories.StagingDirectory && CollectionPaths.IsInside(path, _directories.StagingDirectory);
 
-    private string LibraryRoot => CollectionPaths.Library(_storage.CollectionRoot);
+    private string LibraryRoot => _storage.LibraryRoot;
 
     private bool IsLibrary(string path) => path != LibraryRoot && CollectionPaths.IsInLibrary(path, LibraryRoot, checkLinks: false);
 
     private string TrashPath(long fileId, string path) => TrashPath(_storage.CollectionRoot, fileId, path);
 
     internal static string TrashPath(string root, long fileId, string path) =>
-        Path.Combine(root, ".trash", "file-swap", fileId.ToString(System.Globalization.CultureInfo.InvariantCulture), Path.GetFileName(path));
+        Path.Combine(TrashFolder(root), fileId.ToString(System.Globalization.CultureInfo.InvariantCulture), Path.GetFileName(path));
+
+    // Where the previous copies are kept.
+    internal static string TrashFolder(string root) => Path.Combine(root, ".trash", "file-swap");
 
     private static FileSwapResult Result(Swap row) =>
         new(row.Id, row.State, row.Error, row.ErrorPosition, AddedAsNew: row.AsNew && row.State == "done") { VerifierVersion = row.VerifierVersion };

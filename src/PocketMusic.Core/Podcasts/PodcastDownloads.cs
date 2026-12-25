@@ -16,6 +16,7 @@ public sealed class PodcastDownloads
     private readonly ExternalServices _services;
     private readonly IAppSettings _settings;
     private readonly IBackgroundWork? _work;
+    private readonly VideoAudio? _videos;
     private readonly ILogger<PodcastDownloads> _log;
     private readonly SemaphoreSlim _transfer = new(1, 1);
 
@@ -24,20 +25,23 @@ public sealed class PodcastDownloads
         (path, mode) => new(path, mode, FileAccess.Write, FileShare.None, 65536, true);
 
     private readonly object _gate = new();
-    private (Episode Item, CancellationTokenSource Stop)? _active;
+    // Removed: the episode is not wanted any more, and its part goes. Held: the transfer ends, and what has come stays.
+    private (Episode Item, CancellationTokenSource Removed, CancellationTokenSource Held)? _active;
     private CancellationTokenSource? _anyNetwork;
     private static readonly TimeSpan Inactivity = TimeSpan.FromSeconds(30);
     private const string RetentionKey = "podcasts.retention";
 
     public PodcastDownloads(PodcastStore store, HttpClient client, ExternalServices services, IAppSettings settings,
-        ILogger<PodcastDownloads> log, IBackgroundWork? work = null)
+        ILogger<PodcastDownloads> log, IBackgroundWork? work = null, VideoAudio? videos = null)
     {
         _store = store;
         _client = client;
         _services = services;
         _settings = settings;
         _work = work;
+        _videos = videos;
         _log = log;
+        services.Toggled += OnSource;
         services.Podcasts.Changed += OnConsent;
         store.Removed += id =>
         {
@@ -94,6 +98,20 @@ public sealed class PodcastDownloads
             catch (Exception ex) { _log.LogWarning("Cannot clear partial podcasts ({Type}).", ex.GetType().Name); }
     }
 
+    // Without YouTube the videos wait until the owner goes on with them; what has come of them stays.
+    private async void OnSource(object? sender, ServiceToggledEventArgs args)
+    {
+        if (args.Enabled || args.Provider is not (OutboundProvider.YouTube or OutboundProvider.YouTubeMusic))
+            return;
+        try
+        {
+            await _store.PauseVideosAsync().ConfigureAwait(false);
+            CancelMatching(item => item.Video is not null, keepsPart: true);
+            Changed?.Invoke();
+        }
+        catch (Exception ex) { _log.LogWarning($"Cannot pause the downloads of videos ({ex.GetType().Name})."); }
+    }
+
     public Task<long> SizeAsync() => _store.Writer.Database.ReadAsync(c =>
         c.Scalar<long>("SELECT coalesce(sum(size),0) FROM podcast_download WHERE state='done'"));
 
@@ -101,18 +119,41 @@ public sealed class PodcastDownloads
     {
         var ext = item.Mime.ToLowerInvariant() switch
         {
-            "audio/mp4" or "audio/x-m4a" => "m4a", "audio/ogg" => "ogg", "audio/aac" => "aac", "audio/flac" => "flac", _ => "mp3",
+            "audio/mp4" or "audio/x-m4a" => "m4a", "audio/ogg" => "ogg", "audio/aac" => "aac", "audio/flac" => "flac", "audio/webm" => "webm", _ => "mp3",
         };
         return Path.Combine(_store.DirectoryPath, item.PodcastId.ToString(), $"{item.Id}.{ext}");
     }
 
-    public async Task<bool> EnqueueAsync(Episode item)
+    /// <summary>
+    /// Puts episodes in the queue, all of them in one write: a pause finds either the whole choice in the queue or nothing of it.
+    /// </summary>
+    /// <param name="items">
+    /// The episodes.
+    /// </param>
+    /// <returns>
+    /// Whether all of them wait and the system has taken the work.
+    /// </returns>
+    public async Task<bool> EnqueueAsync(params IReadOnlyList<Episode> items)
     {
         var grant = _services.Podcasts.Start(OutboundOperation.PodcastEpisode) ?? throw new OutboundServiceDisabledException();
+        if (items.Any(item => item.Video is not null) && !_services.AreVideosAllowed)
+            throw new OutboundServiceDisabledException();
         var queued = await _store.Writer.ExecuteAsync(c =>
         {
             if (!_services.Podcasts.IsCurrent(c, grant.GrantEpoch))
                 throw new OutboundServiceDisabledException();
+            return items.Where(item => Enqueue(c, item, grant.GrantEpoch)).ToList();
+        }).ConfigureAwait(false);
+        if (queued.Count == 0)
+            return false;
+        Changed?.Invoke();
+        var network = Wifi ? DownloadNetwork.Unmetered : DownloadNetwork.Any;
+        var isScheduled = _work is null || _work.ScheduleDownloads(network, queued.Sum(item => item.Size)) == ScheduleResult.Accepted;
+        return isScheduled && queued.Count == items.Count;
+    }
+
+    private bool Enqueue(SqliteConnection c, Episode item, long? epoch)
+    {
             // The screen may still have the episode from before the last download finished.
             var completed = c.Scalar<string>("SELECT path FROM podcast_download WHERE episode_id=@id AND state='done'", ("@id", item.Id));
             if (completed is not null)
@@ -130,14 +171,9 @@ public sealed class PodcastDownloads
                 c.Execute("DELETE FROM podcast_download WHERE episode_id=@id AND state='done'", ("@id", item.Id));
             }
             return c.Execute("""
-                INSERT INTO podcast_download VALUES(@id,@path,0,'queued',NULL,@epoch,NULL)
-                ON CONFLICT(episode_id) DO UPDATE SET state='queued' WHERE state IN ('paused','failed','queued') AND grant_epoch=@epoch
-                """, ("@id", item.Id), ("@path", PathOf(item)), ("@epoch", grant.GrantEpoch)) == 1;
-        }).ConfigureAwait(false);
-        if (!queued)
-            return false;
-        Changed?.Invoke();
-        return _work is null || _work.ScheduleDownloads(Wifi ? DownloadNetwork.Unmetered : DownloadNetwork.Any, item.Size) == ScheduleResult.Accepted;
+                INSERT INTO podcast_download(episode_id,path,size,state,grant_epoch) VALUES(@id,@path,0,'queued',@epoch)
+                ON CONFLICT(episode_id) DO UPDATE SET state='queued',failure=NULL WHERE state IN ('paused','failed','queued') AND grant_epoch=@epoch
+                """, ("@id", item.Id), ("@path", PathOf(item)), ("@epoch", epoch)) == 1;
     }
 
     private static void DeleteFile(string path)
@@ -146,11 +182,11 @@ public sealed class PodcastDownloads
         catch (DirectoryNotFoundException) { } // The show was removed, or this queued transfer never started.
     }
 
-    private void CancelMatching(Func<Episode, bool> matches)
+    private void CancelMatching(Func<Episode, bool> matches, bool keepsPart = false)
     {
         lock (_gate)
             if (_active is { } transfer && matches(transfer.Item))
-                _ = transfer.Stop.CancelAsync();
+                _ = (keepsPart ? transfer.Held : transfer.Removed).CancelAsync();
     }
 
     // One pass attempts each queued item once. A transient failure asks Android for another pass.
@@ -165,6 +201,9 @@ public sealed class PodcastDownloads
         {
             if (!_services.Podcasts.Enabled || pause.IsCancellationRequested)
                 break;
+            // Switched off since the queue was read: its owner goes on with it later.
+            if (next.Video is not null && !_services.AreVideosAllowed)
+                continue;
             try
             {
                 ActiveTitle = next.Title;
@@ -197,9 +236,10 @@ public sealed class PodcastDownloads
     {
         await _transfer.WaitAsync(token).ConfigureAwait(false);
         using var removed = new CancellationTokenSource();
+        using var held = new CancellationTokenSource();
         using var restricted = new CancellationTokenSource();
         lock (_gate)
-            _active = (item, removed);
+            _active = (item, removed, held);
         var path = PathOf(item);
         var part = path + ".part";
         OutboundIntent? intent = null;
@@ -208,10 +248,11 @@ public sealed class PodcastDownloads
             // Under the lock: a rule set after it is read finds the transfer to break off.
             lock (_gate)
             {
-                intent = _services.PodcastRequest(OutboundOperation.PodcastEpisode, item.Audio, night, Wifi);
+                intent = item.Video is null ? _services.PodcastRequest(OutboundOperation.PodcastEpisode, item.Audio, night, Wifi)
+                    : _services.VideoRequest(OutboundOperation.PodcastEpisode, night: night, wifi: Wifi);
                 _anyNetwork = intent.WifiOnly ? null : restricted;
             }
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource([token, removed.Token, restricted.Token, intent.OwnerCancellation,
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource([token, removed.Token, held.Token, restricted.Token, intent.OwnerCancellation,
                 intent.AdditionalGrant?.OwnerCancellation ?? default]);
             // Check again after waiting for another transfer. Only completed copies use the night's quota.
             if (night is null)
@@ -236,7 +277,10 @@ public sealed class PodcastDownloads
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await TransferAsync(item, part, intent, stop.Token).ConfigureAwait(false);
+            if (item.Video is null)
+                await TransferAsync(item, part, intent, stop.Token).ConfigureAwait(false);
+            else
+                await TransferVideoAsync(item, part, intent, stop.Token).ConfigureAwait(false);
             var isMoved = false;
             try
             {
@@ -248,7 +292,7 @@ public sealed class PodcastDownloads
                         night is not null && !_services.PodcastNightRefresh.IsCurrent(c, intent.AdditionalGrant?.GrantEpoch))
                         throw new OutboundServiceDisabledException();
                     var size = new FileInfo(part).Length;
-                    c.Execute("INSERT OR REPLACE INTO podcast_download VALUES(@id,@path,@size,'done',@now,@epoch,NULL)",
+                    c.Execute("INSERT OR REPLACE INTO podcast_download(episode_id,path,size,state,downloaded_at,grant_epoch) VALUES(@id,@path,@size,'done',@now,@epoch)",
                         ("@id", item.Id), ("@path", path), ("@size", size), ("@now", _store.Now), ("@epoch", intent.GrantEpoch));
                     c.Execute("UPDATE podcast_episode SET wanted=0,night=@day WHERE id=@id", ("@id", item.Id), ("@day", day));
                     File.Move(part, path, true);
@@ -265,7 +309,7 @@ public sealed class PodcastDownloads
             Changed?.Invoke();
             return false;
         }
-        catch (Exception ex) when (removed.IsCancellationRequested && ex is OperationCanceledException or IOException)
+        catch (Exception ex) when ((removed.IsCancellationRequested || held.IsCancellationRequested) && ex is OperationCanceledException or IOException)
         {
             return false;
         }
@@ -273,11 +317,19 @@ public sealed class PodcastDownloads
         {
             return true;
         }
+        catch (OutboundServiceDisabledException) when (item.Video is not null && _services.Podcasts.Enabled)
+        {
+            // YouTube was switched off on the way: the episode waits, paused.
+            return false;
+        }
         // On a full phone the part gives its space back, and the owner decides when to try again. The night asks anew by itself.
-        catch (Exception ex) when (ex is InvalidDataException or OutboundBlockedException ||
+        catch (Exception ex) when (ex is InvalidDataException or VideoException or OutboundBlockedException ||
             night is null && (ex is IOException && (ex.HResult & 0xFFFF) == 28 || ex is SqliteException { SqliteErrorCode: 13 }))
         {
-            DeleteFile(part);
+            // YouTube may serve again what it refuses now: the part waits for the owner to try again.
+            var isKept = ex is VideoException { Reason: VideoFailure.Refused };
+            if (!isKept)
+                DeleteFile(part);
             try
             {
                 await _store.Writer.ExecuteAsync(c =>
@@ -285,12 +337,12 @@ public sealed class PodcastDownloads
                     if (removed.IsCancellationRequested || intent is null || !_services.Podcasts.IsCurrent(c, intent.GrantEpoch))
                         return;
                     if (night is null)
-                        c.Execute("UPDATE podcast_download SET state='failed',validator=NULL WHERE episode_id=@id AND state='queued'",
-                            ("@id", item.Id));
+                        c.Execute("UPDATE podcast_download SET state='failed',failure=@failure,validator=CASE WHEN @kept THEN validator END WHERE episode_id=@id AND state='queued'",
+                            ("@id", item.Id), ("@failure", (ex as VideoException)?.Reason.ToString()), ("@kept", isKept));
                     else
                         c.Execute("""
-                            INSERT OR IGNORE INTO podcast_download
-                            SELECT id,@path,0,'failed',NULL,@epoch,NULL FROM podcast_episode WHERE id=@id AND wanted
+                            INSERT OR IGNORE INTO podcast_download(episode_id,path,size,state,grant_epoch)
+                            SELECT id,@path,0,'failed',@epoch FROM podcast_episode WHERE id=@id AND wanted
                             """, ("@path", path), ("@epoch", intent.GrantEpoch), ("@id", item.Id));
                 }).ConfigureAwait(false);
             }
@@ -322,11 +374,37 @@ public sealed class PodcastDownloads
         }
     }
 
-    private async Task TransferAsync(Episode item, string part, OutboundIntent intent, CancellationToken token)
+    // An address of the media servers ends in a few hours and in another network: a fresh one goes on with the same file.
+    private async Task TransferVideoAsync(Episode item, string part, OutboundIntent intent, CancellationToken token)
+    {
+        var videos = _videos ?? throw new OutboundServiceDisabledException();
+        var audio = await videos.FindAsync(item, intent, refused: null, token).ConfigureAwait(false);
+        try
+        {
+            await TransferAsync(item, part, intent, token, audio).ConfigureAwait(false);
+        }
+        catch (VideoException ex) when (ex.Reason == VideoFailure.Refused)
+        {
+            audio = await videos.FindAsync(item, intent, audio.Url, token).ConfigureAwait(false);
+            await TransferAsync(item, part, intent, token, audio).ConfigureAwait(false);
+        }
+    }
+
+    // audio: the resolved address of a video. Its version stands in the place of the validator of a feed, and a range is always asked for: the
+    // media servers give a request without one hardly faster than it plays.
+    private async Task TransferAsync(Episode item, string part, OutboundIntent intent, CancellationToken token, VideoStream? audio = null)
     {
         var offset = File.Exists(part) ? new FileInfo(part).Length : 0;
-        using var request = PodcastHttp.Request(intent);
-        if (offset > 0)
+        using var request = audio is null ? PodcastHttp.Request(intent) : Request(intent, audio);
+        if (audio is not null)
+        {
+            var version = await _store.Writer.Database.ReadAsync(c => c.Scalar<string>(
+                "SELECT validator FROM podcast_download WHERE episode_id=@id", ("@id", item.Id)), token).ConfigureAwait(false);
+            if (version is null || version != audio.Version)
+                offset = 0;
+            request.Headers.Range = new(offset, null);
+        }
+        else if (offset > 0)
         {
             var saved = await _store.Writer.Database.ReadAsync(c => c.Scalar<string>(
                 "SELECT validator FROM podcast_download WHERE episode_id=@id", ("@id", item.Id)), token).ConfigureAwait(false);
@@ -345,12 +423,15 @@ public sealed class PodcastDownloads
             using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stop.Token).ConfigureAwait(false);
             var headers = response.Content.Headers;
             var partial = response.StatusCode == HttpStatusCode.PartialContent;
-            var validator = response.Headers.ETag is { IsWeak: false } tag ? tag.ToString() : headers.LastModified?.ToString("R");
+            var validator = audio is not null ? audio.Version
+                : response.Headers.ETag is { IsWeak: false } tag ? tag.ToString() : headers.LastModified?.ToString("R");
+            if (audio is not null && response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Gone or HttpStatusCode.TooManyRequests)
+                throw new VideoException(VideoFailure.Refused);
             if (offset > 0 && (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable ||
-                partial && validator is not null && request.Headers.IfRange?.ToString() != validator))
+                audio is null && partial && validator is not null && request.Headers.IfRange?.ToString() != validator))
             {
                 DeleteFile(part);
-                await TransferAsync(item, part, intent, token).ConfigureAwait(false);
+                await TransferAsync(item, part, intent, token, audio).ConfigureAwait(false);
                 return;
             }
             if ((int)response.StatusCode is >= 400 and < 500 and not (408 or 425 or 429))
@@ -364,9 +445,11 @@ public sealed class PodcastDownloads
                 headers.ContentLength is { } count && headers.ContentRange.To - offset + 1 != count))
                 throw new InvalidDataException();
 
+            // The media servers answer the range from the first byte with a part too.
+            var goesOn = partial && (audio is null || offset > 0);
             // Truncate before changing the validator. A crash must never pair old bytes with a new validator.
-            await using var target = OpenPart(part, partial ? FileMode.Append : FileMode.Create);
-            if (!partial && !intent.Automatic)
+            await using var target = OpenPart(part, goesOn ? FileMode.Append : FileMode.Create);
+            if (!goesOn && !intent.Automatic)
                 await _store.Writer.ExecuteAsync(c => c.Execute("UPDATE podcast_download SET validator=@value WHERE episode_id=@id",
                     ("@value", validator), ("@id", item.Id)), stop.Token).ConfigureAwait(false);
             var total = partial ? headers.ContentRange!.Length : headers.ContentLength;
@@ -392,6 +475,19 @@ public sealed class PodcastDownloads
         {
             throw new IOException("Podcast transfer timed out.", ex);
         }
+    }
+
+    private static HttpRequestMessage Request(OutboundIntent intent, VideoStream audio)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, audio.Url);
+        request.Options.Set(Networking.OutboundHttpClientFactory.Operation, intent);
+        foreach (var header in audio.Headers)
+        {
+            // The host is always the one of the address, and the range is the one of the transfer.
+            if (header.Key.ToLowerInvariant() is not ("host" or "range" or "cookie" or "authorization" or "accept-encoding"))
+                request.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+        return request;
     }
 
     public async Task ClearAsync(string? id = null, bool expired = false, bool revoked = false)

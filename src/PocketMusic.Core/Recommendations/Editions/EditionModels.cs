@@ -314,6 +314,16 @@ public sealed record EditionRow(int Position, long? TrackId, ReleaseOffer? Offer
     /// The owner answered with «Меньше такого» after the edition came out: the row is grey and passed over, and only a press on it plays it.
     /// </summary>
     public bool Disliked { get; init; }
+
+    /// <summary>
+    /// The owner excluded an artist of the row after the edition came out: it is passed over like a disliked one.
+    /// </summary>
+    public bool Excluded { get; init; }
+
+    /// <summary>
+    /// The app does not play the row by itself.
+    /// </summary>
+    public bool PassedOver => Disliked || Excluded;
 }
 
 /// <summary>

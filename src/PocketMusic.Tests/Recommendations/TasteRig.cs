@@ -39,8 +39,7 @@ internal sealed class TasteRig : IAsyncDisposable
         Graph = new ArtistGraphStore(library.Writer, Services, library.Time);
         Facets = new FacetStore(library.Writer, library.Time, NullLogger<FacetStore>.Instance);
         Reactions = new TasteReactions(library.Writer, library.Time);
-        Session = new ExcludedSession(library.Time);
-        Exposures = new ExposureLog(library.Writer, library.Time, Session);
+        Exposures = new ExposureLog(library.Writer, library.Time);
         Recommender = new RecommendationService(library.Writer, Affinities, Graph, Settings, library.Time, NullLogger<RecommendationService>.Instance, Network, Streams);
         Metrics = new RecommendationMetrics(library.Writer, Recommender, library.Time, NullLogger<RecommendationMetrics>.Instance);
     }
@@ -60,8 +59,6 @@ internal sealed class TasteRig : IAsyncDisposable
     public FacetStore Facets { get; }
 
     public TasteReactions Reactions { get; }
-
-    public ExcludedSession Session { get; }
 
     public ExposureLog Exposures { get; }
 
@@ -222,8 +219,11 @@ internal sealed class TasteRig : IAsyncDisposable
         var played = (long)(duration * share);
         var started = ended - played;
         var id = await Events.InsertOpenAsync(new NewPlayEvent(track, recording, session ?? "s" + ++_session, started, 0, duration, 0, surface, surfaceId,
-            automatic ? "auto" : "user", route, null, null, exposure, excluded, list));
-        await Events.CloseAsync(id, ended, played, played, reason, ignore, excluded: excluded);
+            automatic ? "auto" : "user", route, null, null, exposure, list));
+        // A mark of the earlier versions, which could leave a session uncounted.
+        if (excluded)
+            await Library.Writer.ExecuteAsync(c => c.Execute("UPDATE play_event SET excluded = 1 WHERE id = @id", ("@id", id)));
+        await Events.CloseAsync(id, ended, played, played, reason, ignore);
         return id;
     }
 
@@ -288,7 +288,6 @@ internal sealed class TasteRig : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        Session.Dispose();
         await Library.DisposeAsync();
     }
 }

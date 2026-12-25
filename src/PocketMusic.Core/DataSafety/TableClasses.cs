@@ -63,6 +63,23 @@ public static class TableClasses
         ["app_state"] = TableClass.Excluded,
         ["scan_skip"] = TableClass.Excluded,
 
+        // A restored library knows no sync, so its next one removes nothing. The times of the corrections, likes and playlists go along: without
+        // them an older correction of the other device could not be told from a newer one.
+        ["sync_change"] = TableClass.Open,
+        ["sync_peer"] = TableClass.Excluded,
+        ["sync_pair"] = TableClass.Excluded,
+        ["sync_removed"] = TableClass.Excluded,
+        ["sync_removed_item"] = TableClass.Excluded,
+        ["sync_sound"] = TableClass.Excluded,
+        ["sync_words"] = TableClass.Excluded,
+        // Without the time of its change a restored setting is not told to the other device, and an older one of that device takes its place.
+        ["sync_setting"] = TableClass.Open,
+        ["sync_heard"] = TableClass.Excluded,
+        ["sync_podcast"] = TableClass.Excluded,
+        ["sync_waiting"] = TableClass.Excluded,
+        // Without it the listens of the other device would come a second time after a restore.
+        ["sync_play"] = TableClass.Private,
+
         // data safety
         ["publish_job"] = TableClass.Excluded,
         ["file_swap"] = TableClass.Excluded,
@@ -285,6 +302,9 @@ public static class TableClasses
         new("transfer_batch", "state = 'applied'"),
         new("radio_station", "favorite_pos IS NOT NULL"),
         new("owner_edit", "file_id IN (SELECT id FROM file)"),
+        // Without the time a track was wanted again, a removal of before would be the later word. A removal of the time of the backup is not told any more.
+        new("sync_change", "kind = 'track' AND gone = 0 AND CAST(key AS INTEGER) IN (SELECT id FROM track WHERE state = 'active') OR kind = 'playlist' OR kind = 'feedback' AND key NOT LIKE '%:-%' "
+            + "AND (key NOT LIKE 'style:never:%' OR CAST(substr(key, 13) AS INTEGER) IN (SELECT id FROM style)) OR kind = 'tags' AND CAST(key AS INTEGER) IN (SELECT id FROM file)"),
         new("tidy_name", "(state IN ('kept', 'undone') OR undo_pending = 1) AND file_id IN (SELECT id FROM file)"),
         new("tidy_cover", "state = 'undone' AND release_id IN (SELECT id FROM release)"),
         new("album_change", "coalesce(decision, '') IN ('kept', 'undone') AND undo_of IS NULL AND state IN ('done', 'cancelled')"),

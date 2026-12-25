@@ -201,8 +201,10 @@ internal sealed partial class DiscographyAlbumView
             subtitle = Strings.LibHiddenTrack;
         else if (owned is { } local)
         {
-            Add(Strings.Discography_PlayNext, Icons.PlayArrow, () => _pages.Playback.PlayNext([local.Id], track.Title));
-            Add(Strings.Discography_AddToEnd, Icons.PlaylistAdd, () => _pages.Playback.AddToEnd([local.Id]));
+            if (HostFeatures.Current.IsPhone)
+                Add(Strings.Discography_PlayNext, Icons.PlayArrow, () => _pages.Playback.PlayNext([local.Id], track.Title));
+            if (HostFeatures.Current.IsPhone || !_pages.Playback.State.Queue.Entries.Any(entry => entry.TrackId == local.Id))
+                Add(Strings.Discography_AddToEnd, Icons.PlaylistAdd, () => _pages.Playback.AddToEnd([local.Id]));
         }
         else if (enabled && closed)
             subtitle = Restriction(edition, track);
@@ -245,7 +247,8 @@ internal sealed partial class DiscographyAlbumView
             cover?.Dispose();
             return;
         }
-        var sheet = ActionMenu.Create(track.Title, subtitle, cover, [actions], host, _pages.Messages, Placeholder(edition));
+        var sheet = ActionMenu.Create(track.Title, subtitle, cover, [actions], host, _pages.Messages, Placeholder(edition),
+            tellsMore: subtitle != label);
         sheet.DetachedFromVisualTree += (_, _) => cover?.Dispose();
         host.Show(sheet);
     }

@@ -233,7 +233,7 @@ public sealed class AboutTrackSheetTests
 
     [TestCase("inbox", "Из папки Inbox")]
     [TestCase("picker", "Добавлен из файлов")]
-    [TestCase("folder_copy", "Скопирован из папки телефона")]
+    [TestCase("folder_copy", "Скопирован из другой папки")]
     [TestCase("something_new", "Импортирован из файла")]
     public void Provenance_NamesTheWayAnImportedFileCame(string provenance, string expected)
     {

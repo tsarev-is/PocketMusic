@@ -40,7 +40,7 @@ public sealed record NetworkTrack(long TrackId, string Id, string Artist, string
     public long? OwnedTrackId { get; init; }
 
     /// <summary>
-    /// The owner answered «Никогда» about the track or its artist: it is neither shown in an edition nor played.
+    /// The owner answered «Никогда» about the track: it is neither shown in an edition nor played.
     /// </summary>
     public bool Refused { get; init; }
 
@@ -140,7 +140,7 @@ internal static class NetworkTrackTable
         var (list, parameters) = Sql.InList(trackIds.Where(NetworkTrackIds.IsNetwork).Select(id => -id).Distinct().ToArray());
         return connection.Query(
             $"""
-            SELECT -n.num, n.id, n.artist, n.title, n.duration_ms, n.album, n.owned_track_id, la.id, na.mbid, n.copy_json, {Never}
+            SELECT -n.num, n.id, n.artist, n.title, n.duration_ms, n.album, n.owned_track_id, la.id, na.mbid, n.copy_json, n.refused
             FROM network_track n {ArtistJoin} WHERE n.num IN {list}
             """, Map, parameters);
     }
@@ -214,7 +214,7 @@ internal static class NetworkTrackTable
 
     internal static NetworkTrack? Find(SqliteConnection connection, string id) => connection.Query(
         $"""
-        SELECT -n.num, n.id, n.artist, n.title, n.duration_ms, n.album, n.owned_track_id, la.id, na.mbid, n.copy_json, {Never}
+        SELECT -n.num, n.id, n.artist, n.title, n.duration_ms, n.album, n.owned_track_id, la.id, na.mbid, n.copy_json, n.refused
         FROM network_track n {ArtistJoin} WHERE n.id = @id
         """, Map, ("@id", id)).FirstOrDefault();
 
@@ -279,13 +279,15 @@ internal static class NetworkTrackTable
     }
 
     /// <summary>
-    /// Links the artists the collection has got since: their signals and candidates belong to the artist of the library.
+    /// Links the artists the collection has got since: their signals and candidates belong to the artist of the library. A name the owner joined
+    /// with an artist is that artist, whatever identifier the network has for it.
     /// </summary>
     internal static void LinkArtists(SqliteConnection connection)
     {
         var known = connection.Query(
             """
-            SELECT a.id, n.name, a.mbid FROM artist a JOIN (SELECT id AS artist_id, name FROM artist UNION SELECT artist_id, name FROM artist_name) n ON n.artist_id = a.id
+            SELECT a.id, n.name, iif(n.joined, NULL, a.mbid) FROM artist a
+            JOIN (SELECT id AS artist_id, name, 0 AS joined FROM artist UNION SELECT artist_id, name, joined_at IS NOT NULL FROM artist_name) n ON n.artist_id = a.id
             WHERE a.kind = 'normal' AND EXISTS (SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id = ra.recording_id WHERE ra.artist_id = a.id) ORDER BY a.id
             """, r => (Id: r.GetInt64(0), Key: TextNormalizer.Normalize(r.GetString(1)), Mbid: r.GetStringOrNull(2)));
         var byName = known.ToLookup(a => a.Key, a => (a.Id, a.Mbid), StringComparer.Ordinal);
@@ -420,7 +422,7 @@ internal static class NetworkTrackTable
         return new RawResult(RawKind.Track, track.Id[..split], track.Id[(split + 1)..], track.Title, [track.Artist], track.Album, track.DurationMs > 0 ? track.DurationMs : null, 1);
     }
 
-    private static RawResult? ReadCopy(string json)
+    internal static RawResult? ReadCopy(string json)
     {
         try
         {

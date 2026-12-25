@@ -45,6 +45,17 @@ public interface IDownloadFiles
     bool FileExists(string path);
 
     /// <summary>
+    /// Tells whether a file of the collection exists, in the way the app reaches the collection.
+    /// </summary>
+    /// <param name="path">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when it exists.
+    /// </returns>
+    bool CollectionFileExists(string path) => FileExists(path);
+
+    /// <summary>
     /// Creates a folder.
     /// </summary>
     /// <param name="folder">
@@ -130,7 +141,7 @@ public interface IDownloadFiles
 /// <summary>
 /// <see cref="IDownloadFiles"/> over the local file system.
 /// </summary>
-public sealed class LocalDownloadFiles(ILogger<LocalDownloadFiles> logger) : IDownloadFiles
+public sealed class LocalDownloadFiles(ILogger<LocalDownloadFiles> logger, Platform.IPublishFileSystem? collection = null) : IDownloadFiles
 {
     /// <inheritdoc />
     public long FreeSpace(string path)
@@ -154,6 +165,9 @@ public sealed class LocalDownloadFiles(ILogger<LocalDownloadFiles> logger) : IDo
 
     /// <inheritdoc />
     public bool FileExists(string path) => File.Exists(path);
+
+    /// <inheritdoc />
+    public bool CollectionFileExists(string path) => collection?.FileExists(path) ?? FileExists(path);
 
     /// <inheritdoc />
     public void EnsureFolder(string folder) => Directory.CreateDirectory(folder);

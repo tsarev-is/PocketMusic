@@ -6,6 +6,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Sync;
 using System.Text.RegularExpressions;
 
 namespace PocketMusic.Core.DataSafety.Publishing;
@@ -243,7 +244,7 @@ public sealed partial class FileSwapService
             && c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM file_swap WHERE target_path=@path AND undo_of IS NULL)", ("@path", oldPath)) != 0)
             stem = numbered.Groups[1].Value;
         var path = Path.Combine(folder, stem + extension);
-        for (var suffix = 2; Taken(c, path) || _files.FileExists(path); suffix++)
+        for (var suffix = 2; Taken(c, path) || _files.FileExists(path) || _files.FileExists(PublishJob.PartPathOf(path)); suffix++)
             path = Path.Combine(folder, FormattableString.Invariant($"{stem} ({suffix}){extension}"));
         return path;
     }
@@ -342,6 +343,7 @@ public sealed partial class FileSwapService
                 UPDATE file_swap SET new_file_id=@file WHERE id=@swap;
                 UPDATE file_swap SET previous_removed=1 WHERE id=@undo;
                 """, ("@track", member.TrackId), ("@file", newFile), ("@swap", member.Id), ("@undo", member.UndoOf));
+            SyncChanges.Carry(c, SyncChanges.Tags, member.Expected!.FileId, newFile);
             if (measured.GetValueOrDefault(member.Id) is { Audio: { } audio } measurement)
             {
                 AnalysisStore.Save(c, newFile, 0, audio, AnalysisState.Done, Now());

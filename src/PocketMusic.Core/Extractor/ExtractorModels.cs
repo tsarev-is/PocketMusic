@@ -28,6 +28,11 @@ public sealed record ExtractorLine(ExtractorStream Stream, string Text);
 public sealed class ExtractorProcessException(int exitCode) : IOException($"yt-dlp exited with code {exitCode}.")
 {
     public int ExitCode { get; } = exitCode;
+
+    /// <summary>
+    /// The error line of the extractor, when the caller read it. It names the item, so it is not part of the message.
+    /// </summary>
+    public string? Error { get; init; }
 }
 
 public sealed class ExtractorInsufficientStorageException() : IOException("Not enough space to prepare the extractor.");

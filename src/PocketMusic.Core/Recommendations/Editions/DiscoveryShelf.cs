@@ -6,6 +6,7 @@ using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Fragments;
@@ -171,11 +172,19 @@ public sealed partial class DiscoveryShelf
 
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         await SettleLateAsync(week, cancellationToken).ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c => Search(c, week).Done
-            ? new ShelfView(ShelfState.Ready, week, c.Query(
+        return await _writer.Database.ReadAsync(c =>
+        {
+            if (!Search(c, week).Done)
+            {
+                return new ShelfView(ShelfState.Waiting, week, []);
+            }
+
+            // An artist may have been excluded after the shelf was made.
+            var excluded = ExcludedArtists.Read(c);
+            return new ShelfView(ShelfState.Ready, week, [.. c.Query(
                 $"SELECT {EditionStore.OfferColumns} FROM release_offer o WHERE o.list = @list AND o.week = @week AND o.status IN ('offered', 'saved', 'queued') ORDER BY o.pos",
-                r => EditionStore.ReadOffer(r), ("@list", List), ("@week", EditionSchedule.Format(week))))
-            : new ShelfView(ShelfState.Waiting, week, []), cancellationToken).ConfigureAwait(false);
+                r => EditionStore.ReadOffer(r), ("@list", List), ("@week", EditionSchedule.Format(week))).Where(offer => !excluded.Has(offer))]);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -318,7 +327,7 @@ public sealed partial class DiscoveryShelf
             return null;
         }
 
-        var chosen = releases.Where(r => Suitable(r.Track) && !pool.IsUnwelcome(r.Artist) && !pool.IsOwned(r.Artist, r.Title) && !pool.Offered.Contains(ReleaseOffer.BandcampPrefix + r.Id))
+        var chosen = releases.Where(r => Suitable(r.Track) && !pool.IsUnwelcome(r) && !pool.IsOwned(r.Artist, r.Title) && !pool.Offered.Contains(ReleaseOffer.BandcampPrefix + r.Id))
             .DistinctBy(r => TextNormalizer.Normalize(r.Artist)).Take(most).Select(release => new ReleaseOffer(0, ReleaseOffer.BandcampPrefix + release.Id, release.Artist, release.Title)
             {
                 Date = release.Date, Url = release.Url, Copy = release.Track, Reason = new Explanation(ExplanationKind.NewInStyle, null, release.Artist, style),
@@ -560,7 +569,7 @@ public sealed partial class DiscoveryShelf
     /// </summary>
     private sealed class Candidates
     {
-        private HashSet<string> _unwelcome = [];
+        private ExcludedArtists _excluded = new();
         private HashSet<(string Artist, string Title)> _owned = [];
 
         internal IReadOnlyList<ReleaseOffer> Artists { get; private init; } = [];
@@ -572,9 +581,9 @@ public sealed partial class DiscoveryShelf
         internal int Found { get; private init; }
 
         /// <summary>
-        /// Whether the owner wants nothing of an artist.
+        /// Whether an artist of a release is excluded.
         /// </summary>
-        internal bool IsUnwelcome(string artist) => _unwelcome.Contains(TextNormalizer.Normalize(artist));
+        internal bool IsUnwelcome(StyleRelease release) => _excluded.OfTrack(release.Artist, null, null, release.Track).Count > 0;
 
         /// <summary>
         /// Whether the collection has a release. Another release of an artist who is there is news all the same.
@@ -601,10 +610,10 @@ public sealed partial class DiscoveryShelf
                 ("@list", List), ("@week", week), ("@since", now.AddDays(-QuietDays).ToUnixTimeMilliseconds())).ToHashSet(StringComparer.Ordinal);
             var names = data.Nodes.Values.Select(node => TextNormalizer.Normalize(data.Names[node])).ToHashSet(StringComparer.Ordinal);
             var own = data.Nodes.Values.ToHashSet(StringComparer.Ordinal);
-            // An artist outside the collection the owner excluded from the page of the network is not offered either.
-            var refused = RefusedArtists.Read(connection);
+            var excluded = ExcludedArtists.Read(connection);
             var artists = graph.Rank(seeds).Where(r => r.Key.StartsWith("mbid:", StringComparison.Ordinal) && !own.Contains(r.Key) && data.Names.ContainsKey(r.Key) &&
-                    !names.Contains(TextNormalizer.Normalize(data.Names[r.Key])) && !offered.Contains(r.Key) && !refused.Has(r.Key, data.Names[r.Key]))
+                    !names.Contains(TextNormalizer.Normalize(data.Names[r.Key])) && !offered.Contains(r.Key) &&
+                    excluded.InCredit(r.Key["mbid:".Length..], data.Names[r.Key]).Count == 0)
                 .OrderByDescending(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal).Take(most)
                 .Select(r =>
                 {
@@ -620,8 +629,7 @@ public sealed partial class DiscoveryShelf
             var common = data.Pool.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
             return new Candidates
             {
-                _unwelcome = data.Never.Artists.Where(data.Nodes.ContainsKey).Select(id => TextNormalizer.Normalize(data.Names[data.Nodes[id]]))
-                    .Concat(refused.All).ToHashSet(StringComparer.Ordinal),
+                _excluded = excluded,
                 _owned = connection.Query(
                     """
                     SELECT DISTINCT a.name, r.title FROM v_track_visible t JOIN release r ON r.id = t.release_id

@@ -1,0 +1,34 @@
+{
+ "id": "space",
+ "title": "space",
+ "entries": [
+  {
+   "_type": "url",
+   "url": "https://www.youtube.com/channel/UC1111111111111111111111",
+   "id": "UC1111111111111111111111",
+   "channel": "Space Channel",
+   "channel_id": "UC1111111111111111111111",
+   "title": "Space Channel",
+   "uploader_id": "@space"
+  },
+  {
+   "_type": "url",
+   "url": "https://www.youtube.com/channel/UC2222222222222222222222",
+   "id": "UC2222222222222222222222",
+   "channel": "Space Clips",
+   "channel_id": "UC2222222222222222222222",
+   "title": "Space Clips",
+   "uploader_id": "@spaceclips"
+  },
+  {
+   "_type": "url",
+   "url": "https://www.youtube.com/channel/UC3333333333333333333333",
+   "id": "UC3333333333333333333333",
+   "channel": "Somebody - Topic",
+   "channel_id": "UC3333333333333333333333",
+   "title": "Somebody - Topic",
+   "uploader_id": null
+  }
+ ],
+ "webpage_url": "https://www.youtube.com/results?search_query=space&sp=EgIQAg%3D%3D"
+}

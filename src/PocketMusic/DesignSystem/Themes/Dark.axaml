@@ -12,6 +12,8 @@
     <StaticResource x:Key="ChipBackground" ResourceKey="Surface2" />
     <StaticResource x:Key="SecondaryButtonBackground" ResourceKey="Surface2" />
     <SolidColorBrush x:Key="Surface3" Color="#262A33" />
+    <!-- Nothing to see, but of the same hue: a fill that fades in from Transparent, which is white, flashes on the way. -->
+    <SolidColorBrush x:Key="Surface3.Clear" Color="#00262A33" />
     <StaticResource x:Key="ChipAndSecondaryPressedBackground" ResourceKey="Surface3" />
     <SolidColorBrush x:Key="Line.Divider" Color="#14FFFFFF" />
     <SolidColorBrush x:Key="Text.Primary" Color="#F2F3F5" />

@@ -371,6 +371,20 @@ public sealed class ReconcilerTests
     }
 
     [Test]
+    public async Task Abandoned_PartInTheFolderOfPreviousCopies_IsDeletedAndTheCopiesStay()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_fx.Library.CollectionRoot, ".trash", "file-swap", "7")).FullName;
+        var part = Path.Combine(folder, ".song.flac.pocketmusic.part");
+        var copy = Path.Combine(folder, "song.flac");
+        File.WriteAllText(part, "half");
+        File.WriteAllText(copy, "whole");
+
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+
+        Assert.That((File.Exists(part), File.Exists(copy)), Is.EqualTo((false, true)));
+    }
+
+    [Test]
     public async Task ForeignFile_ThenAScan_BecomesATrack()
     {
         var foreign = _fx.Library.Lib("Чужой", "song.mp3");

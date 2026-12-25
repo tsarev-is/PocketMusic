@@ -429,10 +429,21 @@ public sealed partial class LibraryScreen : Grid
 
     private StackPanel RootButtons()
     {
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.IconButton(Icons.MoreVert, Strings.LibMore, ShowMore) } };
+        // On a computer the menu would hold nothing but the ways to add music: they stand on the page under their own name.
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { HostFeatures.Current.IsPhone ? Ui.IconButton(Icons.MoreVert, Strings.LibMore, ShowMore) : AddMusic() } };
         if (actions.Shell is { Downloads: { } downloads } shell)
             buttons.Children.Insert(0, new Downloads.DownloadsButton(downloads, shell.Navigator));
         return buttons;
+    }
+
+    private Button AddMusic()
+    {
+        var add = Ui.Button(Strings.LibAddMusic, ShowMore, "chip");
+        add.Name = "LibraryAddMusic";
+        add.VerticalAlignment = VerticalAlignment.Center;
+        add.IsVisible = actions.Shell?.ImportEntry is not null;
+        ToolTip.SetTip(add, Strings.LibAddMusicHint);
+        return add;
     }
 
     private static ChipStrip Chips(IEnumerable<Control> choices)
@@ -481,8 +492,11 @@ public sealed partial class LibraryScreen : Grid
     {
         if (model.Target == null && actions.Shell?.ImportEntry is { } entry)
         {
-            actions.Choices(Strings.LibLibrary, [(Strings.LibAddFiles, () => entry.AddFilesCommand.Execute(null)),
-                (Strings.LibFindMusic, () => entry.FindMusicCommand.Execute(null))]);
+            List<(string, Action)> choices = [(Strings.LibAddFiles, () => entry.AddFilesCommand.Execute(null))];
+            choices.Add(HostFeatures.Current.IsPhone
+                ? (Strings.LibFindMusic, () => entry.FindMusicCommand.Execute(null))
+                : (Strings.LibAddFolder, () => entry.AddFolderCommand.Execute(null)));
+            actions.Choices(HostFeatures.Current.IsPhone ? Strings.LibLibrary : Strings.LibAddMusic, choices);
         }
         else if (owner != null)
         {
@@ -681,8 +695,7 @@ public sealed partial class LibraryScreen : Grid
                 smartWatch?.Dispose();
                 smartWatch = null;
             }
-            await LoadReasonsAsync(info);
-            if (generation != version) return;
+            model.Generated = info is { Kind: Section.Playlists, Status: "generated" };
             var items = new PagedItems();
             var emptyPlaylistsShown = false;
             if (model.Overview || model.RootSection == Section.Playlists)

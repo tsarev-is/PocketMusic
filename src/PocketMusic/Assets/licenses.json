@@ -12,6 +12,12 @@
     "resource": "Licenses/Avalonia.txt"
   },
   {
+    "name": "Avalonia.Desktop",
+    "version": "12.2.1",
+    "spdx": "MIT",
+    "resource": "Licenses/Avalonia.txt"
+  },
+  {
     "name": "Avalonia.Fonts.Inter",
     "version": "12.2.1",
     "spdx": "MIT",
@@ -106,6 +112,18 @@
     "version": "3.119.4",
     "spdx": "MIT",
     "resource": "Licenses/SkiaSharp.txt"
+  },
+  {
+    "name": "Tmds.DBus.Protocol",
+    "version": "0.94.1",
+    "spdx": "MIT",
+    "resource": "Licenses/TmdsDBus.txt"
+  },
+  {
+    "name": "ZXing.Net",
+    "version": "0.16.11",
+    "spdx": "Apache-2.0",
+    "resource": "Licenses/Apache-2.0.txt"
   },
   {
     "name": "SQLite",

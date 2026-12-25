@@ -28,7 +28,9 @@ public sealed class NetworkArchitectureTests
             var owner = type;
             while (owner.DeclaringType is { } parent)
                 owner = parent;
-            if (owner.FullName == typeof(OutboundHttpClientFactory).FullName)
+            // The sync with the owner's other device opens its sockets in one place, which knows only addresses of the local network
+            // (its own tests check that); nothing on the internet can be reached through it.
+            if (owner.FullName == typeof(OutboundHttpClientFactory).FullName || owner.FullName == "PocketMusic.Core.Sync.LanSockets")
                 continue;
             bool offline = owner.Namespace.Split('.').Any(part => part is "Playback" or "Radio");
             foreach (var method in type.Methods.Where(m => m.HasBody))

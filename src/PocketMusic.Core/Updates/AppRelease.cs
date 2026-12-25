@@ -11,13 +11,13 @@ namespace PocketMusic.Core.Updates;
 /// The version <c>X.Y.Z</c>.
 /// </param>
 /// <param name="Package">
-/// The address of the APK.
+/// The address of the package.
 /// </param>
 /// <param name="Size">
-/// The size of the APK in bytes.
+/// The size of the package in bytes.
 /// </param>
 /// <param name="Sha256">
-/// The SHA-256 of the APK as GitHub computed it, in lower-case hex.
+/// The SHA-256 of the package as GitHub computed it, in lower-case hex.
 /// </param>
 internal sealed partial record AppRelease(Version Version, Uri Package, long Size, string Sha256)
 {
@@ -32,9 +32,14 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
     internal const long MaximumSize = 500_000_000;
 
     /// <summary>
-    /// The description of the newest release.
+    /// The description of the newest release, always one of the phone.
     /// </summary>
     internal static Uri Latest { get; } = new($"https://api.github.com/repos/{Repository}/releases/latest");
+
+    /// <summary>
+    /// The newest releases of every kind.
+    /// </summary>
+    internal static Uri List { get; } = new($"https://api.github.com/repos/{Repository}/releases?per_page=100");
 
     /// <summary>
     /// Reads a version <c>X.Y.Z</c>.
@@ -45,32 +50,36 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
     /// <returns>
     /// The version, or <see langword="null"/> for any other text.
     /// </returns>
+    internal const int ListPages = 10;
+
+    /// <summary>
+    /// The address of a part of the list: the releases of the phone, which are more, push those of a computer to a later one.
+    /// </summary>
+    /// <param name="page">
+    /// Its number, from one.
+    /// </param>
+    /// <returns>
+    /// The address.
+    /// </returns>
+    internal static Uri Page(int page) => page == 1 ? List : new($"{List.AbsoluteUri}&page={page}");
+
+    /// <summary>
+    /// Whether an answer is a full part of the list, so that another one may follow.
+    /// </summary>
+    /// <param name="json">
+    /// The answer.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> for the last part and for a single release.
+    /// </returns>
+    internal static bool IsFull(ReadOnlyMemory<byte> json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.ValueKind == JsonValueKind.Array && document.RootElement.GetArrayLength() >= 100;
+    }
+
     internal static Version? ParseVersion(string? text) =>
         text is not null && VersionPattern().IsMatch(text) ? Version.Parse(text) : null;
-
-    /// <summary>
-    /// The name of the package of a version, in the release and on the phone.
-    /// </summary>
-    /// <param name="version">
-    /// The version.
-    /// </param>
-    /// <returns>
-    /// The file name.
-    /// </returns>
-    internal static string FileName(Version version) => $"PocketMusic-{version}.apk";
-
-    /// <summary>
-    /// The version a package on the phone is named after.
-    /// </summary>
-    /// <param name="fileName">
-    /// The file name.
-    /// </param>
-    /// <returns>
-    /// The version, or <see langword="null"/> when the file is no package.
-    /// </returns>
-    internal static Version? VersionOf(string fileName) =>
-        fileName.StartsWith("PocketMusic-", StringComparison.Ordinal) && fileName.EndsWith(".apk", StringComparison.Ordinal)
-            ? ParseVersion(fileName["PocketMusic-".Length..^".apk".Length]) : null;
 
     /// <summary>
     /// Whether a path of github.com is the package of a release of this app.
@@ -82,31 +91,43 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
     /// <see langword="true"/> for a package.
     /// </returns>
     internal static bool IsPackagePath(string path) =>
-        path.Split('/') is ["", var owner, var name, "releases", "download", ['v', .. var tag], var file]
-        && $"{owner}/{name}" == Repository && ParseVersion(tag) is { } version && file == FileName(version);
+        path.Split('/') is ["", var owner, var name, "releases", "download", var tag, var file] && $"{owner}/{name}" == Repository
+        && AppUpdateSource.All.Any(source => source.VersionOfTag(tag) is { } version && file == source.AssetOf(version));
 
     /// <summary>
     /// Reads the answer of GitHub.
     /// </summary>
     /// <param name="json">
-    /// The answer.
+    /// The answer: one release, or a list of them.
+    /// </param>
+    /// <param name="source">
+    /// Whose releases count.
     /// </param>
     /// <returns>
-    /// The release.
+    /// The release, the newest one of a list; <see langword="null"/> when the list holds none of this kind.
     /// </returns>
     /// <exception cref="InvalidDataException">
     /// The answer names no version, no package or no hash of it.
     /// </exception>
-    internal static AppRelease Parse(ReadOnlyMemory<byte> json)
+    internal static AppRelease? Parse(ReadOnlyMemory<byte> json, AppUpdateSource source)
     {
         using var document = JsonDocument.Parse(json);
         var release = document.RootElement;
-        if (Text(release, "tag_name") is not ['v', .. var tag] || ParseVersion(tag) is not { } version ||
+        if (release.ValueKind == JsonValueKind.Array)
+        {
+            var newest = release.EnumerateArray().Where(item => !IsSet(item, "draft") && !IsSet(item, "prerelease") && source.VersionOfTag(Text(item, "tag_name")) is not null)
+                .OrderByDescending(item => source.VersionOfTag(Text(item, "tag_name"))).Take(1).ToList();
+            if (newest.Count == 0)
+                return null;
+            release = newest[0];
+        }
+
+        if (source.VersionOfTag(Text(release, "tag_name")) is not { } version ||
             !release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("The release has no version.");
 
-        var name = FileName(version);
-        var address = string.Create(CultureInfo.InvariantCulture, $"https://github.com/{Repository}/releases/download/v{version}/{name}");
+        var name = source.AssetOf(version);
+        var address = string.Create(CultureInfo.InvariantCulture, $"https://github.com/{Repository}/releases/download/{source.Tag}{version}/{name}");
         foreach (var asset in assets.EnumerateArray())
         {
             if (Text(asset, "name") != name)
@@ -119,6 +140,8 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
 
         throw new InvalidDataException("The release has no package.");
     }
+
+    private static bool IsSet(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 
     private static string? Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

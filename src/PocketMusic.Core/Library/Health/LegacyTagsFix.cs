@@ -76,13 +76,14 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
     CollectionScanGate? scanGate = null)
 {
     private const string PartSuffix = ".pocketmusic.tags";
+    private readonly IPublishFileSystem files = CollectionFileSystem.Of(files, storage);
     private static readonly TimeSpan KeepBackup = TimeSpan.FromDays(1);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CollectionScanGate _scanGate = scanGate ?? new CollectionScanGate();
 
     private sealed record FileRow(long Id, string Path, string? Sha, long? TrackId);
 
-    private sealed record Backup(long FileId, string Path, string BackupPath, string ShaBefore, string ShaAfter, long? TrackId);
+    private sealed record Backup(long FileId, string Path, string BackupPath, string ShaBefore, string ShaAfter, long? TrackId, string PartPath);
 
     private sealed record Rewrite(string? Path, string PartPath, string? ShaAfter);
 
@@ -263,6 +264,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             SELECT f.id, f.path, f.sha256,
                 (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = f.id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1)
             FROM file f WHERE f.id = @f AND f.publish_state = 'published'
+                AND EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = f.id AND t.state = 'active')
             """,
             r => new FileRow(r.GetInt64(0), r.GetString(1), r.GetStringOrNull(2), r.GetInt64OrNull(3)), ("@f", fileId)).FirstOrDefault(), token).ConfigureAwait(false);
         if (row is null)
@@ -276,7 +278,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         }
 
         var backup = Path.Combine(BackupFolder, fileId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".mp3");
-        var part = HiddenName(row.Path);
+        var part = HiddenName.Beside(row.Path, PartSuffix);
         var recorded = false;
         try
         {
@@ -289,8 +291,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             if (fields.Count == 0)
             {
                 // The file was fixed elsewhere: the index catches up.
-                await ReindexAsync(fileId, row.Path, files.ComputeSha256(row.Path), null, token).ConfigureAwait(false);
-                return Outcome.Fixed;
+                return await ReindexAsync(fileId, row.Path, files.ComputeSha256(row.Path), null, token, active: true).ConfigureAwait(false) ? Outcome.Fixed : Outcome.Left;
             }
 
             var stamp = files.GetStamp(row.Path) ?? throw new FileNotFoundException(null, row.Path);
@@ -312,7 +313,6 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             files.CreateDirectory(BackupFolder);
             files.Delete(backup);
             files.Copy(row.Path, backup, null, token);
-            files.Delete(part);
             files.Copy(row.Path, part, null, token);
             if (files.ComputeSha256(backup) != before || files.ComputeSha256(part) != before)
             {
@@ -475,10 +475,10 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         var saved = await writer.Database.ReadAsync(c => c.Query(
             """
             SELECT x.file_id, f.path, x.backup_path, x.sha_before, x.sha_after,
-                (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = f.id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1)
+                (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = f.id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1), x.part_path
             FROM legacy_tags_fix x JOIN file f ON f.id = x.file_id WHERE x.file_id = @f AND x.state = 'done'
             """,
-            r => new Backup(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64OrNull(5)), ("@f", fileId)).FirstOrDefault(),
+            r => new Backup(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64OrNull(5), r.GetString(6)), ("@f", fileId)).FirstOrDefault(),
             token).ConfigureAwait(false);
         if (saved is null)
         {
@@ -492,7 +492,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             return false;
         }
 
-        var part = HiddenName(saved.Path);
+        var part = HiddenName.Beside(saved.Path, PartSuffix);
         try
         {
             if (!files.FileExists(saved.Path))
@@ -515,7 +515,9 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
                 return false;
             }
 
-            files.Delete(part);
+            // What an attempt cut off in the middle left goes first; the name of this one is written before the copy.
+            DeleteQuietly(saved.PartPath);
+            await writer.ExecuteAsync(c => c.Execute("UPDATE legacy_tags_fix SET part_path = @p WHERE file_id = @f", ("@p", part), ("@f", fileId)), token).ConfigureAwait(false);
             files.Copy(saved.BackupPath, part, null, token);
             if (files.ComputeSha256(part) != saved.ShaBefore)
             {
@@ -562,8 +564,9 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         }
     }
 
-    // also: what commits together with the new facts of the file.
-    private async Task ReindexAsync(long fileId, string path, string sha, Action<SqliteConnection>? also, CancellationToken token)
+    // also: what commits together with the new facts of the file. active: only while the file has a track outside the trash. What the app did not
+    // write itself may be another file, and with the facts of that one the trash would delete it.
+    private async Task<bool> ReindexAsync(long fileId, string path, string sha, Action<SqliteConnection>? also, CancellationToken token, bool active = false)
     {
         var stamp = files.GetStamp(path) ?? throw new FileNotFoundException("The file is gone.", path);
         var sniff = reader.Sniff(path);
@@ -574,14 +577,26 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             ("@f", fileId)).FirstOrDefault(), token).ConfigureAwait(false);
         var request = new IndexRequest(new FileFacts(path, stamp.Size, stamp.MtimeMs, sniff, folder), tags, sha, Provenance.LocalScan);
         var now = Now;
-        var (outcome, assembled) = await writer.ExecuteAsync(c =>
+        var done = await writer.ExecuteAsync<(IndexOutcome Outcome, IReadOnlyList<long> Assembled)?>(c =>
         {
+            if (active && c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = @f AND t.state = 'active')",
+                ("@f", fileId)) == 0)
+            {
+                return null;
+            }
+
             var reindexed = EnrichmentStore.Reindex(c, request, fileId, now);
             also?.Invoke(c);
             return reindexed;
         }, token).ConfigureAwait(false);
-        LibraryIndexer.RaiseEvents(events, [outcome]);
-        LibraryIndexer.RaiseAssembled(events, assembled);
+        if (done is not { } indexed)
+        {
+            return false;
+        }
+
+        LibraryIndexer.RaiseEvents(events, [indexed.Outcome]);
+        LibraryIndexer.RaiseAssembled(events, indexed.Assembled);
+        return true;
     }
 
     /// <summary>
@@ -650,9 +665,6 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         using var stream = files.OpenRead(path);
         return Mp3Audio.Digest(stream);
     }
-
-    private static string HiddenName(string path) =>
-        Path.Combine(Path.GetDirectoryName(path) ?? string.Empty, "." + Path.GetFileName(path) + PartSuffix);
 
     private void DeleteQuietly(string path)
     {

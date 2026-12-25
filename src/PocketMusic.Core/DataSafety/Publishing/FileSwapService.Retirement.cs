@@ -4,6 +4,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Sync;
 
 namespace PocketMusic.Core.DataSafety.Publishing;
 
@@ -100,6 +101,8 @@ public sealed partial class FileSwapService
                 var now = Now();
                 // The library forgets the former file: what is at its path now, if anything, is read as a file of its own.
                 var former = c.Scalar<long?>("SELECT file_id FROM track_file WHERE track_id=@track AND is_primary=1", ("@track", row.TrackId));
+                if (former is { } corrected)
+                    SyncChanges.Carry(c, SyncChanges.Tags, corrected, row.Expected.FileId);
                 c.Execute("""
                     DELETE FROM track_file WHERE track_id=@track AND file_id=@former;
                     DELETE FROM file WHERE id=@former AND NOT EXISTS (SELECT 1 FROM track_file WHERE file_id=@former);
@@ -193,9 +196,12 @@ public sealed partial class FileSwapService
         // The journal finishes only after the system confirmed both scans; an unconfirmed one is repeated by the next reconciliation.
         if (scanned < 1 || !await ScanMediaAsync(root, 2, rows.Select(row => row.PreviousPath!), token).ConfigureAwait(false))
             return;
+        var restored = true;
         foreach (var row in rows.Where(row => row.UndoOf is not null))
-            await CleanRestoredArchiveAsync(row, token).ConfigureAwait(false);
+            restored &= await CleanRestoredArchiveAsync(row, token).ConfigureAwait(false);
         await CleanStagingAsync(root, token).ConfigureAwait(false);
+        // An archive that may be the only copy keeps its row too: the next reconciliation looks at the restored file again.
+        if (!restored) return;
         await _writer.ExecuteAsync(c => SetGroup(c, root.Id, "done"), token).ConfigureAwait(false);
         _crash.Reach("file-swap-done");
         _events.Raise(new LibraryChange(rows.Select(row => row.TrackId!.Value).ToArray(), LibraryChangeKind.Updated));
@@ -230,11 +236,12 @@ public sealed partial class FileSwapService
         return true;
     }
 
-    private async Task RetireAsync(Swap row, CancellationToken token)
+    // The file is read inside the gate of the scan: waiting for a long scan between the reading and the deletion would leave it unwatched.
+    private Task RetireAsync(Swap row, CancellationToken token) => _scan.RunAsync(async () =>
     {
         var archive = await PrepareArchiveAsync(row, token).ConfigureAwait(false);
-        await _scan.RunAsync(() => _writer.ExecuteAsync(c => Retire(c, row, archive)), token).ConfigureAwait(false);
-    }
+        return await _writer.ExecuteAsync(c => Retire(c, row, archive)).ConfigureAwait(false);
+    }, token);
 
     // The copy into the trash and the hashing run outside the writer: on a document provider they take as long as the file is
     // big. The transaction then only compares the stamps taken here.
@@ -345,19 +352,22 @@ public sealed partial class FileSwapService
             retired_at=coalesce(retired_at,@now),previous_removed=max(previous_removed,@removed) WHERE id=@id
         """, ("@now", Now()), ("@removed", removed), ("@id", id));
 
-    private async Task CleanRestoredArchiveAsync(Swap row, CancellationToken token)
+    // False when the restored file is not on the disk whole: the archive stays then.
+    private Task<bool> CleanRestoredArchiveAsync(Swap row, CancellationToken token) => _writer.ExecuteAsync(c =>
     {
-        await _writer.ExecuteAsync(c =>
+        var original = Read(c, "id=@id", ("@id", row.UndoOf)).Single();
+        var restored = FileOf(c, row.NewFile!.Value);
+        if (restored?.Path != row.Target || original.TrashPath is not { } path || !Valid(path, row.NewSha!)) return true;
+        EnsureAccess();
+        if (!Valid(restored!.Path, restored.Sha ?? row.NewSha!))
         {
-            var original = Read(c, "id=@id", ("@id", row.UndoOf)).Single();
-            var restored = FileOf(c, row.NewFile!.Value);
-            if (restored?.Path == row.Target && original.TrashPath is { } path && Valid(path, row.NewSha!))
-            {
-                EnsureAccess();
-                _files.Delete(path);
-            }
-        }, token).ConfigureAwait(false);
-    }
+            _log.LogWarning($"The archived copy of swap {row.Id} stays: the restored file is missing or is another one.");
+            return false;
+        }
+
+        _files.Delete(path);
+        return true;
+    }, token);
 
     private async Task CleanCancelledAsync(Swap root, CancellationToken token)
     {

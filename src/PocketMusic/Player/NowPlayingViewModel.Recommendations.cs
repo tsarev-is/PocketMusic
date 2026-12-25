@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Explanations;
@@ -10,146 +11,72 @@ using PocketMusic.ViewModels;
 namespace PocketMusic.Player;
 
 /// <summary>
-/// The thumbs, «Почему этот трек» and «Сессия не учитывается» of «Сейчас играет».
+/// The answers to the current track in the menu of «Сейчас играет».
 /// </summary>
 public sealed partial class NowPlayingViewModel
 {
-    private (long Entry, long Track)? _whyEntry;
-    private bool _reacting;
-    private int _reactionRead;
-    private string _whySurface = PlaybackSurfaces.NowPlaying;
-
-    /// <summary>
-    /// The reason the app chose the current track, or <see langword="null"/> when the owner chose it.
-    /// </summary>
-    [ObservableProperty]
-    private Explanation? _why;
-
-    /// <summary>
-    /// The answer the owner gave to the current track: more or less like it, or <see langword="null"/>.
-    /// </summary>
-    [ObservableProperty]
-    private TasteReaction? _reaction;
+    private (long Entry, long Track)? _answered;
+    private int _answerRead;
+    private ReactionTargets? _targets;
+    private TasteReaction? _given;
 
     internal RecommendationActions? Recommendations { get; }
 
     /// <summary>
-    /// A thumb of the current track: the answer is written, or taken back when it was given before.
+    /// «Исключить исполнителя» and «Не рекомендовать такое» of the current track. They are read with the track, so that the menu opens at once.
     /// </summary>
-    internal void React(TasteReaction reaction)
+    /// <param name="host">
+    /// Where the choice between several artists opens.
+    /// </param>
+    /// <param name="returnTo">
+    /// Takes the focus when the choice closes.
+    /// </param>
+    /// <returns>
+    /// The items; none while nothing of a list plays.
+    /// </returns>
+    internal IReadOnlyList<MenuAction> AnswerItems(SheetHost host, Control returnTo) =>
+        Recommendations is { } recommendations && _answered is { } key && _targets is { } targets
+            ? recommendations.AnswerItems(host, key.Track, targets, _given, PlaybackSurfaces.NowPlaying, returnTo) : [];
+
+    private void OnReactionsChanged() => UiThread.Run(ReadAnswers);
+
+    private void ReadAnswers()
     {
-        // A second touch before the first is written would not see it and would write another answer.
-        if (_reacting || Why is null || Session.Queue.Current is not { } current || Recommendations is not { } recommendations)
-        {
-            return;
-        }
-
-        _reacting = true;
-        recommendations.Run(async () =>
-        {
-            try
-            {
-                await recommendations.ToggleAsync(current, reaction, _whySurface);
-            }
-            finally
-            {
-                _reacting = false;
-            }
-        });
-    }
-
-    private void OnReactionsChanged() => UiThread.Run(ReadReaction);
-
-    private void ReadReaction()
-    {
-        if (Recommendations is not { } recommendations || _whyEntry is not { } key)
+        if (Recommendations is not { } recommendations || _answered is not { } key)
         {
             return;
         }
 
         // Two answers can follow each other faster than they are read: the reading that began last knows both.
-        var read = ++_reactionRead;
+        var read = ++_answerRead;
         recommendations.Run(async () =>
         {
             var given = await recommendations.Reactions.GivenAsync(key.Track);
+            var targets = await recommendations.Reactions.TargetsAsync(key.Track);
             UiThread.Run(() =>
             {
-                if (_whyEntry == key && _reactionRead == read)
+                if (_answered == key && _answerRead == read)
                 {
-                    Reaction = given?.Reaction;
+                    _given = given?.Reaction;
+                    _targets = targets;
                 }
             });
         });
     }
 
-    /// <summary>
-    /// Whether this session does not change the taste.
-    /// </summary>
-    public bool IsSessionExcluded => Recommendations?.Session.IsActive == true;
-
-    /// <summary>
-    /// Opens «Почему этот трек» of the current track.
-    /// </summary>
-    internal void ShowWhy(SheetHost host, Control returnTo)
-    {
-        if (Why is { } reason && Session.Queue.Current is { } current && Recommendations is { } recommendations)
-        {
-            recommendations.Run(() => recommendations.ShowWhyAsync(host, current.TrackId, reason, _whySurface, returnTo, OpenFromWhy));
-        }
-    }
-
-    /// <summary>
-    /// Opens «Почему этот трек» of a track in the queue.
-    /// </summary>
-    internal void ShowWhy(SheetHost host, QueueEntry entry, Control returnTo)
-    {
-        if (Recommendations is { } recommendations)
-        {
-            recommendations.Run(async () =>
-            {
-                if (await recommendations.WhyAsync(entry) is { } why)
-                {
-                    await recommendations.ShowWhyAsync(host, entry.TrackId, why.Reason, why.Surface, returnTo, OpenFromWhy);
-                }
-            });
-        }
-    }
-
-    private void OpenFromWhy(Shell.NavRef target) => _navigator.Open(target);
-
-    private void OnExcludedChanged() => UiThread.Run(() => OnPropertyChanged(nameof(IsSessionExcluded)));
-
-    private void BindWhy()
+    private void BindAnswers()
     {
         var entry = Session.IsPreview || Session.State.Episode is not null ? null : Session.Queue.Current;
         (long, long)? key = entry is null ? null : (entry.EntryId, entry.TrackId);
-        if (Recommendations is not { } recommendations || key == _whyEntry)
+        if (Recommendations is null || key == _answered)
         {
             return;
         }
 
-        // The button belongs to the track: the one of the previous track goes at once.
-        _whyEntry = key;
-        Why = null;
-        Reaction = null;
-        if (entry is null)
-        {
-            return;
-        }
-
-        ReadReaction();
-
-        recommendations.Run(async () =>
-        {
-            var why = await recommendations.WhyAsync(entry);
-            UiThread.Run(() =>
-            {
-                if (_whyEntry == key && why is { } found)
-                {
-                    _whySurface = found.Surface;
-                    Why = found.Reason;
-                }
-            });
-        });
+        // The answers belong to the track: the ones of the previous track go at once.
+        _answered = key;
+        _given = null;
+        _targets = null;
+        ReadAnswers();
     }
 }

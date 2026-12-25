@@ -35,7 +35,8 @@ internal sealed class RankingData
     internal IReadOnlyDictionary<long, string> NetworkNodes { get; init; } = new Dictionary<long, string>();
 
     /// <summary>
-    /// What the app offers nowhere: the targets of «Никогда» and the tracks with «Меньше такого» (<see cref="Control.Dislikes"/>).
+    /// What the app offers nowhere: the targets of «Никогда», the tracks with «Меньше такого» (<see cref="Control.Dislikes"/>) and the other
+    /// copies of all of these (<see cref="Control.RejectedCopies"/>).
     /// </summary>
     internal required NeverList Never { get; init; }
 
@@ -147,13 +148,17 @@ internal sealed class RankingData
                 };
             });
         var (network, outside) = ReadNetwork(connection, nowUtc, localOffset, sounds, listens, names);
+        var excluded = Control.ExcludedArtists.Tracks(connection);
+        network.RemoveAll(track => excluded.ContainsKey(track.TrackId));
         var never = ReadNever(connection);
+        var rejected = never.Recordings.Union(Control.Dislikes.Recordings(connection)).ToHashSet();
+        rejected.UnionWith(Control.RejectedCopies.Among(connection, [.. pool, .. network], rejected, id => names.GetValueOrDefault(nodes.GetValueOrDefault(id) ?? outside.GetValueOrDefault(id, string.Empty), string.Empty)));
         return new RankingData
         {
             Pool = pool,
             Network = network,
             NetworkNodes = outside,
-            Never = never with { Recordings = never.Recordings.Union(Control.Dislikes.Recordings(connection)).ToHashSet() },
+            Never = never with { Recordings = rejected },
             HeardArtists = listens.Where(l => l.Value.Heard)
                 .SelectMany(l => links.GetValueOrDefault(l.Key, RecordingLinks.None).Artists).Select(a => a.Artist).ToHashSet(),
             ContextFit = ReadFit(connection, nowUtc, localOffset, reset, route, links),

@@ -33,7 +33,7 @@ public sealed record SoulseekPreferences
 [JsonSerializable(typeof(SoulseekHit))]
 internal partial class SoulseekJson : JsonSerializerContext;
 
-public enum SoulseekAccountStatus { SignedOut, Idle, Connecting, Connected, ConnectionLost }
+public enum SoulseekAccountStatus { SignedOut, Idle, Connecting, Connected, ConnectionLost, SecretUnavailable }
 public enum SoulseekSignIn { Connected, Created, WrongPassword, InvalidUsername, Unreachable }
 
 public sealed class SoulseekSession : IDisposable
@@ -130,6 +130,14 @@ public sealed class SoulseekSession : IDisposable
         }
         if (_preferences.Name is not null && _secrets.GetState(account.Reference) == SourceSignInState.Ready)
             _reference = account.Reference;
+        else if (_preferences.Name is not null && account.Reference is not null && _secrets.IsUnavailable)
+        {
+            // The password is there and only cannot be read now: the owner stays signed in.
+            _reference = account.Reference;
+            SetStatus(SoulseekAccountStatus.SecretUnavailable);
+            return;
+        }
+
         SetStatus(SignedIn ? SoulseekAccountStatus.Idle : SoulseekAccountStatus.SignedOut);
     }
 
@@ -189,10 +197,45 @@ public sealed class SoulseekSession : IDisposable
         try
         {
             var old = _reference;
+            // The password could not be removed: a sign-out by halves would leave it behind.
+            if (old is not null && _secrets.IsUnavailable)
+                throw new IOException("The stored password cannot be removed now.");
             Close();
             await SaveAsync(_preferences, null, token).ConfigureAwait(false);
             if (old is not null)
                 _secrets.Remove(old);
+            SetStatus(SoulseekAccountStatus.SignedOut);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Signs out although the stored password cannot be read or removed: every credential of the app is given up with its key.
+    /// </summary>
+    /// <param name="token">
+    /// Cancels the wait.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the owner can sign in again.
+    /// </returns>
+    public async Task ForgetAsync(CancellationToken token = default)
+    {
+        await Ready.WaitAsync(token).ConfigureAwait(false);
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            // The key store may have come back since the owner was asked: then nothing has to be given up.
+            if (!_secrets.IsUnavailable)
+            {
+                SetStatus(SignedIn ? SoulseekAccountStatus.Idle : SoulseekAccountStatus.SignedOut);
+                return;
+            }
+            Close();
+            _secrets.ForgetAll();
+            await SaveAsync(_preferences, null, token).ConfigureAwait(false);
             SetStatus(SoulseekAccountStatus.SignedOut);
         }
         finally
@@ -351,6 +394,12 @@ public sealed class SoulseekSession : IDisposable
                 {
                     if (_secrets.Read(reference) is not { } password)
                     {
+                        if (_secrets.IsUnavailable)
+                        {
+                            SetStatus(SoulseekAccountStatus.SecretUnavailable);
+                            throw new SoulseekTransferException(SoulseekProblem.ConnectionLost);
+                        }
+
                         _reference = null;
                         SetStatus(SoulseekAccountStatus.SignedOut);
                         break;

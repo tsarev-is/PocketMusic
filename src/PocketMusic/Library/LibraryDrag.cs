@@ -6,11 +6,14 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
+using PocketMusic.DesignSystem.Controls;
 
 namespace PocketMusic.Library;
 
 internal static class LibraryDrag
 {
+    private const double MouseSlop = 4;
+
     public static void Pin(Control handle, Panel panel, int index, IHaptics? haptics, Action<int> commit, Action menu)
     {
         Attach(handle, panel, index, haptics, point =>
@@ -41,7 +44,7 @@ internal static class LibraryDrag
         var timer = new DispatcherTimer();
         IPointer? pointer = null;
         Point origin = default, point = default;
-        bool holding = false, moved = false;
+        bool holding = false, moved = false, mouse = false;
         int target = original;
 
         void UpdateTarget()
@@ -94,36 +97,50 @@ internal static class LibraryDrag
 
         void Detached(object? sender, VisualTreeAttachmentEventArgs e) => Reset();
 
+        void Begin()
+        {
+            holding = true;
+            // Keep capture on the list even when auto-scroll recycles the original row.
+            area.PointerMoved += Drag;
+            area.AddHandler(InputElement.PointerReleasedEvent, Release, RoutingStrategies.Tunnel);
+            area.PointerCaptureLost += Lost;
+            area.DetachedFromVisualTree += Detached;
+            pointer!.Capture(area);
+            haptics?.Perform(Haptic.LongPress);
+            timer.Interval = TimeSpan.FromMilliseconds(16);
+        }
+
         timer.Tick += (_, _) =>
         {
             if (pointer == null) return;
-            if (!holding)
-            {
-                holding = true;
-                // Keep capture on the list even when auto-scroll recycles the original row.
-                area.PointerMoved += Drag;
-                area.AddHandler(InputElement.PointerReleasedEvent, Release, RoutingStrategies.Tunnel);
-                area.PointerCaptureLost += Lost;
-                area.DetachedFromVisualTree += Detached;
-                pointer.Capture(area);
-                haptics?.Perform(Haptic.LongPress);
-                timer.Interval = TimeSpan.FromMilliseconds(16);
-            }
+            if (!holding) Begin();
             else scroll?.Invoke(point);
             UpdateTarget();
         };
         handle.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
             Reset();
+            if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
             origin = point = e.GetPosition(area);
             pointer = e.Pointer;
             timer.Interval = TimeSpan.FromMilliseconds(400);
-            timer.Start();
+            mouse = !Touch.Is(e);
+            if (!mouse) timer.Start();
         }, RoutingStrategies.Tunnel);
         handle.PointerMoved += (_, e) =>
         {
             if (holding || pointer != e.Pointer) return;
             point = e.GetPosition(area);
+            if (mouse)
+            {
+                // Nothing scrolls under a mouse: the row goes with it at once.
+                if (Math.Abs(point.X - origin.X) <= MouseSlop && Math.Abs(point.Y - origin.Y) <= MouseSlop) return;
+                Begin();
+                timer.Start();
+                UpdateTarget();
+                return;
+            }
+
             if (Math.Abs(point.X - origin.X) > 12 || Math.Abs(point.Y - origin.Y) > 12) Reset();
         };
         handle.AddHandler(InputElement.PointerReleasedEvent, (_, _) => { if (!holding) Reset(); }, RoutingStrategies.Tunnel);

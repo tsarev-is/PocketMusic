@@ -21,6 +21,11 @@ public sealed class EnrichmentWork(EnrichmentStore store, EnrichmentEngine engin
     /// <inheritdoc />
     public MaintenanceConstraints Constraints { get; } = new(MaintenanceNetwork.Any);
 
+    /// <summary>
+    /// Nothing waits for an answer any more. It may be raised from any flow.
+    /// </summary>
+    public event Action? Drained;
+
     /// <inheritdoc />
     public async Task PrepareAsync(CancellationToken cancellationToken)
     {
@@ -37,11 +42,17 @@ public sealed class EnrichmentWork(EnrichmentStore store, EnrichmentEngine engin
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<long>> NextAsync(long? after, int count, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<long>> NextAsync(long? after, int count, CancellationToken cancellationToken)
     {
         // The cursor is ignored: every item leaves the queue when it is processed, and what is queued while a run goes (a track
         // imported, a file queued again) has any number, so a cursor would skip it.
-        return store.NextPendingAsync(count, cancellationToken);
+        var next = await store.NextPendingAsync(count, cancellationToken).ConfigureAwait(false);
+        if (next.Count == 0)
+        {
+            Drained?.Invoke();
+        }
+
+        return next;
     }
 
     /// <inheritdoc />

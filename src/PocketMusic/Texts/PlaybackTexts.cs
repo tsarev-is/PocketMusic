@@ -1,4 +1,5 @@
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Podcasts;
 using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
@@ -44,6 +45,19 @@ public static class PlaybackTexts
         PlaybackMessageKind.EpisodeOffline => Strings.Playback_EpisodeOffline,
         PlaybackMessageKind.NetworkTracksOffline => NetworkTrackTexts.Offline,
         PlaybackMessageKind.EpisodeFailed => Strings.Playback_EpisodeFailed,
+        PlaybackMessageKind.VideoGone => VideoTexts.Failure(VideoFailure.Gone),
+        PlaybackMessageKind.VideoPrivate => VideoTexts.Failure(VideoFailure.Private),
+        PlaybackMessageKind.VideoAgeRestricted => VideoTexts.Failure(VideoFailure.AgeRestricted),
+        PlaybackMessageKind.VideoRegionRestricted => VideoTexts.Failure(VideoFailure.RegionRestricted),
+        PlaybackMessageKind.VideoMembersOnly => VideoTexts.Failure(VideoFailure.MembersOnly),
+        PlaybackMessageKind.VideoNotOver => VideoTexts.Failure(VideoFailure.NotOver),
+        PlaybackMessageKind.VideoRefused => VideoTexts.Failure(VideoFailure.Refused),
+        PlaybackMessageKind.VideosOff => Strings.Playback_VideosOff,
+        PlaybackMessageKind.RemoteLost => Format(Strings.Playback_RemoteLost, message.Title ?? ""),
+        PlaybackMessageKind.RemoteReceives => Format(Strings.Playback_RemoteReceives, message.Title ?? ""),
+        PlaybackMessageKind.RemoteLacks => Format(Strings.Playback_RemoteLacks, message.Title ?? ""),
+        PlaybackMessageKind.RemoteFailed => Format(Strings.Playback_RemoteFailed, message.Title ?? ""),
+        PlaybackMessageKind.RemoteOnly => Format(Strings.Playback_RemoteOnly, message.Title ?? ""),
         PlaybackMessageKind.RadioConsentRequired => RadioTexts.ConsentRequired,
         _ => throw new ArgumentOutOfRangeException(nameof(message))
     };

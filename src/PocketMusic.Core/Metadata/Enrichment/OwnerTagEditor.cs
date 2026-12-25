@@ -214,12 +214,14 @@ public sealed partial class OwnerTagEditor(LibraryDbWriter writer, FileRewriter 
     /// <returns>
     /// The outcome.
     /// </returns>
-    public async Task<OwnerTagOutcome> SaveTrackAsync(long trackId, OwnerTags edited, OwnerTags original)
+    public Task<OwnerTagOutcome> SaveTrackAsync(long trackId, OwnerTags edited, OwnerTags original) => SaveTrackAsync(trackId, edited, original, null);
+
+    internal async Task<OwnerTagOutcome> SaveTrackAsync(long trackId, OwnerTags edited, OwnerTags original, FileRewriter.EditWatch? watch)
     {
         await CleanCoversAsync().ConfigureAwait(false);
         var edit = Difference(edited, original);
         var file = (await TracksAsync("t.id = @id", trackId).ConfigureAwait(false)).SingleOrDefault() ?? new TrackFile(trackId, string.Empty, null, null, true);
-        var (result, undo) = await ApplyAsync(file, edit).ConfigureAwait(false);
+        var (result, undo) = await ApplyAsync(file, edit, watch).ConfigureAwait(false);
         return Outcome([(file, result, undo)]);
     }
 
@@ -390,7 +392,7 @@ public sealed partial class OwnerTagEditor(LibraryDbWriter writer, FileRewriter 
         };
     }
 
-    private async Task<(OwnerTagResult Result, Func<Task>? Undo)> ApplyAsync(TrackFile track, TagEdit edit)
+    private async Task<(OwnerTagResult Result, Func<Task>? Undo)> ApplyAsync(TrackFile track, TagEdit edit, FileRewriter.EditWatch? watch = null)
     {
         if (track.FileId is not { } fileId || track.Path is null || track.Missing)
         {
@@ -401,7 +403,7 @@ public sealed partial class OwnerTagEditor(LibraryDbWriter writer, FileRewriter 
         try
         {
             edit = await WithoutFormerIdentityAsync(fileId, edit).ConfigureAwait(false);
-            plan = await rewriter.PlanOwnerEditAsync(fileId, edit, default, storage.HasCollectionAccess && storage.IsMounted ? SaveCover : null).ConfigureAwait(false);
+            plan = await rewriter.PlanOwnerEditAsync(fileId, edit, default, storage.HasCollectionAccess && storage.IsMounted ? SaveCover : null, watch).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
         {

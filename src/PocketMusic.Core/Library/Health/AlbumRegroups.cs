@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Library.Ui;
@@ -75,7 +76,7 @@ public enum AlbumGatherResult
 /// Gathers scattered tracks into albums: one import or one folder at a time, with the tracks of the library that complete its albums. What is sure is done
 /// at once and can be taken back as a whole; editions that fit equally well are offered to the owner.
 /// </summary>
-public sealed class AlbumRegroups
+public sealed partial class AlbumRegroups
 {
     private const int MaxRecordings = 80;
     private const int MaxGroups = 4;
@@ -93,6 +94,7 @@ public sealed class AlbumRegroups
     private readonly ILogger<AlbumRegroups> _logger;
     private readonly CoverArtClient? _covers;
     private readonly HealthSignals? _signals;
+    private readonly IAlbumTracklists? _tracklists;
 
     // The job and the owner («Запустить сейчас») may begin at once: the second one looks at what the first left.
     private readonly SemaphoreSlim _turn = new(1, 1);
@@ -127,8 +129,11 @@ public sealed class AlbumRegroups
     /// <param name="signals">
     /// Tells the report of the library health about changes.
     /// </param>
+    /// <param name="tracklists">
+    /// The tracklists of YouTube Music; without them the downloaded singles stay as they are.
+    /// </param>
     public AlbumRegroups(LibraryDbWriter writer, FileRewriter rewriter, TagReader reader, MusicBrainzClient client, ExternalServices services, TimeProvider time,
-        ILogger<AlbumRegroups> logger, CoverArtClient? covers = null, HealthSignals? signals = null)
+        ILogger<AlbumRegroups> logger, CoverArtClient? covers = null, HealthSignals? signals = null, IAlbumTracklists? tracklists = null)
     {
         _writer = writer;
         _rewriter = rewriter;
@@ -139,6 +144,7 @@ public sealed class AlbumRegroups
         _logger = logger;
         _covers = covers;
         _signals = signals;
+        _tracklists = tracklists;
     }
 
     private long Now => _time.GetUtcNow().ToUnixTimeMilliseconds();
@@ -147,6 +153,11 @@ public sealed class AlbumRegroups
         string Codec, bool Decided, bool OwnAlbum, bool Busy, bool Asked, long? FetchedAt, long? Batch, bool InChange,
         bool Heard, bool Contradicted, long Mtime)
     {
+        /// <summary>
+        /// Whether tags wait to be written into the file; a busy one may also just wait for an answer of MusicBrainz.
+        /// </summary>
+        public bool IsWritten { get; init; }
+
         // The bytes of the file: known from the library, or found when it was looked at first.
         public string? Sha { get; set; }
 
@@ -170,7 +181,7 @@ public sealed class AlbumRegroups
             EXISTS (SELECT 1 FROM album_change_member m JOIN album_change g ON g.id = m.change_id
                 WHERE m.file_id = f.id AND g.state IN ('planned', 'installing', 'switched')),
             coalesce(a.acoustid_state = 'confirmed' AND a.acoustid_recording_mbid IS NOT NULL, 0), coalesce(a.acoustid_state = 'other_recording', 0),
-            f.mtime, f.sha256
+            f.mtime, f.sha256, coalesce(e.write_state IS NOT NULL AND NOT {AlbumChangeRules.NameWaits}, 0)
         FROM v_track_visible t
         JOIN track_file tf ON tf.track_id = t.id
         JOIN file f ON f.id = tf.file_id AND f.publish_state = 'published'
@@ -185,7 +196,7 @@ public sealed class AlbumRegroups
         """,
         r => new Row(r.GetInt64(0), r.GetInt64(1), r.GetInt64OrNull(2), r.GetString(3), r.GetStringOrNull(4), r.GetStringOrNull(5), r.GetBoolean(6), r.GetInt64OrNull(7),
             r.GetInt64(8), r.GetString(9), r.GetBoolean(10), r.GetBoolean(11), r.GetBoolean(12), r.GetBoolean(13), r.GetInt64OrNull(14), r.GetInt64OrNull(15),
-            r.GetBoolean(16), r.GetBoolean(17), r.GetBoolean(18), r.GetInt64(19)) { Sha = r.GetStringOrNull(20) });
+            r.GetBoolean(16), r.GetBoolean(17), r.GetBoolean(18), r.GetInt64(19)) { Sha = r.GetStringOrNull(20), IsWritten = r.GetBoolean(21) });
 
     // What an import was looked at with. Without MusicBrainz its recordings were not looked up, so the import is due again once the owner allows it.
     private string StampOf(IEnumerable<Row> rows) => StampOf(rows, _services.IsEnabled(OutboundProvider.MusicBrainz));
@@ -199,19 +210,25 @@ public sealed class AlbumRegroups
             text += "\nwithout MusicBrainz";
         }
 
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        return HashOf(text);
     }
+
+    private static string HashOf(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     /// <summary>
     /// Whether an import or a folder changed since it was looked at.
     /// </summary>
-    internal static bool HasChanged(SqliteConnection c) => Changed(c, (rows, stamp) => stamp == StampOf(rows, true) || stamp == StampOf(rows, false)).Any();
-
-    private static IEnumerable<IGrouping<string, Row>> Changed(SqliteConnection c, Func<IEnumerable<Row>, string?, bool> looked)
+    internal static bool HasChanged(SqliteConnection c)
     {
-        var known = c.Query("SELECT key, stamp FROM album_cohort", r => (r.GetString(0), r.GetStringOrNull(1))).ToDictionary(r => r.Item1, r => r.Item2);
-        return ReadRows(c).Where(r => !r.OwnAlbum).GroupBy(r => r.Cohort).Where(g => !looked(g, known.GetValueOrDefault(g.Key)));
+        var (rows, known) = (ReadRows(c), Known(c));
+        return Changed(rows, known, (cohort, stamp) => stamp == StampOf(cohort, true) || stamp == StampOf(cohort, false)).Any() || HasChangedSingles(c, rows, known);
     }
+
+    private static Dictionary<string, string?> Known(SqliteConnection c) =>
+        c.Query("SELECT key, stamp FROM album_cohort", r => (r.GetString(0), r.GetStringOrNull(1))).ToDictionary(r => r.Item1, r => r.Item2);
+
+    private static IEnumerable<IGrouping<string, Row>> Changed(IReadOnlyList<Row> rows, IReadOnlyDictionary<string, string?> known, Func<IEnumerable<Row>, string?, bool> looked) =>
+        rows.Where(r => !r.OwnAlbum).GroupBy(r => r.Cohort).Where(g => !looked(g, known.GetValueOrDefault(g.Key)));
 
     /// <summary>
     /// The imports and folders that changed since they were looked at, and that nothing is still expected for.
@@ -230,16 +247,19 @@ public sealed class AlbumRegroups
             var unfinished = c.Query("""
                 SELECT DISTINCT batch_id FROM import_item WHERE state IN ('receiving', 'staged', 'waiting_access', 'extracting', 'publishing')
                 """, r => r.GetInt64(0)).ToHashSet();
-            var changed = Changed(c, (rows, stamp) => stamp == StampOf(rows)).Where(g => !g.Any(r => r.Batch is { } batch && unfinished.Contains(batch))).ToList();
+            var (rows, known) = (ReadRows(c), Known(c));
+            var singles = DueSingles(c, rows, known).ToList();
+            var changed = Changed(rows, known, (cohort, stamp) => stamp == StampOf(cohort)).Where(g => !g.Any(r => r.Batch is { } batch && unfinished.Contains(batch))).ToList();
             if (changed.Count == 0)
             {
-                return [];
+                return singles;
             }
 
             var young = Now - (long)Patience.TotalMilliseconds;
             var untidy = TidyNames.Read(c).Where(n => n.Due).Select(n => n.FileId).ToHashSet();
-            return changed.Where(g => !g.Any(r => r.Busy || r.InChange || r.FetchedAt > young && (r.Asked || untidy.Contains(r.FileId))))
-                .Select(g => (g.Key, Stamp: StampOf(g))).ToList();
+            // The singles first: MusicBrainz, which the others may have to wait for, is not asked about them.
+            return singles.Concat(changed.Where(g => !g.Any(r => r.Busy || r.InChange || r.FetchedAt > young && (r.Asked || untidy.Contains(r.FileId))))
+                .Select(g => (g.Key, Stamp: StampOf(g)))).ToList();
         }, token).ConfigureAwait(false);
         return due.Count == 0 ? [] : await _writer.ExecuteAsync(c =>
         {
@@ -291,6 +311,11 @@ public sealed class AlbumRegroups
             return 0;
         }
 
+        if (key.StartsWith(SinglesCohort, StringComparison.Ordinal))
+        {
+            return await LookAtSinglesAsync(cohortId, key, intent, mayGoOn, token).ConfigureAwait(false);
+        }
+
         var rows = await _writer.Database.ReadAsync(ReadRows, token).ConfigureAwait(false);
         var cohort = rows.Where(r => r.Cohort == key && !r.OwnAlbum).ToList();
         var stamp = StampOf(cohort);
@@ -316,8 +341,7 @@ public sealed class AlbumRegroups
         // A file that changed since the library read it was left out: the import is looked at again when the scanner has read it.
         if (complete && !cohort.Exists(r => r.Stale))
         {
-            await _writer.ExecuteAsync(c => c.Execute("UPDATE album_cohort SET stamp = @s, checked_at = @now WHERE id = @id",
-                ("@s", stamp), ("@now", Now), ("@id", cohortId)), token).ConfigureAwait(false);
+            await SetStampAsync(cohortId, stamp, token).ConfigureAwait(false);
         }
 
         if (gathered > 0)
@@ -327,6 +351,9 @@ public sealed class AlbumRegroups
 
         return gathered;
     }
+
+    private Task SetStampAsync(long cohortId, string stamp, CancellationToken token) => _writer.ExecuteAsync(c => c.Execute(
+        "UPDATE album_cohort SET stamp = @s, checked_at = @now WHERE id = @id", ("@s", stamp), ("@now", Now), ("@id", cohortId)), token);
 
     /// <summary>
     /// Carries out the changes that waited for a track to end, for a peer or for space.
@@ -380,7 +407,7 @@ public sealed class AlbumRegroups
         var keys = await _writer.Database.ReadAsync(c =>
         {
             var known = c.Query("SELECT key FROM album_cohort", r => r.GetString(0));
-            return known.Count == 0 ? [] : known.Except(ReadRows(c).Select(r => r.Cohort)).ToList();
+            return known.Count == 0 ? [] : known.Except(CohortsOf(c)).ToList();
         }).ConfigureAwait(false);
         if (keys.Count > 0)
         {
@@ -393,6 +420,12 @@ public sealed class AlbumRegroups
                 }
             }).ConfigureAwait(false);
         }
+    }
+
+    private static IEnumerable<string> CohortsOf(SqliteConnection c)
+    {
+        var rows = ReadRows(c);
+        return rows.Select(r => r.Cohort).Concat(Singles(c, rows).Select(g => g.Key));
     }
 
     /// <summary>

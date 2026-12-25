@@ -87,7 +87,9 @@ internal static class NetworkTrackMenu
             if (OnlineSearchTexts.CopyOriginLabel(copy.Raw) is { } origin)
                 subtitle = TextFormat.JoinParts(subtitle, origin);
             host.Show(ActionMenu.Create(copy.Title, subtitle, null, [actions], host, messages,
-                fallback: NetworkTrackRow.Placeholder(copy.Raw), loadCover: loadCover is null ? null : art => loadCover(art, copy)));
+                fallback: NetworkTrackRow.Placeholder(copy.Raw), loadCover: loadCover is null ? null : art => loadCover(art, copy),
+                // The row tells everything about its own copy but that the original is on the site.
+                tellsMore: !ReferenceEquals(copy, card.Primary) || copy.Raw is { Source: SoundCloudParser.SourceName, OriginalOnSite: true }));
         }
     }
 

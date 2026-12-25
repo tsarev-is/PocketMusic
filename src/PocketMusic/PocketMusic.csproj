@@ -16,6 +16,7 @@
         <PackageReference Include="Avalonia.Labs.Panels" />
         <PackageReference Include="Avalonia.Labs.Controls" />
         <PackageReference Include="CommunityToolkit.Mvvm" />
+        <PackageReference Include="ZXing.Net" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     </ItemGroup>
@@ -30,5 +31,6 @@
         <AvaloniaResource Include="Assets/licenses.json;Assets/Licenses/*.txt" />
         <AvaloniaResource Include="Assets/Placeholders/*.webp" />
         <InternalsVisibleTo Include="PocketMusic.Tests" />
+        <InternalsVisibleTo Include="PocketMusic.Desktop" />
     </ItemGroup>
 </Project>

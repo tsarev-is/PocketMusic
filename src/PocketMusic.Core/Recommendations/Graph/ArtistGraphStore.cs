@@ -57,7 +57,7 @@ public sealed class ArtistGraphStore(LibraryDbWriter writer, ExternalServices se
     }
 
     /// <summary>
-    /// The artists close to one artist of the collection, strongest first.
+    /// The artists close to one artist of the collection, strongest first, without the excluded ones.
     /// </summary>
     /// <param name="artistId">
     /// <c>artist.id</c>.
@@ -81,9 +81,10 @@ public sealed class ArtistGraphStore(LibraryDbWriter writer, ExternalServices se
             var edges = c.Query(
                 $"SELECT a, b, kind, weight, evidence FROM artist_edge WHERE (a = @node OR b = @node) AND {Kinds(network)}", ReadEdge, ("@node", node));
             var result = new List<SimilarArtist>();
+            var excluded = Control.ExcludedArtists.Read(c);
             foreach (var neighbour in new ArtistGraph(edges).Neighbours(node))
             {
-                if (Describe(c, neighbour, node) is { } artist)
+                if (Describe(c, neighbour, node) is { } artist && excluded.OfTrack(artist.Name, artist.Mbid, artist.ArtistId, null).Count == 0)
                 {
                     result.Add(artist);
                 }

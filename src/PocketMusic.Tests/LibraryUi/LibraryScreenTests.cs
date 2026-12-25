@@ -150,6 +150,7 @@ public sealed partial class LibraryScreenTests
         var labels = rows.OfType<Button>().Select(AutomationProperties.GetName).ToList();
         Assert.That(labels.IndexOf(PocketMusic.Texts.EditionTexts.TrackRadio), Is.EqualTo(2));
         Assert.That(labels[^3], Is.EqualTo(LibraryLabels.Action(LibraryAction.LessLike)));
+        Assert.That(labels[^4], Is.EqualTo("Исключить исполнителя, Pearl Jam"), "in one step from the track");
         Assert.That(rows.OfType<Border>().Count(), Is.LessThanOrEqualTo(3));
         foreach (var group in new[]
         {
@@ -1039,7 +1040,7 @@ public sealed partial class LibraryScreenTests
     public async Task ArtistRowsAndPinsOpenFromEveryCorner(int corner)
     {
         await using var h = Start(arrange: _ => actions.Pins.PinAsync(new("release", 1)).GetAwaiter().GetResult());
-        var pin = Button(Screen(h), "Альбом „Album 1“, касание: открыть");
+        var pin = Button(Screen(h), "Альбом „Album 1“, по нажатию: открыть");
         DesignControlTests.TapRowCorner(h.Window, pin, corner);
         Assert.That(Screen(h).Model.Target, Is.EqualTo(new AlbumRef(1)));
         h.Shell.HandleBack();
@@ -1067,7 +1068,7 @@ public sealed partial class LibraryScreenTests
                 actions.Pins.PinAsync(target).GetAwaiter().GetResult();
             actions.Pins.SetActionAsync(new("release", 1), "play").GetAwaiter().GetResult();
         });
-        var tile = Button(Screen(h), "Альбом „Album 1“, касание: играть");
+        var tile = Button(Screen(h), "Альбом „Album 1“, по нажатию: играть");
         Assert.That(tile.GetVisualAncestors().OfType<UniformGrid>().First().Columns, Is.EqualTo(columns));
         h.Click(Button((StackPanel)tile.Parent!, "Ещё"));
         var shuffle = Button(h.View.Sheets, "Перемешать");
@@ -1534,8 +1535,8 @@ public sealed partial class LibraryScreenTests
                 actions.Pins.PinAsync(new("playlist", id)).GetAwaiter().GetResult();
             }
         });
-        var seventh = Button(Screen(h), "Плейлист „Плейлист 7“, касание: открыть");
-        var first = Button(Screen(h), "Плейлист „Плейлист 1“, касание: открыть");
+        var seventh = Button(Screen(h), "Плейлист „Плейлист 7“, по нажатию: открыть");
+        var first = Button(Screen(h), "Плейлист „Плейлист 1“, по нажатию: открыть");
         IPointer? pointer = null;
         seventh.AddHandler(InputElement.PointerPressedEvent, (_, e) => pointer = e.Pointer, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         h.View.FinishTransitions(); h.Pump();
@@ -1580,6 +1581,30 @@ public sealed partial class LibraryScreenTests
         h.Snackbars.Activate(h.Snackbars.Current);
         ShellHarness.PumpUntil(() => h.Library.Read(c => c.Scalar<string>("SELECT state FROM track WHERE id=1")) == "active");
         Assert.That(h.Library.Read(c => c.Scalar<string>("SELECT state FROM track WHERE id=1")), Is.EqualTo("active"));
+    }
+
+    [AvaloniaTest]
+    public async Task ASongOfAnotherMusicFolder_SaysSoOnAComputer()
+    {
+        await using var h = Start();
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state='missing' WHERE id=1"));
+        var row = (await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: 1)).GetPageAsync(0)).Single();
+        var before = HostFeatures.Current;
+        try
+        {
+            HostFeatures.Current = new(IsPhone: false);
+            Assert.That(actions.MissingReason(row), Is.EqualTo("Файл не найден"), "it lay in the folder in use");
+
+            h.Library.Storage.ChosenFolder = Path.Combine(h.Library.Root, "Other");
+            Assert.That(actions.MissingReason(row), Is.EqualTo("В другой папке с музыкой"));
+
+            HostFeatures.Current = new();
+            Assert.That(actions.MissingReason(row), Is.EqualTo("Файл не найден"), "a phone has one folder");
+        }
+        finally
+        {
+            HostFeatures.Current = before;
+        }
     }
 
     [AvaloniaTest]

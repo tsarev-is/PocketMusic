@@ -173,7 +173,7 @@ public interface IPublishFileSystem
     /// Absolute path of the source.
     /// </param>
     /// <param name="destination">
-    /// Absolute path of the new file; an existing file is replaced.
+    /// Absolute path of the new file; an existing one is left alone and an <see cref="IOException"/> is thrown.
     /// </param>
     /// <param name="onChunk">
     /// Called after every written chunk (before the final flush) with the number of bytes written so far.
@@ -262,7 +262,7 @@ public interface IPublishFileSystem
     void DeleteDirectoryIfEmpty(string path);
 
     /// <summary>
-    /// Lists the files under a folder, subfolders included.
+    /// Lists the files under a folder, subfolders included. Links are neither listed nor followed.
     /// </summary>
     /// <param name="folder">
     /// Absolute path of the folder.
@@ -498,6 +498,14 @@ public class LocalFileSystem : IPublishFileSystem
 {
     private const int BufferSize = 1024 * 1024;
 
+    // Hidden files too, as every listing without options has them; a link leads to what is not in the folder.
+    private static readonly EnumerationOptions OwnFiles = new()
+    {
+        RecurseSubdirectories = true,
+        IgnoreInaccessible = false,
+        AttributesToSkip = FileAttributes.ReparsePoint,
+    };
+
     public virtual void RecoverRename() { }
 
     public virtual IDisposable? BeginReadPass() => null;
@@ -529,6 +537,12 @@ public class LocalFileSystem : IPublishFileSystem
     /// <inheritdoc />
     public virtual FileStamp? GetStamp(string path)
     {
+        if (path.Contains('\0'))
+        {
+            // The row of a file that is nowhere has a path no storage can have.
+            return null;
+        }
+
         var info = new FileInfo(path);
         return info.Exists
             ? new FileStamp(info.Length, new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds())
@@ -567,7 +581,7 @@ public class LocalFileSystem : IPublishFileSystem
     public virtual void Copy(string source, string destination, Action<long>? onChunk, CancellationToken cancellationToken)
     {
         using var input = OpenRead(source);
-        using var output = OpenWrite(destination);
+        using var output = OpenNew(destination);
         Pump(input, output, onChunk, cancellationToken);
     }
 
@@ -596,7 +610,7 @@ public class LocalFileSystem : IPublishFileSystem
     }
 
     // Where the system keeps the open file itself: another place, or a mark of deletion, when the name was taken from it. Null when the system does not tell.
-    private static string? PlaceOf(FileStream file)
+    private protected static string? PlaceOf(FileStream file)
     {
         try
         {
@@ -683,7 +697,7 @@ public class LocalFileSystem : IPublishFileSystem
     public virtual IEnumerable<string> EnumerateFiles(string folder)
     {
         return Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            ? Directory.EnumerateFiles(folder, "*", OwnFiles)
             : [];
     }
 }

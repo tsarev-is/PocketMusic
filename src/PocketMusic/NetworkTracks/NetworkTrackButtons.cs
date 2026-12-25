@@ -74,7 +74,7 @@ internal sealed class NetworkTrackButtons : StackPanel
     {
         var favorite = _actions.IsFavorite(_trackId);
         _icon.IsFilled = favorite;
-        _icon.Role(TextBlock.ForegroundProperty, favorite ? "Accent" : "Text.Primary");
+        _icon.ShowOn(favorite);
         AutomationProperties.SetName(Favorite, (favorite ? Strings.FavoriteRemoveAction : Strings.FavoriteAddAction) + ": " + _title);
         Show(Download, _actions.StateOf(_trackId), _title);
     }

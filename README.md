@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/tsarev-is/PocketMusic/releases/latest"><img src="https://img.shields.io/github/v/release/tsarev-is/PocketMusic?label=Download%20APK&style=for-the-badge&color=3D7BF7" alt="Download APK"></a>
+  <a href="#desktop-client"><img src="https://img.shields.io/github/v/release/tsarev-is/PocketMusic?filter=desktop-v*&label=Linux%20and%20Windows&style=for-the-badge&color=3D7BF7" alt="Download for Linux and Windows"></a>
 </p>
 
 <p align="center">
@@ -70,7 +71,8 @@
 - Internet radio and podcasts
 - Share a track with a short link that opens it in Pocket Music
 - Daily backups, with the private part encrypted by your password
-- A journal of everything the app sent to the network
+- A journal of everything the app sent to the internet
+- Sync with the desktop client in your own network: music, playlists, mixes, history and the place where you stopped; each of the two also works as a remote control for the music on the other
 
 ## Download and install
 
@@ -135,11 +137,55 @@ scripts/install-phone.sh [-s <serial>] [--apk <path>]
 
 The script builds a release, checks its signature and installs it. A build signed with the debug key is refused: install it with `adb install`.
 
+## Desktop client
+
+The library, playlists, search, mixes, player and lyrics of the app in a window, for 64-bit Linux and Windows. These links always give the latest version:
+
+- Linux: download [PocketMusic-x86_64.AppImage](https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-x86_64.AppImage), allow it to run (`chmod +x`) and open it. It needs a system with glibc 2.36 or newer, such as Debian 12 or Ubuntu 24.04.
+- Windows: download and run [PocketMusic-Setup-x64.exe](https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-Setup-x64.exe). It installs the app for you alone and needs no administrator. The file is not signed, so Windows may warn about an unknown publisher: “More info”, “Run anyway”.
+
+The app looks for a new version by itself and shows it on Home; one button downloads and installs it. The same button is in “Settings”, “More”, “About”.
+
+For YouTube and SoundCloud install [yt-dlp](https://github.com/yt-dlp/yt-dlp): the app takes it from `PATH`, on Windows also from its own folder.
+
+To build it yourself, you need only .NET SDK 10, without the Android and Rust tools, and libmpv: the package `mpv` or `libmpv2` on Linux, `libmpv-2.dll` beside the app on Windows.
+
+```bash
+cd src
+dotnet run --project PocketMusic.Desktop -- --music-folder ~/Music
+dotnet publish PocketMusic.Desktop -c Release -r linux-x64 --self-contained   # or -r win-x64
+```
+
+Closing the window leaves the app in the tray; “Settings”, “More” changes that and can start it with the system. `--hidden` starts it without a window.
+
+Without `--music-folder` the app asks for the folder. It keeps its data in `~/.local/share/pocket-music`, `~/.config/pocket-music` and `~/.cache/pocket-music` (`XDG_*` variables are respected), on Windows in `%LOCALAPPDATA%\PocketMusic`.
+
+The folder can be changed in the settings. The songs of the former folder then turn grey in the lists and do not play until you choose it again; the app does not touch the files. If the disk with the folder is not connected, the library waits for it.
+
+To bring the library of the phone over, open “Settings”, “Sync with a phone” on the computer and “Settings”, “Sync with a computer” on the phone, and scan the code once. Both devices must be in the same network; the computer listens on port 47816 (or one of the next two, TCP and UDP), so a firewall has to let it in.
+
+After that the two exchange changes by themselves whenever the phone is in the same Wi-Fi and Pocket Music runs on the computer, also from the tray. The same page has switches for every paired device. Without a paired phone the computer listens only while that page is open.
+
+“Audio output” in the player of the phone lists the paired computer: choose it, and the phone becomes the remote control of the music there. The same button in the bottom bar of the desktop client moves the music to the phone, as long as Pocket Music is open there or plays.
+
+| Keys | Action |
+| --- | --- |
+| Space | play or pause |
+| Left, Right | seek by 5 seconds |
+| Ctrl+Left, Ctrl+Right | previous, next track |
+| Ctrl+Up, Ctrl+Down | volume |
+| Ctrl+F, Ctrl+K, / | search |
+| Ctrl+1, Ctrl+2, Ctrl+3 | home, search, library |
+| Esc, Alt+Left | back |
+
+The right mouse button opens the menu of a row.
+
 ## Project layout
 
 - `src/PocketMusic.Core`: the logic, without Avalonia and Android
 - `src/PocketMusic`: the interface, built with [Avalonia](https://avaloniaui.net/)
 - `src/PocketMusic.Android`: the Android app
+- `src/PocketMusic.Desktop`: the desktop client for Linux and Windows
 - `src/PocketMusic.Tests`: the tests
 - `native/pmaudio`: the audio analysis library in Rust
 - `site`: the sources of the [website](https://tsarev-is.github.io/PocketMusic/); `python3 site/build.py` builds it into `docs`

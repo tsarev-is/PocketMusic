@@ -40,7 +40,7 @@ public sealed class AlbumRegroupWorkTests
             library.Log.For<AlbumCoverPublisher>(), tags: library.Tags), rig.Services, library.Events, library.Time, library.Log.For<TidyCovers>(), albums: _rig.Albums);
         _tidy = new TidyWork(library.Writer, fixes, covers, _switches, calm, library.Log.For<TidyWork>(), rig.Rewriter);
         _coordinator = new TidyCoordinator(_tidy, rig.Batches, _switches, rig.Services, library.Events, library.Writer, rig.Playing, library.Time,
-            library.Log.For<TidyCoordinator>(), _presence, rig.Rewriter, rig.Uploads, _work, _rig.Albums);
+            library.Log.For<TidyCoordinator>(), _presence, rig.Rewriter, rig.Uploads, _work, _rig.Albums, enrichment: rig.Work);
     }
 
     [TearDown]
@@ -99,6 +99,46 @@ public sealed class AlbumRegroupWorkTests
         Assert.That(await _work.NextAsync(null, 50, default), Is.Empty);
         Assert.That(await RunAsync(_work), Is.EqualTo(MaintenanceOutcome.Done));
         Assert.That(files.Select(_rig.PathOf), Is.EqualTo(files.Select(f => f.Path)));
+    }
+
+    // A computer: the window is open and music plays, and the album is gathered all the same, except for a file that plays.
+    [Test]
+    public async Task OnAComputerTheAlbumIsGatheredBesideTheApp()
+    {
+        var presence = new AppPresence { WorksBeside = true, IsVisible = true };
+        var calm = new BackgroundCalm(presence, _rig.Rig.Playing, _rig.Rig.Connectivity);
+        var work = new AlbumRegroupWork(_rig.Albums, _switches, calm, _rig.Library.Log.For<AlbumRegroupWork>());
+        AlbumRig.Added[] files = [await _rig.AddAsync("Mess/a.mp3", Songs[0]), await _rig.AddAsync("Mess/b.mp3", Songs[1])];
+        _rig.Rig.Playing.Play(files[0].Track);
+
+        await RunAsync(work);
+        Assert.That(files.Select(_rig.PathOf), Is.EqualTo(files.Select(f => f.Path)), "one of them plays");
+
+        _rig.Rig.Playing.Release();
+        _rig.Rig.Playing.Play(-1);
+        await RunAsync(work);
+        Assert.That(IsGathered(files), Is.True);
+
+        _rig.Rig.Connectivity.IsUnmetered = false;
+        Assert.That((calm.IsCalm, calm.MayWork), Is.EqualTo((false, true)));
+    }
+
+    [Test]
+    public async Task AnAlbumWhoseSongWaitsForAnAnswerIsGatheredAfterIt()
+    {
+        AlbumRig.Added[] files = [await _rig.AddAsync("Mess/a.mp3", Songs[0]), await _rig.AddAsync("Mess/b.mp3", Songs[1])];
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute(
+            "INSERT OR REPLACE INTO enrichment_item (file_id, outcome, created_at, updated_at) VALUES (@f, 'pending', 0, 0)", ("@f", files[0].File)));
+        _coordinator.Start();
+        await RunAsync(_work);
+        Assert.That(IsGathered(files), Is.False);
+
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE enrichment_item SET outcome = 'not_found' WHERE file_id = @f", ("@f", files[0].File)));
+        var before = Passes;
+        await RunAsync(_rig.Rig.Work);
+        Assert.That(Passes, Is.GreaterThan(before), "the end of the answers begins the albums");
+        await RunAsync(_work);
+        Assert.That(IsGathered(files), Is.True);
     }
 
     [Test]

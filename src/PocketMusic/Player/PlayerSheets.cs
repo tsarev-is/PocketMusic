@@ -89,7 +89,7 @@ internal static class PlayerSheets
             }));
         }
 
-        sheets.Show(new BottomSheet(Header(title), panel), source);
+        sheets.Show(new BottomSheet(Header(title), panel) { Kind = SheetKind.Menu }, source);
     }
 
     /// <summary>
@@ -122,7 +122,42 @@ internal static class PlayerSheets
             Add(ShellTexts.TimerOff, SleepChoice.Off, "TimerOff");
         }
 
-        return new BottomSheet(Header(ShellTexts.TimerTitle), items);
+        return new BottomSheet(Header(ShellTexts.TimerTitle), items) { Kind = SheetKind.Menu };
+    }
+
+    /// <summary>
+    /// The sheet «Вывод звука» of a computer.
+    /// </summary>
+    /// <param name="model">
+    /// The player.
+    /// </param>
+    /// <param name="remote">
+    /// The choice of the device.
+    /// </param>
+    /// <param name="devices">
+    /// The paired devices.
+    /// </param>
+    /// <param name="sheets">
+    /// The host of the sheet.
+    /// </param>
+    /// <returns>
+    /// The sheet.
+    /// </returns>
+    internal static BottomSheet Output(NowPlayingViewModel model, Core.Sync.RemotePlayback remote, IReadOnlyList<Core.Sync.SyncDevice> devices, SheetHost sheets)
+    {
+        BottomSheet? sheet = null;
+        void Close()
+        {
+            // The owner may have closed it and opened another one while the phone was asked.
+            if (sheets.Current == sheet)
+                sheets.TryCloseTop();
+        }
+
+        return sheet = new BottomSheet(Header(ShellTexts.Output), new OutputList(remote, devices, () =>
+        {
+            Close();
+            model.OpenPairing();
+        }, Close)) { Kind = SheetKind.Menu };
     }
 
     /// <summary>
@@ -517,10 +552,13 @@ internal static class PlayerSheets
     /// <param name="view">
     /// The list.
     /// </param>
+    /// <param name="dialogs">
+    /// Where the sheets of its buttons open, when the queue is a column of the page.
+    /// </param>
     /// <returns>
     /// The sheet.
     /// </returns>
-    public static BottomSheet Queue(QueueSheetViewModel queue, SheetHost sheets, QueueSheetView view)
+    public static BottomSheet Queue(QueueSheetViewModel queue, SheetHost sheets, QueueSheetView view, SheetHost? dialogs = null)
     {
         var total = Ui.Text(queue.TotalText, "Subhead");
         total.Name = "QueueTotal";
@@ -529,7 +567,7 @@ internal static class PlayerSheets
         clear.Classes.Add("link");
         clear.HorizontalAlignment = HorizontalAlignment.Right;
         clear.HorizontalContentAlignment = HorizontalAlignment.Right;
-        var save = Ui.Button(ShellTexts.SaveAsPlaylist, () => ShowSave(queue, sheets), "link");
+        var save = Ui.Button(ShellTexts.SaveAsPlaylist, () => ShowSave(queue, dialogs ?? sheets), "link");
         save.Name = "QueueSave";
         AutomationProperties.SetName(clear, ShellTexts.Clear);
         AutomationProperties.SetName(save, ShellTexts.SaveAsPlaylist);
@@ -542,7 +580,7 @@ internal static class PlayerSheets
         var actions = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
         actions.Place(save, 0);
         actions.Place(clear, 1);
-        var footer = new StackPanel { Children = { total, actions } };
+        var footer = new StackPanel { Children = { new Sync.QueueArrivalBar(Ui.Service<Core.Sync.DeviceLink>()), total, actions } };
         void Update()
         {
             total.Text = queue.TotalText;
@@ -551,20 +589,17 @@ internal static class PlayerSheets
         }
 
         void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => Update();
-        queue.PropertyChanged += OnChanged;
-        Update();
-        var sheet = new BottomSheet(Header(ShellTexts.Queue), view, footer);
+        var sheet = new BottomSheet(Header(ShellTexts.Queue), view, footer) { Kind = SheetKind.Panel };
         view.Sheet = sheet;
-        void OnClosed(BottomSheet closed)
-        {
-            if (ReferenceEquals(closed, sheet))
-            {
-                queue.PropertyChanged -= OnChanged;
-                sheets.Closed -= OnClosed;
-            }
-        }
 
-        sheets.Closed += OnClosed;
+        // The queue outlives the sheet, which can also go together with its page, without being closed.
+        sheet.AttachedToVisualTree += (_, _) =>
+        {
+            queue.PropertyChanged += OnChanged;
+            Update();
+        };
+        sheet.DetachedFromVisualTree += (_, _) => queue.PropertyChanged -= OnChanged;
+        Update();
         return sheet;
     }
 

@@ -222,10 +222,21 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
         // Afresh, the extraction keeps away from the cache of yt-dlp, so that no answer of V8 kept there is used.
         IReadOnlyList<string> args = afresh ? ["--no-cache-dir", .. Arguments(NetworkDownloads.UrlOf(copy.Raw), selector)]
             : Arguments(NetworkDownloads.UrlOf(copy.Raw), selector);
-        await foreach (var line in runtime.RunAsync(intent, provider, args, staging, runtime.ActiveVersion.Id, token).ConfigureAwait(false))
+        string? error = null;
+        try
         {
-            if (line.Stream == ExtractorStream.Stdout && line.Text.StartsWith('{') && Parse(line.Text, copy) is { } item)
-                return await VerifyFreshAsync(item with { Origin = "yt-dlp" }, AvailableAt(line.Text), intent, checks, token).ConfigureAwait(false);
+            await foreach (var line in runtime.RunAsync(intent, provider, args, staging, runtime.ActiveVersion.Id, token).ConfigureAwait(false))
+            {
+                if (line.Stream == ExtractorStream.Stdout && line.Text.StartsWith('{') && Parse(line.Text, copy) is { } item)
+                    return await VerifyFreshAsync(item with { Origin = "yt-dlp" }, AvailableAt(line.Text), intent, checks, token).ConfigureAwait(false);
+                if (line.Text.StartsWith("ERROR:", StringComparison.Ordinal))
+                    error = line.Text;
+            }
+        }
+        catch (ExtractorProcessException exception) when (error is not null)
+        {
+            // Whoever waits for the audio may tell why there is none.
+            throw new ExtractorProcessException(exception.ExitCode) { Error = error };
         }
 
         throw new InvalidOperationException("yt-dlp printed no stream address.");

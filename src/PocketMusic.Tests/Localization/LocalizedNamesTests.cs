@@ -1,4 +1,6 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Text;
 using PocketMusic.Tests.Library;
 using PocketMusic.Core.Library;
@@ -47,6 +49,24 @@ public sealed class LocalizedNamesTests
 
     [TearDown]
     public void Close() => _connection.Dispose();
+
+    [Test]
+    public async Task ALanguageChosenDuringTheMigration_IsTheOneOfTheNames()
+    {
+        await using var library = TempLibrary.CreateUnmigrated();
+        await using var services = new ServiceCollection().AddSingleton(library.Writer).BuildServiceProvider();
+        var asked = 0;
+        var renaming = PocketMusic.Composition.AppStart.RefreshLocalizedNamesAsync(services, () =>
+        {
+            asked++;
+            return "ru";
+        }, NullLogger.Instance);
+        Assert.That(asked, Is.Zero, "the owner may still change it");
+
+        await library.Writer.MigrateAsync(new MigrationRunner());
+        await renaming;
+        Assert.That(asked, Is.EqualTo(1));
+    }
 
     [Test]
     public void MixSubtitlesFormatStoredArtistsForTheCurrentLanguage()

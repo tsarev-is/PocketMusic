@@ -99,16 +99,28 @@ internal sealed class FakeSoulseekSecrets : ISecretStore
 {
     internal Dictionary<string, string> Values { get; } = new();
 
+    public Exception? SaveFailure { get; set; }
+
     public string Save(string value)
     {
+        if (SaveFailure is not null)
+            throw SaveFailure;
         var reference = Guid.NewGuid().ToString();
         Values[reference] = value;
         return reference;
     }
 
-    public string? Read(string reference) => Values.GetValueOrDefault(reference);
+    public string? Read(string reference) => IsUnavailable ? null : Values.GetValueOrDefault(reference);
+
+    public bool IsUnavailable { get; set; }
 
     public void Remove(string reference) => Values.Remove(reference);
+
+    public void ForgetAll()
+    {
+        Values.Clear();
+        IsUnavailable = false;
+    }
 }
 
 internal sealed class SoulseekFixture : IAsyncDisposable

@@ -180,7 +180,7 @@ public static class OnlineSearchTexts
     internal static string OpenBandcamp => Strings.Search_OnlineOpenBandcamp;
     internal static string OpenInSource => Strings.Search_OnlineOpenInSource;
     internal static string OpenIn(string name) => Loc.Format(Strings.Search_OnlineOpenIn, name);
-    internal static string BandcampFree => Strings.Search_OnlineBandcampFree;
+    internal static string BandcampFree => HostFeatures.Current.IsPhone ? Strings.Search_OnlineBandcampFree : Strings.Search_OnlineBandcampFreeComputer;
     internal static string BandcampLimited => Strings.Search_OnlineBandcampLimited;
     internal static string BandcampPageMissing => Strings.Search_OnlineBandcampPageMissing;
     internal static string BandcampPageMoved => Strings.Search_OnlineBandcampPageMoved;

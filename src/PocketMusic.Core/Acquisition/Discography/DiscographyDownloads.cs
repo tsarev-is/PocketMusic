@@ -57,7 +57,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
     // «Приоритет источников для альбомов» is read when the source of an album is chosen; a download that runs keeps its candidate.
     private AlbumSourcePriority Priority => AlbumSourcePolicy.Read(settings);
 
-    public long FreeSpace => Math.Min(files.FreeSpace(directories.StagingDirectory), files.FreeSpace(storage.CollectionRoot));
+    public long FreeSpace => Math.Min(files.FreeSpace(directories.StagingDirectory), files.FreeSpace(storage.LibraryRoot));
 
     public static long BudgetFor(long estimate) => estimate + (estimate + 9) / 10;
 

@@ -160,6 +160,35 @@ public sealed class FindElsewhereViewTests
         library.ShowTrackMenu(2, "library");
         shell.Click(MenuButton(shell, OnlineSearchTexts.FindInNetworkButton));
         CheckSearch(rig, source, "Song 000002", SearchChip.Tracks, 4);
+
+        // On a computer the queue is beside the page: a track in it is not added once more, and none is squeezed in.
+        shell.Shell.SelectTab(TabId.Library);
+        HostFeatures.Current = new(IsPhone: false);
+        try
+        {
+            await shell.Playback.PlayContext(new(new("album", "1", "Album"), [1]));
+            Assert.That((Offers(1), Offers(2)), Is.EqualTo(((false, false), (false, true))),
+                string.Join(' ', shell.Playback.State.Queue.Entries.Select(entry => entry.TrackId)));
+        }
+        finally
+        {
+            HostFeatures.Current = new();
+        }
+
+        Assert.That(Offers(1), Is.EqualTo((true, true)));
+
+        (bool Next, bool Append) Offers(long track)
+        {
+            if (Menus().Any())
+                shell.Shell.HandleBack();
+            ShellHarness.RunUntil(() => !Menus().Any());
+            library.ShowTrackMenu(track, "library");
+            ShellHarness.RunUntil(() => Has(PocketMusic.Resources.Strings.LibActionToPlaylist));
+            return (Has(PocketMusic.Resources.Strings.LibActionNext), Has(PocketMusic.Resources.Strings.LibActionAppend));
+        }
+
+        IEnumerable<BottomSheet> Menus() => shell.Window.GetVisualDescendants().OfType<BottomSheet>();
+        bool Has(string label) => Menus().SelectMany(menu => menu.GetVisualDescendants()).OfType<TextBlock>().Any(text => text.Text == label);
     }
 
     [AvaloniaTest]

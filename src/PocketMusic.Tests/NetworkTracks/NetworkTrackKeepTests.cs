@@ -222,6 +222,26 @@ public sealed class NetworkTrackKeepTests
     }
 
     [Test]
+    public async Task AnIdThatNamesAPathStaysInStaging([Values("YouTubeMusic:../victim", "YouTubeMusic:/victim", "YouTubeMusic:")] string id)
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Cache.Tracks[id] = rig.Whole();
+        var outside = Directory.CreateTempSubdirectory("pm-copy").FullName;
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(outside, "staging")).FullName;
+            var taken = (await new NetworkTrackFiles(rig.Cache, NullLogger<NetworkTrackFiles>.Instance).TakeAsync(id, folder, default))!;
+
+            Assert.That((Path.GetDirectoryName(taken), NetworkTrackFiles.IsFromCache(taken)), Is.EqualTo((folder, true)));
+            Assert.That(Directory.GetFiles(outside), Is.Empty);
+        }
+        finally
+        {
+            Directory.Delete(outside, true);
+        }
+    }
+
+    [Test]
     public async Task ACopyThatCannotGetItsNameLeavesNothingInStaging()
     {
         await using var rig = await Rig.CreateAsync();
@@ -346,7 +366,7 @@ public sealed class NetworkTrackKeepTests
 
         await rig.ListenAsync(120_000);
         await rig.ListenAsync(120_000, excluded: true);
-        Assert.That(await rig.Harness.Store.GetAllAsync(), Is.Empty, "«Не учитывать эту сессию»");
+        Assert.That(await rig.Harness.Store.GetAllAsync(), Is.Empty, "a listen that an earlier version left uncounted");
 
         await rig.Settings.SetAsync(NetworkTrackSettings.KeepRelistened, false);
         await rig.ListenAsync(120_000);
@@ -394,7 +414,9 @@ public sealed class NetworkTrackKeepTests
         {
             var now = Harness.Library.Time.GetUtcNow().ToUnixTimeMilliseconds();
             var id = await Plays.InsertOpenAsync(new NewPlayEvent(Track, 0, "s", now, 0, 200_000, 0, "radio", null, "auto", EventRoute.Speaker, null, null));
-            await Plays.CloseAsync(id, now + playedMs, playedMs, playedMs, PlayEndReason.SkipNext, excluded: excluded);
+            if (excluded)
+                await Harness.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE play_event SET excluded = 1 WHERE id = @id", ("@id", id)));
+            await Plays.CloseAsync(id, now + playedMs, playedMs, playedMs, PlayEndReason.SkipNext);
             await Keeper.Pending;
         }
 

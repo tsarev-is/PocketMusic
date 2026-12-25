@@ -6,6 +6,7 @@ using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Fragments;
 using PocketMusic.Core.Recommendations.Graph;
@@ -362,7 +363,8 @@ public sealed partial class DiscoveryShelf
         var taste = hasModel ? SoundTaste.Read(connection, traits, now) : null;
         var project = model is null || taste is null ? null : SoundStore.ReadProjection(connection, model);
         var refused = connection.Query("SELECT key FROM release_offer WHERE status IN ('dismissed', 'saved', 'queued')", r => r.GetString(0)).ToHashSet(StringComparer.Ordinal);
-        var rows = ReadCandidates(connection, week).Where(r => r.Offer.Copy is not null && !refused.Contains(r.Offer.Key))
+        var excluded = ExcludedArtists.Read(connection);
+        var rows = ReadCandidates(connection, week).Where(r => r.Offer.Copy is not null && !refused.Contains(r.Offer.Key) && !excluded.Has(r.Offer))
             .Select(r => (r.Offer, r.Prior, Vector: taste is not null && r.Vector is { } whole && r.Model == model ? project!(whole) : null)).ToArray();
         var heard = rows.Where(r => r.Vector is not null).ToArray();
         var places = Ranker.Percentiles(heard.Select(r => taste!.Closeness(r.Vector!) - RefusalShare * taste.Refusal(r.Vector!)).ToArray());

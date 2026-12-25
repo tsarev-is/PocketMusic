@@ -80,6 +80,7 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
     public async Task SaveAsync(PlaybackSnapshot snapshot, bool writeQueue)
     {
         await writer.Ready.ConfigureAwait(false);
+        // The time is the one of the last use: a queue that is only saved again after a start was not used, and one of a paired device may be newer.
         var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
         await writer.SavePlaybackCheckpointAsync(connection =>
         {
@@ -87,6 +88,7 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
             var queue = snapshot.Queue;
             var refreshQueue = writeQueue || (queue.Current is { } current &&
                 connection.Scalar<long>("SELECT EXISTS(SELECT 1 FROM queue_entry WHERE entry_id = @id)", ("@id", current.EntryId)) == 0);
+            var isEdited = refreshQueue && IsEdited(connection, queue.Entries);
             if (refreshQueue)
                 WriteQueue(connection, queue.Entries);
 
@@ -101,17 +103,32 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
                 ON CONFLICT(id) DO UPDATE SET current_entry_id = excluded.current_entry_id, position_ms = excluded.position_ms,
                     shuffle = excluded.shuffle, shuffle_seed = excluded.shuffle_seed, repeat_mode = excluded.repeat_mode,
                     source_type = excluded.source_type, source_id = excluded.source_id, source_title = excluded.source_title,
-                    updated_at = excluded.updated_at, ended = excluded.ended, stop_after_current = excluded.stop_after_current,
+                    updated_at = CASE WHEN current_entry_id IS excluded.current_entry_id AND position_ms = excluded.position_ms
+                        AND shuffle = excluded.shuffle AND repeat_mode = excluded.repeat_mode AND source_type IS excluded.source_type AND source_id IS excluded.source_id
+                        AND NOT @edited THEN updated_at ELSE excluded.updated_at END, ended = excluded.ended, stop_after_current = excluded.stop_after_current,
                     user_selected_entry_id = excluded.user_selected_entry_id, autoplay = excluded.autoplay
                 """, ("@current", rawCurrentId), ("@position", Math.Max(0, snapshot.PositionMs)),
                 ("@shuffle", queue.Shuffle), ("@seed", queue.ShuffleSeed), ("@repeat", (int)queue.Repeat),
                 ("@type", queue.Source?.Type), ("@source", queue.Source?.Id), ("@title", queue.Source?.Title),
                 ("@now", now), ("@ended", snapshot.Ended), ("@stop", queue.StopAfterCurrent),
-                ("@userSelected", userSelectedId), ("@autoplay", queue.Autoplay));
+                ("@userSelected", userSelectedId), ("@autoplay", queue.Autoplay), ("@edited", isEdited));
 
             if (refreshQueue)
                 logger.LogDebug("PM_PERF queue_write {Count} {Milliseconds:F1} ms", queue.Entries.Length, clock.GetElapsedTime(start).TotalMilliseconds);
         });
+    }
+
+    // Whether the owner has changed what is played next. What the app does to a queue nobody uses is no use of it: the tracks it adds after the end,
+    // the ones that have left the library, and a track from the network whose file has come.
+    private static bool IsEdited(SqliteConnection connection, ImmutableArray<QueueEntry> entries)
+    {
+        var former = connection.Query(
+            """
+            SELECT coalesce(q.track_id, -n.num) FROM queue_entry q LEFT JOIN track t ON t.id = q.track_id LEFT JOIN network_track n ON n.id = q.network_track_id
+            WHERE q.part <> 'autoplay' AND (n.num IS NOT NULL OR t.state = 'active') ORDER BY q.seq
+            """, r => r.GetInt64(0));
+        var next = entries.Where(entry => entry.Part != QueuePart.Autoplay).Select(entry => entry.TrackId).ToList();
+        return former.Count != next.Count || former.Zip(next).Any(pair => pair.First != pair.Second && !(pair.First < 0 && pair.Second > 0));
     }
 
     private static void WriteQueue(SqliteConnection connection, ImmutableArray<QueueEntry> entries)

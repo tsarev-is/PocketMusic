@@ -7,6 +7,7 @@ using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Facets;
@@ -201,13 +202,15 @@ public sealed class NetworkPoolJob
 
     private bool IsNight => Local.Hour is >= EditionSchedule.NightHour and < NightEnd;
 
-    private bool MayAsk() => (OwnerRun.IsAsked || (_presence is { } presence ? !presence.IsVisible : IsNight) && _power?.Allows != false) &&
-        _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
+    private bool MayAsk() => (OwnerRun.IsAsked || (_presence is { } presence ? !presence.HoldsWork(false) : IsNight) && _power?.Allows != false) &&
+        _network is { IsConnected: true, IsUnmetered: true } && IsQuiet;
+
+    private bool IsQuiet => _presence is { WorksBeside: true } || _playing is not { IsPlaying: true };
 
     private void Check(CancellationToken token)
     {
         ScheduledRun.Check(token);
-        PlaybackDeferredException.ThrowIfHeld(() => _playing is not { IsPlaying: true });
+        PlaybackDeferredException.ThrowIfHeld(() => IsQuiet);
         if (!MayAsk())
         {
             throw new OutboundWifiRequiredException();
@@ -245,7 +248,7 @@ public sealed class NetworkPoolJob
 
         // One intent for an artist: «Что приложение отправляло» shows whose name went out. The budget is that of the night and is written before
         // each request, with the part it goes to: a request cut short still counts for its part when the night goes on.
-        OutboundIntent IntentOf(Artist artist) => OutboundIntent.DiscoveryCandidates(() => _playing is not { IsPlaying: true }, async (_, requestToken) =>
+        OutboundIntent IntentOf(Artist artist) => OutboundIntent.DiscoveryCandidates(() => IsQuiet, async (_, requestToken) =>
         {
             try
             {
@@ -373,21 +376,19 @@ public sealed class NetworkPoolJob
         var nodes = own.Where(a => a.Mbid is not null).Select(a => ArtistGraph.Node(a.Mbid!)).ToHashSet(StringComparer.Ordinal);
         var before = now.ToUnixTimeMilliseconds() - (long)Fresh.TotalMilliseconds;
 
-        // «Никогда» and the last answer belong to the artist, not to a namesake with another identifier, also when the pool knows it by an older name.
-        var artists = connection.Query("SELECT a.name, a.mbid, a.never_at IS NOT NULL, coalesce(s.asked_at, 0) FROM network_artist a LEFT JOIN network_search s ON s.artist_num = a.num",
-            r => (Key: TextNormalizer.Normalize(r.GetString(0)), Node: r.GetStringOrNull(1) is { } mbid ? ArtistGraph.Node(mbid) : null, Never: r.GetBoolean(2), Asked: r.GetInt64(3)));
+        // The last answer belongs to the artist, not to a namesake with another identifier, also when the pool knows it by an older name.
+        var artists = connection.Query("SELECT a.name, a.mbid, coalesce(s.asked_at, 0) FROM network_artist a LEFT JOIN network_search s ON s.artist_num = a.num",
+            r => (Key: TextNormalizer.Normalize(r.GetString(0)), Node: r.GetStringOrNull(1) is { } mbid ? ArtistGraph.Node(mbid) : null, Asked: r.GetInt64(2)));
         var known = artists.ToLookup(a => a.Key, StringComparer.Ordinal);
         var renamed = artists.Where(a => a.Node is not null).ToLookup(a => a.Node!, StringComparer.Ordinal);
-        (bool Never, long Asked) Known(string? node, string key)
-        {
-            var same = known[key].Where(a => a.Node is null || node is null || a.Node == node).Concat(node is null ? [] : renamed[node]).ToList();
-            return (same.Any(a => a.Never), same.Select(a => a.Asked).DefaultIfEmpty().Max());
-        }
+        long Asked(string? node, string key) => known[key].Where(a => a.Node is null || node is null || a.Node == node).Concat(node is null ? [] : renamed[node])
+            .Select(a => a.Asked).DefaultIfEmpty().Max();
+        var excluded = ExcludedArtists.Read(connection);
 
         // The ones the owner may hear: not of the collection and without «Никогда».
         IEnumerable<Candidate> Open(IEnumerable<(string? Node, string Name)> artists) => artists.Select(a => (a.Node, a.Name, Key: TextNormalizer.Normalize(a.Name)))
-            .Where(a => a.Key.Length > 0 && !names.Contains(a.Key)).Select(a => (a.Node, a.Name, a.Key, Known: Known(a.Node, a.Key))).Where(a => !a.Known.Never)
-            .Select(a => new Candidate(a.Node, a.Name, a.Key, a.Known.Asked));
+            .Where(a => a.Key.Length > 0 && !names.Contains(a.Key) && excluded.InCredit(a.Node?["mbid:".Length..], a.Name).Count == 0)
+            .Select(a => new Candidate(a.Node, a.Name, a.Key, Asked(a.Node, a.Key)));
 
         var styles = data.Pool.Where(t => t.ArtistIds.Count > 0).GroupBy(t => data.Nodes[t.ArtistIds[0]]).ToDictionary(g => g.Key,
             g => g.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(s => s.Key, s => (double)s.Count() / g.Count(), StringComparer.Ordinal), StringComparer.Ordinal);

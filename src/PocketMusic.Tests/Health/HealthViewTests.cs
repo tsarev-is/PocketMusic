@@ -239,7 +239,7 @@ public sealed class HealthViewTests
         try
         {
             await fixture.SettleAsync();
-            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Не удалось прочитать данные на телефоне."));
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Не удалось прочитать данные."));
             Assert.That(fixture.Messages.Current, Is.Null, "the page says it, not a message that goes away");
 
             model.ReadOverride = null;

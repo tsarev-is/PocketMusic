@@ -69,6 +69,17 @@ public sealed class ManifestTests
     }
 
     [Test]
+    public void TheCamera_IsAskedForOnlyByTheScannerOfTheSync_AndNoPhoneNeedsOne()
+    {
+        var root = Manifest().Root!;
+        Assert.That(root.Elements("uses-permission").Select(e => e.Attribute(Android + "name")!.Value), Does.Contain("android.permission.CAMERA"));
+        Assert.That(root.Elements("uses-feature").Where(e => e.Attribute(Android + "name")!.Value.StartsWith("android.hardware.camera", StringComparison.Ordinal))
+            .Select(e => e.Attribute(Android + "required")?.Value), Is.EqualTo(new[] { "false", "false" }));
+        var source = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Sync", "SyncScanActivity.cs"));
+        Assert.That(source, Does.Contain("RequestPermissions([Manifest.Permission.Camera]").And.Contain("Exported = false"));
+    }
+
+    [Test]
     public void CarMode_RequestsOnlyBluetoothConnect()
     {
         var permissions = Manifest().Root!.Elements("uses-permission")
@@ -85,7 +96,7 @@ public sealed class ManifestTests
         var android = Directory.EnumerateFiles(RepositoryPaths.File("src", "PocketMusic.Android"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains("/obj/", StringComparison.Ordinal) && !f.Contains("/bin/", StringComparison.Ordinal))
             .Where(f => File.ReadAllText(f).Contains(".RequestPermissions(", StringComparison.Ordinal)).Select(Path.GetFileName).Order().ToList();
-        Assert.That(android, Is.EqualTo(new[] { "AndroidBackgroundWork.cs", "AndroidCarAccess.cs", "AndroidPhoneMusic.cs", "AndroidSpeechInput.cs" }));
+        Assert.That(android, Is.EqualTo(new[] { "AndroidBackgroundWork.cs", "AndroidCarAccess.cs", "AndroidPhoneMusic.cs", "AndroidSpeechInput.cs", "SyncScanActivity.cs" }));
         var downloads = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Downloads", "AndroidBackgroundWork.cs"));
         Assert.That(downloads, Does.Contain(".RequestPermissions([Manifest.Permission.PostNotifications]").And.Not.Contain("RecordAudio"));
         var speech = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Search", "AndroidSpeechInput.cs"));

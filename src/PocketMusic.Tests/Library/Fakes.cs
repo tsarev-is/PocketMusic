@@ -25,6 +25,15 @@ internal sealed class FakeStorageAccess : IStorageAccess
 
     public string CollectionRoot { get; }
 
+    /// <summary>
+    /// A folder of the owner used instead of the one inside the collection.
+    /// </summary>
+    public string? ChosenFolder { get; set; }
+
+    public string LibraryRoot => ChosenFolder ?? CollectionPaths.Library(CollectionRoot);
+
+    public bool FolderIsAway { get; set; }
+
     public int RequestCount { get; private set; }
 
     public event EventHandler? Changed;

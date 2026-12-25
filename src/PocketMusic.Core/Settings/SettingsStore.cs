@@ -26,6 +26,23 @@ public interface ISettingsStore
     Task SetAsync<T>(SettingKey<T> key, T value);
 
     /// <summary>
+    /// Takes over a shared preference that was chosen on another device, unless a later choice was made here.
+    /// </summary>
+    /// <param name="key">
+    /// The name of the preference.
+    /// </param>
+    /// <param name="value">
+    /// Its stored form, or <c>null</c> for the default.
+    /// </param>
+    /// <param name="at">
+    /// When it was chosen, by the clock here.
+    /// </param>
+    /// <returns>
+    /// A task that ends when it is decided and written.
+    /// </returns>
+    Task TakeAsync(string key, string? value, long at);
+
+    /// <summary>
     /// Reads the current database and announces any preferences whose effective values changed.
     /// </summary>
     void Reload();
@@ -37,6 +54,8 @@ public interface ISettingsStore
 public sealed class SettingsStore(LibraryDbWriter writer, TimeProvider clock, ILogger<SettingsStore> logger)
     : ISettingsStore, IRestoreParticipant
 {
+    private const long SameChoice = 2000;
+
     private readonly Lock _lock = new();
     private readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
     private Dictionary<string, string> _values = new(StringComparer.Ordinal);
@@ -94,6 +113,69 @@ public sealed class SettingsStore(LibraryDbWriter writer, TimeProvider clock, IL
             await wait.ConfigureAwait(false);
         }
         await wait.ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task TakeAsync(string key, string? value, long at)
+    {
+        if (string.IsNullOrEmpty(value))
+            value = null;
+        string? former = null;
+        var isTaken = false;
+        await writer.Ready.ConfigureAwait(false);
+        try
+        {
+            // The value, its time and the cache change while no other choice can be written.
+            await writer.ExecuteAsync(connection =>
+            {
+                lock (_lock)
+                {
+                    // A choice made here is about to be written.
+                    if (_dirty.Contains(key))
+                        return;
+                    former = _values.GetValueOrDefault(key);
+                    // The clocks of two devices are compared anew each time: the same choice does not get later by that.
+                    if (connection.Scalar<long?>("SELECT at FROM sync_setting WHERE key = @key", ("@key", key)) is { } mine && at <= mine + (former == value ? SameChoice : 0))
+                        return;
+                    if (value is null)
+                    {
+                        connection.Execute("DELETE FROM app_setting WHERE key = @key", ("@key", key));
+                    }
+                    else
+                    {
+                        connection.Execute("""
+                            INSERT INTO app_setting(key, value, updated_at) VALUES(@key, @value, @at)
+                            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                            """, ("@key", key), ("@value", value), ("@at", at));
+                    }
+
+                    connection.Execute("INSERT OR REPLACE INTO sync_setting VALUES (@key, @at)", ("@key", key), ("@at", at));
+                    if (value is null) _values.Remove(key);
+                    else _values[key] = value;
+                    isTaken = true;
+                }
+            }).ConfigureAwait(false);
+        }
+        catch when (isTaken)
+        {
+            lock (_lock)
+            {
+                if (!_dirty.Contains(key) && _values.GetValueOrDefault(key) == value)
+                {
+                    if (former is null) _values.Remove(key);
+                    else _values[key] = former;
+                }
+            }
+
+            throw;
+        }
+
+        if (!isTaken || former == value)
+            return;
+        lock (_lock)
+        {
+            Notify(key);
+        }
     }
 
     /// <inheritdoc />

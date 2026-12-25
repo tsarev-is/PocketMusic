@@ -4,6 +4,59 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 Names of screens and buttons are quoted as they read in the English interface.
 
+## [Unreleased]
+
+## [0.22.0] - 2026-12-25
+
+### Added
+
+- A desktop client for Linux and Windows. It comes as an AppImage and as an installer, with the library that plays the music inside, finds a new version by itself and installs it with one button, as the app on the phone does.
+- The desktop client is made for a computer: a sidebar with your playlists that can be collapsed, a bar at the bottom with everything about what plays, the queue as a column beside the page, the lyrics beside the cover, menus at the pointer, and a window that stays in the tray while the music goes on. “When the window is closed”, “Tray icon” and “Start with the system” are in “Settings”, “More”.
+- Desktop: “Add music” in the library adds files or a whole folder, and both can be dropped on the window. The copies go into your music folder, sorted by artist and album, and from there to the paired phone.
+- Desktop: mixes, My Radio and the queue also play tracks that are not in the collection, when yt-dlp is installed. What has played is kept on the computer, within the size set in “New music storage”.
+- Desktop: “Share” puts the link to the track on the clipboard and says so.
+- Sync between the phone and the computer in your own network: “Sync with a computer” and “Sync with a phone” in “Settings”. Scan the code of the computer once; from then on both stay together by themselves while they are in the same Wi-Fi. New music, corrected names, likes, excluded artists, playlists, listening history, podcasts with their places, the settings of the recommendations, autoplay, crossfade and loudness leveling go both ways. When both devices changed the same thing, the later change wins. What you deleted on one device goes to the trash of the other one, and can be restored from there.
+- “Continue where you stopped”: what you played on the phone waits on the computer in the same queue at the same second, and the other way round. Nothing starts by itself, and “Bring back my queue” in the queue returns the one you had.
+- The phone and the computer are one player while both are in use in the same Wi-Fi: when one of them plays, the other shows what plays there, and its buttons control it. They never play at once by accident: music you start on one ends the music of the other. Turn “Continue where you stopped” off to keep two separate players.
+- The phone controls the music on the computer: “Audio output” in the player opens the output switcher of Android, where the paired computers now stand beside the speaker and the headphones, each with its own volume. Choose one, and the music goes on there at the same second. The player, the notification, the lock screen and the volume keys of the phone then control the computer, and any album, mix or station you start plays there. “This phone” brings the music back.
+- The computer controls the music on the phone in the same way: the button “Audio output” in the bottom bar lists “This computer” and the paired phones. The phone can be chosen while Pocket Music is open on it or plays music, in the same Wi-Fi.
+- “The same mixes”: one device makes them, the other takes them over, so both show the same tracks.
+- Every paired device has its own switches: “Sync automatically”, “Continue where you stopped”, “The same mixes” and “Copy music files”.
+- When the password store of the computer is gone for good, “Forget the saved password” in the settings of Soulseek starts anew.
+- A song downloaded as a single joins the rest of its album when the library has it: the app reads the track list of the album on YouTube Music, and the song gets the album, its number and the year. Only songs downloaded from YouTube Music are moved, never an album you have corrected yourself. “Library health” shows the change, and there it can be reverted.
+- Desktop: the app puts names, covers and albums in order, finds lyrics and looks for new tracks by itself while you use it.
+- “Exclude artist” in the menu of a track, in the library, in mixes and in the player, and in the message after “Don't recommend this”, where the button names the artist: the app no longer suggests this artist. “Restore artist” at the same place takes it back.
+- Podcasts from YouTube: subscribe to a channel or a playlist in “Add by link” or with “Find a YouTube channel”. “Subscriptions” shows how many new videos there are since you last looked, and you listen to their audio or download the ones you choose, several at once with “Choose episodes to download”. Nothing is downloaded by itself, and YouTube has to be on in “Sources”.
+- A link to a YouTube channel shared to the app offers “Subscribe” instead of a download, and opens the channel if you already follow it.
+
+### Changed
+
+- One answer to a track in place of five: the menu of a track, in the player, in mixes and in the library, ends with a thumb down, “Don't recommend this”. The app no longer suggests the track and plays less of what is like it; a track the app put on gives way to the next one. The same press again takes it back. The player keeps only the heart, and “Exclude artist” stands beside the thumb.
+- Tracks of an excluded artist stay in mixes and in the queue in grey, marked “Excluded”, and are skipped; a tap on the row plays one. If such a track is playing in a mix or the radio, the next one starts.
+
+### Removed
+
+- “Don't count this session”. What it left uncounted stays so, and “Don't count in recommendations” of a playlist works as before.
+- The two thumbs in the player, and “More like this”, “Not now”, “Never” and “Why this track” in the menus and in the rows of mixes. What you answered with them before still counts.
+
+### Fixed
+
+- The text of a short message without a button stands in the middle of its plate.
+- The list of episodes no longer moves when you start an episode or a download ends, and “Download new episodes” and “Unsubscribe” no longer stick to the edge of the screen.
+- Editing one name of a WebM song that was copied from a folder keeps its other names: the title, the artist, the album and the number.
+- An excluded artist no longer comes back in joint tracks, under another name, in “Similar artists”, among the artist radios on Home or in new releases.
+- A song you disliked no longer comes back as another copy of the same recording.
+- After you remove a podcast, the episode that plays goes on to its end and no further episodes of it start.
+- Emptying the trash deletes only the very files you sent there. A file that was changed or moved to another folder since stays, and its track is back in the library.
+- Nothing in the collection is deleted or written through a link to another folder, and temporary files never overwrite a file of the same name.
+- A song put into “Inbox” again while it is in the trash is back in the library, and the file in “Inbox” goes only when the library has a whole copy.
+- After you edit tags, files in your own folders stay where they are. Only files the app has placed itself move to the folder of the new artist or album.
+- The previous copy of a song is kept past its 30 days while the copy that replaced it is missing or damaged.
+- An archive in “Inbox” with several different pictures stays there after its music is imported.
+- When the main file of a track cannot be reached, another copy of it plays.
+- The description of a podcast no longer shows HTML tags.
+- In long lists a row no longer moves away from the left edge after it has changed.
+
 ## [0.21.0] - 2026-12-22
 
 ### Added

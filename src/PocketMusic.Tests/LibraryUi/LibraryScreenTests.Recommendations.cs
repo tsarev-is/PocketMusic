@@ -36,16 +36,12 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task LessLikeThisInTheTrackMenuIsNotedAndCanBeUndone()
+    public async Task TheThumbDownOfTheTrackMenuIsNotedAndCanBeUndone()
     {
         await using var h = Start(recommendations: true);
         actions.Show(1, TrackMenuContext.Search);
 
-        h.Click(Button(h.View.Sheets, "Меньше такого"));
-        ShellHarness.PumpUntil(() => SheetRows(h).Any(name => name.StartsWith("Не играть никогда", StringComparison.Ordinal)));
-        Assert.That(SheetRows(h), Is.EqualTo(new[] { "Меньше такого", "Не играть никогда этот трек", "Не играть никогда исполнителя Pearl Jam" }));
-
-        h.Click(Button(h.View.Sheets, "Меньше такого"));
+        h.Click(Button(h.View.Sheets, "Не рекомендовать такое"));
         ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Учтём"));
         Assert.That(h.View.Sheets.Children.Skip(1).Any(layer => layer.IsEnabled), Is.False, "the sheet is closed");
@@ -63,7 +59,7 @@ public sealed partial class LibraryScreenTests
         var row = await actions.ObjectAsync(new ArtistRef(1));
         await actions.MenuAsync(row!, null);
 
-        h.Click(Button(h.View.Sheets, "Не играть никогда"));
+        h.Click(Button(h.View.Sheets, "Исключить исполнителя"));
         ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
 
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Исполнитель исключён"));
@@ -74,63 +70,26 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task AReasonByTheSoundOpensTheTrackItNames()
+    public async Task TheMenusOfATrackAndOfItsArtistExcludeTheArtistAndTakeItBack()
     {
         await using var h = Start(recommendations: true);
-        var album = h.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = 3"));
-        var reason = new Explanation(ExplanationKind.SoundsLike, "Song 000003", "Pearl Jam", "Земфира", 3);
+        actions.Show(1, TrackMenuContext.Search);
+        ShellHarness.PumpUntil(() => SheetRows(h).Any(name => name.StartsWith("Исключить исполнителя", StringComparison.Ordinal)));
+        Assert.That(SheetRows(h).Single(name => name.StartsWith("Исключить исполнителя", StringComparison.Ordinal)), Does.Contain("Pearl Jam"));
+        h.Click(Find<Button>(h.View.Sheets, b => AutomationProperties.GetName(b)?.StartsWith("Исключить исполнителя", StringComparison.Ordinal) == true)!);
+        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
+        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Исполнитель исключён"));
 
-        await h.Recommendations!.ShowWhyAsync(h.View.Sheets, 1, reason, "mix", open: actions.Open);
-        ShellHarness.PumpUntil(() => Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason") is not null);
-        Assert.That(Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason")!.Text, Is.EqualTo("Похоже по звучанию на „Song 000003“, Земфира"));
-        Assert.That(SheetRows(h), Has.Length.EqualTo(5));
-        Assert.That(SheetRows(h)[0], Does.StartWith("Открыть трек, "));
-
-        h.Click(Find<Button>(h.View.Sheets, b => AutomationProperties.GetName(b)?.StartsWith("Открыть трек", StringComparison.Ordinal) == true)!);
-        Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new AlbumRef(album, 3)));
-
-        // A track that is gone since cannot be opened; the reason stays as it was.
-        h.View.FinishTransitions();
-        await h.Recommendations.ShowWhyAsync(h.View.Sheets, 1, reason with { TrackId = 999_999 }, "mix", open: actions.Open);
-        ShellHarness.PumpUntil(() => Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason") is not null);
-        Assert.That(SheetRows(h), Is.EqualTo(new[] { "Больше такого", "Меньше такого", "Не сейчас", "Никогда" }));
-        Assert.That(h.View.Sheets.TryCloseTop(), Is.True);
-        h.View.FinishTransitions();
-    }
-
-    [AvaloniaTest]
-    public async Task AReasonByTheSoundOpensOnlyWhatTheLibraryShows()
-    {
-        await using var h = Start(recommendations: true);
-        async Task<string[]> RowsAsync(long track)
-        {
-            await h.Recommendations!.ShowWhyAsync(h.View.Sheets, 1, new Explanation(ExplanationKind.SoundsLike, "Песня", TrackId: track), "mix", open: actions.Open);
-            ShellHarness.PumpUntil(() => Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason") is not null);
-            return SheetRows(h);
-        }
-
-        void Close()
-        {
-            Assert.That(h.View.Sheets.TryCloseTop(), Is.True);
-            h.View.FinishTransitions();
-        }
-
-        foreach (var change in new[] { "hidden_at = 1", "hidden_at = NULL, state = 'trashed', trashed_at = 1" })
-        {
-            await h.Library.Writer.ExecuteAsync(c => c.Execute($"UPDATE track SET {change} WHERE id = 3"));
-            Assert.That(await RowsAsync(3), Has.Length.EqualTo(4), change);
-            Close();
-        }
-
-        // Without an album the folder of the file shows the track, and stands at it.
-        await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET release_id = NULL WHERE id = 5"));
-        var folder = Path.GetDirectoryName(h.Library.Read(c => c.Scalar<string>("SELECT f.path FROM v_track_playable_file p JOIN file f ON f.id = p.file_id WHERE p.track_id = 5")))!;
-        Assert.That(await RowsAsync(5), Has.Length.EqualTo(5));
-        h.Click(Find<Button>(h.View.Sheets, b => AutomationProperties.GetName(b)?.StartsWith("Открыть трек", StringComparison.Ordinal) == true)!);
-        h.View.FinishTransitions();
-
-        Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new FolderRef(folder, 5)));
-        ShellHarness.PumpUntil(() => h.View.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains("Song 000005", StringComparison.Ordinal) == true));
+        await actions.MenuAsync((await actions.ObjectAsync(new ArtistRef(1)))!, null);
+        Assert.That(SheetRows(h), Has.None.EqualTo("Исключить исполнителя").And.Contain("Вернуть исполнителя"));
+        h.View.Sheets.TryCloseTop();
+        h.Pump();
+        actions.Show(1, TrackMenuContext.Search);
+        ShellHarness.PumpUntil(() => SheetRows(h).Any(name => name.StartsWith("Вернуть исполнителя", StringComparison.Ordinal)));
+        Assert.That(SheetRows(h).Any(name => name.StartsWith("Исключить исполнителя", StringComparison.Ordinal)), Is.False);
+        h.Click(Find<Button>(h.View.Sheets, b => AutomationProperties.GetName(b)?.StartsWith("Вернуть исполнителя", StringComparison.Ordinal) == true)!);
+        ShellHarness.PumpUntil(() => Rows(h, "SELECT count(*) FROM feedback") == 0);
+        Assert.That(Rows(h, "SELECT count(*) FROM feedback"), Is.Zero);
     }
 
     [AvaloniaTest]
@@ -145,7 +104,7 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task AGeneratedListShowsWhyRecordsItsSeenRowsAndCannotBeEdited()
+    public async Task AGeneratedListRecordsItsSeenRowsAnswersInTheMenuAndCannotBeEdited()
     {
         await using var h = Start(recommendations: true);
         var reason = new Explanation(ExplanationKind.MemberOf, "Земфира", "Pearl Jam");
@@ -161,9 +120,8 @@ public sealed partial class LibraryScreenTests
 
         Assert.That(h.Navigator.Open(new PlaylistRef(50)), Is.True);
         h.View.FinishTransitions();
-        Button? info = null;
-        ShellHarness.PumpUntil(() => (info = Find<Button>(Screen(h), b => b.Name == "TrackRowInlineAction")) is not null);
-        Assert.That(AutomationProperties.GetName(info!), Is.EqualTo("Почему этот трек, Song 000001"));
+        ShellHarness.PumpUntil(() => Find<TrackRow>(Screen(h), r => r.TrackId == 1) is not null);
+        Assert.That(Find<Button>(Screen(h), b => b.Name == "TrackRowInlineAction"), Is.Null);
         Assert.That(Find<Button>(Screen(h), b => Label(b) == "Изменить"), Is.Null);
 
         // A row counts after a second on the screen; those below the edge do not.
@@ -176,15 +134,14 @@ public sealed partial class LibraryScreenTests
         Assert.That(Rows(h, "SELECT count(*) FROM exposure WHERE surface = 'mix' AND list_id = 'playlist:50:7'"), Is.InRange(1, 14));
         Assert.That(Rows(h, "SELECT count(*) FROM exposure WHERE position = 19"), Is.Zero);
 
-        h.Click(info!);
-        ShellHarness.PumpUntil(() => Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason") is not null);
-        Assert.That(Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason")!.Text, Is.EqualTo("Участник группы Земфира"));
-        Assert.That(SheetRows(h), Is.EqualTo(new[] { "Больше такого", "Меньше такого", "Не сейчас", "Никогда" }));
-
-        h.Click(Button(h.View.Sheets, "Больше такого"));
+        actions.Show(1, TrackMenuContext.Search);
+        ShellHarness.PumpUntil(() => SheetRows(h).Contains("Не рекомендовать такое"));
+        Assert.That(SheetRows(h).Intersect(["Больше такого", "Меньше такого", "Не сейчас", "Никогда", "Почему этот трек"]), Is.Empty);
+        Assert.That(SheetRows(h), Has.One.EqualTo("Исключить исполнителя, Pearl Jam"));
+        h.Click(Button(h.View.Sheets, "Не рекомендовать такое"));
         ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Учтём"));
-        Assert.That(Rows(h, "SELECT count(*) FROM taste_signal WHERE kind = 'more_like' AND target_type = 'artist' AND surface = 'mix'"), Is.EqualTo(1));
+        Assert.That(Rows(h, "SELECT count(*) FROM taste_signal WHERE kind = 'less_like' AND target_type = 'artist'"), Is.EqualTo(1));
 
         await actions.MenuAsync((await actions.ObjectAsync(new PlaylistRef(50)))!, null);
         Assert.That(SheetRows(h), Has.None.EqualTo("Изменить").And.None.EqualTo("Удалить плейлист").And.None.EqualTo("Не учитывать в рекомендациях"));
@@ -369,8 +326,7 @@ public sealed partial class LibraryScreenTests
         Stand(TimeSpan.FromMilliseconds(600));
         Assert.That(await ExposureCount(), Is.EqualTo(1));
 
-        bool RowIsVisible() => Find<TrackRow>(screen, r => r.Bounds.Height > 0 &&
-            Find<Button>(r, b => b.Name == "TrackRowInlineAction") is not null) is not null;
+        bool RowIsVisible() => Find<TrackRow>(screen, r => r is { TrackId: 1, Bounds.Height: > 0 }) is not null;
 
         void Stand(TimeSpan time)
         {

@@ -659,7 +659,7 @@ public sealed class DownloadRecoveryTests
     {
         await using var h = await DownloadHarness.CreateAsync();
         var collectionFull = false;
-        h.Files.Free = path => collectionFull && path == h.Library.Storage.CollectionRoot ? 1024 : 50 * Gigabyte;
+        h.Files.Free = path => collectionFull && path == h.Library.LibraryRoot ? 1024 : 50 * Gigabyte;
         h.Engine.Scripts.Enqueue(DownloadHarness.Endless("251", () => collectionFull = true));
         var id = await h.EnqueueTrackAsync("v1", "Кукушка");
 

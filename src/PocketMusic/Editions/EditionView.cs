@@ -66,7 +66,12 @@ public sealed class EditionView : UserControl
         // A page opened before its edition is read may learn the number of its mix only then.
         var title = page.Children.OfType<RootHeader>().Single().Title;
         _watcher = new RowWatcher(this, model, () => actions.Shell, model.Clock, OnScreen, Shown);
-        _list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => _watcher.Watch());
+        _list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) =>
+        {
+            _watcher.Watch();
+            // The large title beside the picture names the page until it is scrolled away.
+            if (!HostFeatures.Current.IsPhone && e.Source is ScrollViewer scroll) title.Opacity = scroll.Offset.Y > 100 ? 1 : 0;
+        });
         ViewLifetime.Observe(this, model, _ =>
         {
             title.Text = model.Title;
@@ -97,9 +102,16 @@ public sealed class EditionView : UserControl
         _ => new Panel(),
     };
 
-    private StackPanel Header(HeaderItem item)
+    private Control Header(HeaderItem item)
     {
         var header = new StackPanel { Name = "EditionHeader", Margin = new Thickness(16, 0, 16, 8), Spacing = 8 };
+        if (!HostFeatures.Current.IsPhone)
+        {
+            var heading = Ui.Text(_model.Title, "Display", 2);
+            AutomationProperties.SetHeadingLevel(heading, 1);
+            header.Children.Add(heading);
+        }
+
         if (item.HasSubtitle)
         {
             var subtitle = Ui.Text(item.Subtitle!, "Body", 2);
@@ -128,13 +140,25 @@ public sealed class EditionView : UserControl
         resume.IsVisible = _canResume;
         if (_model.Edition is { } edition) _actions.Run(async () => resume.IsVisible = _canResume = await CanResumeAsync(edition));
         header.Children.Add(new WrapPanel { ItemSpacing = 16, Children = { resume, save, previous } });
-        return header;
+        if (HostFeatures.Current.IsPhone)
+            return header;
+
+        PlaybackButtons.KeepToLabels(playback, true);
+        header.Name = null;
+        header.Margin = default;
+        var picture = new Artwork(200, 12);
+        picture.Placeholder.Text = Icons.GraphicEq;
+        if (_model.Edition is { } shown && Ui.Service<Home.HomeArtwork>() is { } art && Ui.Service<EditionStore>() is { } editions)
+            Home.HomeArtwork.Bind(picture, async () => await art.LoadAsync(await editions.CoversAsync(shown.Id), RadioCard.Tint, shown.Id), bitmap => picture.Source = bitmap);
+        var beside = new PictureHeading(picture) { Name = "EditionHeader", Margin = new Thickness(16, 8, 16, 20) };
+        beside.Details.Children.Add(header);
+        return beside;
     }
 
     // As on the page of an album: «Играть» starts from the first track, «Продолжить» from where this issue stopped.
     // Without a track of the collection that may begin there is nothing to continue.
     private async Task<bool> CanResumeAsync(Edition edition) =>
-        edition.Rows.Any(row => row is { TrackId: > 0, Playable: true, Disliked: false }) &&
+        edition.Rows.Any(row => row is { TrackId: > 0, Playable: true, PassedOver: false }) &&
         await _actions.Resume.GetPlaceAsync(new(ResumeObjectType.Edition, edition.Id)) is not null;
 
     private void Resume()
@@ -149,11 +173,12 @@ public sealed class EditionView : UserControl
         var track = new TrackRow
         {
             Name = "EditionTrack", Tag = row, TrackId = id, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
-            Model = new(row.Title, row.Artist, row.Album ?? string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: row.Playable ? null : Strings.FileMissing) { Disliked = SaidOf(row) },
+            Model = new(row.Title, row.Artist, row.Album ?? string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: row.Playable ? null : Strings.FileMissing) { Disliked = SaidOf(row), Excluded = row.Excluded },
         };
         track.PlayRequested += () => Play(row.Position, false);
-        track.MenuRequested += () => _actions.ShowTrackMenu(id, surface);
-        track.HoldRequested += () => _actions.ShowTrackMenu(id, surface);
+        void Menu() => _actions.ShowTrackMenu(id, surface);
+        track.MenuRequested += Menu;
+        track.HoldRequested += Menu;
         track.QueueAtEndRequested += () => _actions.Run(() => _actions.AppendFromSwipeAsync(id));
         if (!row.Playable)
         {
@@ -162,22 +187,12 @@ public sealed class EditionView : UserControl
                 track.SetInlineAction(EditionTexts.FindCopy, () => find.FindCopy($"{row.Artist} {row.Title}".Trim()));
             }
         }
-        else if (row.Reason is { } reason && _actions.Recommendations is { } recommendations)
-        {
-            track.SetInlineAction(RecommendationTexts.WhyTitle, () =>
-            {
-                if (_actions.Sheets is { } host)
-                {
-                    recommendations.Run(() => recommendations.ShowWhyAsync(host, id, reason, surface, track, _actions.Open));
-                }
-            }, Icons.Info);
-        }
 
         _covers.Show(track, row.Cover, image => track.ArtworkSource = image);
         return track;
     }
 
-    private static string? SaidOf(EditionRow row) => row.Disliked ? RecommendationTexts.Disliked : null;
+    private static string? SaidOf(EditionRow row) => row.Excluded ? RecommendationTexts.ExcludedMark : row.Disliked ? RecommendationTexts.Disliked : null;
 
     // A track outside the collection: the mark of the network, ♥ and «Скачать»; without a network it is grey and its menu still opens.
     private TrackRow NetworkTrack(TrackItem item)
@@ -186,13 +201,13 @@ public sealed class EditionView : UserControl
         var track = new TrackRow
         {
             Name = "EditionTrack", Tag = row, TrackId = id, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
-            Model = new(row.Title, row.Artist, string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: NetworkTrackTexts.Refusal(item.Refusal)) { FromNetwork = true, Disliked = SaidOf(row) },
+            Model = new(row.Title, row.Artist, string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: NetworkTrackTexts.Refusal(item.Refusal)) { FromNetwork = true, Disliked = SaidOf(row), Excluded = row.Excluded },
         };
         void Menu()
         {
             if (_model.Network is { } network && _actions.Sheets is { } host)
             {
-                _actions.Run(() => network.ShowMenuAsync(host, id, surface, row.Reason, track));
+                _actions.Run(() => network.ShowMenuAsync(host, id, surface, track));
             }
         }
 
@@ -231,7 +246,7 @@ public sealed class EditionView : UserControl
         }
 
         // What the owner refused keeps its row in the edition, but asks for nothing more.
-        if (actions is not null && item.State != OfferStatus.Dismissed)
+        if (actions is not null && !item.Refused)
         {
             Add("OfferPreview", EditionTexts.Preview, () => actions.Preview(offer));
             if (offer.Title is null)
@@ -261,7 +276,7 @@ public sealed class EditionView : UserControl
             if (_actions.Sheets is { } host)
                 actions?.ShowReleaseMenu(offer, host, _actions.Shell);
         }
-        var more = actions is not null && offer.Title is not null && item.State != OfferStatus.Dismissed
+        var more = actions is not null && offer.Title is not null && !item.Refused
             ? Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu)
             : null;
         var row = new ItemRow(name, () => actions?.Open(offer), face, more, buttons) { Name = "EditionOffer", Tag = item };

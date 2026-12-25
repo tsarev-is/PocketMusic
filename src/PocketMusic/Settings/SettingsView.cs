@@ -36,7 +36,7 @@ public sealed class SettingsView : SettingsPageView
         autoplay.Description = EditionTexts.AutoplayDefaultHint;
 
         var sound = Link(Strings.Settings_Sound, new SettingsPlaybackRef(), Icons.GraphicEq);
-        sound.Description = Strings.Settings_SoundHint;
+        sound.Description = model.Equalizer is null ? Strings.Settings_SoundHintNoEqualizer : Strings.Settings_SoundHint;
         var sources = Link(Strings.SettingsSources, new SettingsSourcesRef(), Icons.Cloud);
         sources.Description = Strings.Settings_SourcesHint;
         var recommendations = Link(RecommendationTexts.Title, new SettingsRecommendationsRef(), Icons.AutoAwesome);
@@ -57,15 +57,20 @@ public sealed class SettingsView : SettingsPageView
         appearance = new SettingsRow(Strings.SettingsAppearance, Strings.SettingsOpen, () =>
             SheetHost?.Show(SettingsSheets.Appearance(model), appearance.FocusTarget)) { OpensPage = true, Icon = Icons.Palette };
         var backups = Link(Strings.SettingsBackups, new SettingsBackupsRef(), Icons.Restore);
+        var sync = Link(HostFeatures.Current.IsPhone ? Strings.Sync_WithComputer : Strings.Sync_WithPhone, new Sync.DeviceSyncRef(), Icons.SwapHoriz);
+        sync.Name = "DeviceSyncLink";
+        sync.Description = Strings.Sync_Hint;
         var setup = Link(Strings.Setup_Title, new QuickSetupRef(), Icons.CheckCircle);
         setup.Name = "QuickSetupLink";
         setup.Description = Strings.Setup_LinkHint;
+        // These two are about the mobile network and the permissions of a phone.
+        wifi.IsVisible = setup.IsVisible = HostFeatures.Current.IsPhone;
         var more = Link(Strings.Settings_More, new SettingsMoreRef(), Icons.Tune);
 
         Content = SettingsLayout.CardPage(Strings.SettingsTitle,
             new StorageSummary(model, () => model.Navigate(new SettingsStorageRef())),
             new SettingsCard(wifi, autoplay), new SettingsCard(sound, sources, recommendations),
-            new SettingsCard(appearance, backups, setup, more));
+            new SettingsCard(appearance, sync, backups, setup, more));
 
         void Render()
         {

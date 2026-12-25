@@ -197,7 +197,14 @@ internal sealed class FakeDownloadFiles : IDownloadFiles
 
     public long SizeOf(string folder) => _inner.SizeOf(folder);
 
-    public bool FileExists(string path) => _inner.FileExists(path);
+    /// <summary>
+    /// Files of the collection a plain path does not reach.
+    /// </summary>
+    public HashSet<string> ProviderOnly { get; } = new(StringComparer.Ordinal);
+
+    public bool FileExists(string path) => !ProviderOnly.Contains(path) && _inner.FileExists(path);
+
+    public bool CollectionFileExists(string path) => _inner.FileExists(path);
 
     public void EnsureFolder(string folder) => _inner.EnsureFolder(folder);
 

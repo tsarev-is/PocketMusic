@@ -962,7 +962,7 @@ public sealed partial class DownloadRunner
         {
             var expected = downloading.Sum(SpacePolicy.ExpectedSize);
             var partial = downloading.Sum(t => _files.SizeOf(YtDlpProtocol.TrackFolder(unit, root, t)));
-            if (!SpacePolicy.IsEnough(expected, partial, _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
+            if (!SpacePolicy.IsEnough(expected, partial, _files.FreeSpace(root), _files.FreeSpace(_storage.LibraryRoot)))
             {
                 _logger.LogInformation("Not enough space for {Count} tracks: they wait.", downloading.Count);
                 await _store.ApplyManyAsync(downloading.Select(t => t.Id), DownloadTrigger.WaitForUser, DownloadReason.LowSpace).ConfigureAwait(false);
@@ -998,7 +998,7 @@ public sealed partial class DownloadRunner
                 return;
             var unit = new DownloadUnit(job, [job]);
             var (root, expected) = (StagingOf(unit), SpacePolicy.ExpectedSize(job));
-            if (!SpacePolicy.IsEnough(expected, 0, _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
+            if (!SpacePolicy.IsEnough(expected, 0, _files.FreeSpace(root), _files.FreeSpace(_storage.LibraryRoot)))
                 return;
             var folder = YtDlpProtocol.TrackFolder(unit, root, job);
             _files.EnsureFolder(folder);
@@ -1158,7 +1158,7 @@ public sealed partial class DownloadRunner
                         if (unit.Upgrade is { } upgrade && started.Size > upgrade.LargestFile)
                             run.StopForBudget();
                         if (resolved is { Accepted: true, Job.Link: not null } &&
-                            !SpacePolicy.IsEnough(SpacePolicy.ExpectedSize(resolved.Job), resolved.Job.BytesDone, _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
+                            !SpacePolicy.IsEnough(SpacePolicy.ExpectedSize(resolved.Job), resolved.Job.BytesDone, _files.FreeSpace(root), _files.FreeSpace(_storage.LibraryRoot)))
                             run.StopForSpace();
                         break;
 
@@ -1192,7 +1192,7 @@ public sealed partial class DownloadRunner
                         if (now - lastSpaceCheck >= _tuning.SpaceCheckInterval)
                         {
                             lastSpaceCheck = now;
-                            if (SpacePolicy.MustStop(SpacePolicy.ExpectedSize(track), _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
+                            if (SpacePolicy.MustStop(SpacePolicy.ExpectedSize(track), _files.FreeSpace(root), _files.FreeSpace(_storage.LibraryRoot)))
                             {
                                 _logger.LogInformation("The free space fell below the reserve: the download stops.");
                                 run.StopForSpace();
@@ -1840,7 +1840,7 @@ public sealed partial class DownloadRunner
         {
             // The bytes as they came are compared first: a recording the collection already has (also without tags there) is
             // that file, whatever tags this copy would get.
-            if (await _store.FindPublishedFileAsync(_files.Sha256(staged)).ConfigureAwait(false) is null)
+            if (!(await _store.FindPublishedFilesAsync(_files.Sha256(staged)).ConfigureAwait(false)).Any(_files.CollectionFileExists))
             {
                 // The file gets the tags of the source and a readable name before the layout reads them. The new path is written
                 // before the move, so a crash in between finishes the move instead of losing the file.

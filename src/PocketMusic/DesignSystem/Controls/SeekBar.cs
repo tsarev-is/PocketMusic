@@ -145,6 +145,9 @@ public sealed class SeekBar : StackPanel
         // A new second changes the width of the digits; the reserved width keeps that from laying out the whole page again.
         elapsed.MinWidth = label.MinWidth = 72;
         track.SizeChanged += (_, _) => Draw();
+        track.PointerEntered += (_, _) => { over = true; Draw(); };
+        track.PointerExited += (_, _) => { over = false; Draw(); };
+        times = labels;
         track.PointerPressed += (_, e) =>
         {
             if (Exclusion is { } zone && TopLevel.GetTopLevel(this) is { } window && e.GetPosition(window) is var start && zone.Contains(start.X, start.Y)) return;
@@ -168,6 +171,39 @@ public sealed class SeekBar : StackPanel
             { Request(position + (e.Key == Key.Right ? 10 : -10)); e.Handled = true; }
         };
         Draw();
+    }
+
+    // The pointer of a mouse rests on the bar: the thumb shows where to take it.
+    private bool over;
+    private readonly Grid times;
+
+    /// <summary>
+    /// Puts the two times at the ends of the line, in one low row: for the bar at the bottom of a wide window.
+    /// </summary>
+    internal void PlaceInLine()
+    {
+        Children.Clear();
+        times.Children.Clear();
+        times.ColumnDefinitions = new("Auto,*,Auto");
+        times.ColumnSpacing = 8;
+        times.Margin = default;
+        times.Height = 24;
+        times.Place(elapsed, 0);
+        times.Place(track, 1);
+        times.Place(label, 2);
+        track.MinHeight = 24;
+        elapsed.VerticalAlignment = VerticalAlignment.Center;
+        elapsed.TextAlignment = TextAlignment.Right;
+        elapsed.MinWidth = label.MinWidth = 48;
+        label.MinHeight = 24;
+        // A fill of the height of a button would stand around the small time: it answers the pointer as a link does.
+        label.Classes.Remove("text");
+        label.Classes.Remove("flat");
+        label.Classes.Add("link");
+        label.ClearValue(Button.PaddingProperty);
+        label.HorizontalContentAlignment = HorizontalAlignment.Left;
+        label.VerticalContentAlignment = VerticalAlignment.Center;
+        Children.Add(times);
     }
 
     private bool ShowTotal => settings.Get("player.time_label") == "total";
@@ -207,7 +243,8 @@ public sealed class SeekBar : StackPanel
         fillScale.ScaleX = duration > 0 ? time.TotalSeconds / duration : 0;
         var edge = track.Bounds.Width * fillScale.ScaleX;
         var bubble = (Border)preview.Parent!;
-        thumb.IsVisible = bubble.IsVisible = gesture.Active;
+        bubble.IsVisible = gesture.Active;
+        thumb.IsVisible = gesture.Active || over && !HostFeatures.Current.IsPhone && duration > 0;
         thumb.Margin = new(Math.Clamp(edge - 8, 0, Math.Max(0, track.Bounds.Width - 16)), 0, 0, 0);
         bubble.Margin = new(Math.Clamp(edge - bubble.DesiredSize.Width / 2, 0, Math.Max(0, track.Bounds.Width - bubble.DesiredSize.Width)), 0, 0, 0);
         // Refresh the accessible position with the label. Only an explicit seek is announced as a live update.

@@ -129,6 +129,17 @@ internal sealed class CarRig : IAsyncDisposable
 
         public bool CanReadFiles => !Gone && library.CanReadFiles;
 
+        /// <summary>
+        /// How many times the other copies were asked for.
+        /// </summary>
+        internal int CopyReads { get; private set; }
+
+        public ILookup<long, string> CopiesOf(IReadOnlyList<long> trackIds)
+        {
+            CopyReads++;
+            return library.CopiesOf(trackIds);
+        }
+
         public IReadOnlySet<long> ExcludedTracks() => library.ExcludedTracks();
 
         public IReadOnlySet<long> DislikedTracks() => library.DislikedTracks();

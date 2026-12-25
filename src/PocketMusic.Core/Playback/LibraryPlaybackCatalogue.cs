@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Analysis;
 using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.Library.Data;
@@ -25,7 +26,12 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
         """, reader => reader.GetInt64(0)).ToHashSet());
 
     public IReadOnlySet<long> DislikedTracks() => Read(connection => MigrationRunner.GetVersion(connection) < Recommendations.Control.Dislikes.Version
-        ? [] : Recommendations.Control.Dislikes.Tracks(connection).Keys.ToHashSet());
+        ? [] : Recommendations.Control.Dislikes.Tracks(connection).Keys.Concat(OfExcludedArtists(connection)).ToHashSet());
+
+    public IReadOnlySet<long> TracksOfExcludedArtists() => Read(connection => OfExcludedArtists(connection).ToHashSet());
+
+    private static IEnumerable<long> OfExcludedArtists(Microsoft.Data.Sqlite.SqliteConnection connection) =>
+        MigrationRunner.GetVersion(connection) < Recommendations.Control.ExcludedArtists.Version ? [] : Recommendations.Control.ExcludedArtists.Tracks(connection).Keys;
 
     public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds)
     {
@@ -35,6 +41,12 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
         if (trackIds.Any(NetworkTrackIds.IsNetwork))
             return WithNetworkTracks(trackIds);
 
+        return FromFiles(trackIds, "SELECT p.file_id FROM v_track_playable_file p WHERE p.track_id = t.id");
+    }
+
+    // file: the query that chooses the file of the track t.
+    private Dictionary<long, PlaybackTrack> FromFiles(IReadOnlyList<long> trackIds, string file)
+    {
         var (list, parameters) = Sql.InList(trackIds);
         return Read(connection =>
         {
@@ -76,9 +88,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
             FROM track t
             JOIN recording rec ON rec.id = t.recording_id
             LEFT JOIN release r ON r.id = t.release_id
-            LEFT JOIN file f ON f.id = (
-                SELECT p.file_id FROM v_track_playable_file p WHERE p.track_id = t.id
-            )
+            LEFT JOIN file f ON f.id = ({file})
             {analysisJoin}
             {transitionJoin}
             LEFT JOIN artwork art ON art.id = coalesce(r.artwork_id, f.folder_artwork_id, f.artwork_id)
@@ -127,6 +137,34 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
     }
 
     public bool FileExists(string path) => files.FileExists(path);
+
+    public ILookup<long, string> CopiesOf(IReadOnlyList<long> trackIds) => Read(connection => trackIds.Where(id => !NetworkTrackIds.IsNetwork(id)).Chunk(500)
+        .SelectMany(chunk => Copies(connection, chunk)).ToLookup(copy => copy.TrackId, copy => copy.Path));
+
+    private static List<(long TrackId, long Id, string Path)> Copies(SqliteConnection connection, IReadOnlyList<long> trackIds)
+    {
+        var (list, parameters) = Sql.InList(trackIds);
+        return connection.Query(
+            $"""
+            SELECT tf.track_id, f.id, f.path FROM track_file tf JOIN file f ON f.id = tf.file_id
+            WHERE tf.track_id IN {list} AND f.publish_state = 'published' ORDER BY tf.is_primary DESC, f.id
+            """, reader => (reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2)), parameters);
+    }
+
+    public PlaybackTrack? FindOtherCopy(long trackId)
+    {
+        if (NetworkTrackIds.IsNetwork(trackId))
+            return null;
+
+        var copies = Read(connection => Copies(connection, [trackId]));
+        foreach (var copy in copies)
+        {
+            if (files.FileExists(copy.Path))
+                return FromFiles([trackId], copy.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)).GetValueOrDefault(trackId);
+        }
+
+        return null;
+    }
 
     public async Task RescanAsync() => await scanner.RequestScanAsync(ScanScope.Full).ConfigureAwait(false);
 }

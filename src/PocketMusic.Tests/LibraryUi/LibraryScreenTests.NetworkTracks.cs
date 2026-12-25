@@ -131,7 +131,7 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task TheMenuOfATrackOfTheNetworkHasItsActionsAndReactions()
+    public async Task TheMenuOfATrackOfTheNetworkHasItsActionsAndEndsWithTheAnswers()
     {
         await using var h = StartEditions(network: true);
         var page = await MixAsync(h);
@@ -139,7 +139,10 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(NetworkRow(page, "Из сети 1"), "Ещё: „Из сети 1“"));
         ShellHarness.PumpUntil(() => h.View.Sheets.IsOpen);
         var menu = h.View.Sheets.Current!.GetVisualDescendants().OfType<Button>().Select(AutomationProperties.GetName).ToArray();
-        Assert.That(menu, Is.SupersetOf(new[] { "Скачать", "В желаемое", "К исполнителю", "Почему этот трек", "Больше такого", "Меньше такого", "Не сейчас", "Никогда" }));
+        Assert.That(menu, Is.SupersetOf(new[] { "Скачать", "В желаемое", "К исполнителю" }));
+        Assert.That(menu[^1], Is.EqualTo("Не рекомендовать такое"));
+        Assert.That(menu[^2], Does.StartWith("Исключить исполнителя"));
+        Assert.That(menu.Intersect(["Почему этот трек", "Больше такого", "Меньше такого", "Не сейчас", "Никогда"]), Is.Empty);
 
         h.Click(Button(h.View.Sheets, "В желаемое"));
         ShellHarness.PumpUntil(() => Rows(h, "SELECT count(*) FROM external_item") == 1);

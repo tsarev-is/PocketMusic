@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?channel_id=UCLA_DiR1FfKNvjuUpBHmylQ"/>
+ <id>yt:channel:LA_DiR1FfKNvjuUpBHmylQ</id>
+ <yt:channelId>LA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+ <title>NASA</title>
+ <link rel="alternate" href="https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ"/>
+ <author>
+  <name>NASA</name>
+  <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+ </author>
+ <published>2008-06-03T18:44:30+00:00</published>
+ <entry>
+  <id>yt:video:blvm-NcYuoA</id>
+  <yt:videoId>blvm-NcYuoA</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>NASA: Best of 2026</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=blvm-NcYuoA"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-12-22T18:50:34+00:00</published>
+  <updated>2026-12-23T14:25:02+00:00</updated>
+  <media:group>
+   <media:title>NASA: Best of 2026</media:title>
+   <media:content url="https://www.youtube.com/v/blvm-NcYuoA?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/blvm-NcYuoA/hqdefault.jpg" width="480" height="360"/>
+   <media:description>As 2026 comes to a close, NASA reflects on a year defined by ignition, innovation, and exploration</media:description>
+   <media:community>
+    <media:starRating count="2468" average="5.00" min="1" max="5"/>
+    <media:statistics views="97811"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:VsuJ_HCfFUQ</id>
+  <yt:videoId>VsuJ_HCfFUQ</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Space Out: NASA's Roman Space Telescope</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=VsuJ_HCfFUQ"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-12-22T15:02:17+00:00</published>
+  <updated>2026-12-22T15:02:31+00:00</updated>
+  <media:group>
+   <media:title>Space Out: NASA's Roman Space Telescope</media:title>
+   <media:content url="https://www.youtube.com/v/VsuJ_HCfFUQ?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/VsuJ_HCfFUQ/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Turn on, tune in, and space out to relaxing music and stunning ultra-high-definition visuals of the first images from NA</media:description>
+   <media:community>
+    <media:starRating count="3223" average="5.00" min="1" max="5"/>
+    <media:statistics views="128318"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:_ak28Nr7JAU</id>
+  <yt:videoId>_ak28Nr7JAU</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>A short</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/_ak28Nr7JAU"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-12-07T15:00:03+00:00</published>
+  <updated>2026-12-11T01:38:05+00:00</updated>
+  <media:group>
+   <media:title>A short</media:title>
+   <media:content url="https://www.youtube.com/v/_ak28Nr7JAU?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/_ak28Nr7JAU/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Could you have two hearts? If so, what kind of changes would your body need, and what would be the benefits?</media:description>
+   <media:community>
+    <media:starRating count="58081" average="5.00" min="1" max="5"/>
+    <media:statistics views="1417856"/>
+   </media:community>
+  </media:group>
+ </entry>
+</feed>

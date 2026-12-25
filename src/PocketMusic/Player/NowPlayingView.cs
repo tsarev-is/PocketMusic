@@ -80,9 +80,6 @@ public sealed class NowPlayingView : Grid
     private readonly TextBlock _artistText = Ui.Text(string.Empty, "Body");
     private readonly TextBlock _sourceText = Ui.Text(string.Empty, "Subhead", 1);
     private readonly Button _source = new() { Name = "SourceButton" };
-    private readonly Grid _thumbs = new() { Name = "ReactionButtons", ColumnDefinitions = new("Auto,*,Auto"), IsVisible = false };
-    private readonly Button _lessLike, _moreLike;
-    private readonly Border _excluded = new() { Name = "SessionExcludedLabel", IsVisible = false, CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 2), Margin = new Thickness(24, 0, 24, 8) };
     private readonly Button _favorite = new() { Name = "FavoriteToggle" };
     private readonly PmIcon _favoriteIcon = new() { Text = Icons.Favorite };
     private readonly PmIcon _networkMark = NetworkTrackButtons.Cloud(20);
@@ -100,7 +97,9 @@ public sealed class NowPlayingView : Grid
     private readonly Button _radioAction;
     private readonly StackPanel _shuffleBox, _repeatBox;
     private readonly Button _previous, _next;
+    private readonly Grid _titleRow;
     private readonly Button _collapse, _share;
+    private readonly Grid _header, _transport;
     private readonly Button _speed;
     private bool _episodeTransport;
     private TrackSwipe? _entering;
@@ -139,20 +138,21 @@ public sealed class NowPlayingView : Grid
         Children.Add(_backgroundCurrent);
         Children.Add(_layout);
 
-        // Header: «⌄», «Играет из ...», «Поделиться», «⋮».
-        var collapse = _collapse = Ui.IconButton(Icons.KeyboardArrowDown, ShellTexts.Collapse, model.Close);
+        // Header: «⌄», «Играет из ...», «Поделиться», «⋮». A computer closes it with a cross in the corner, as it closes a window.
+        var phone = HostFeatures.Current.IsPhone;
+        var collapse = _collapse = Ui.IconButton(phone ? Icons.KeyboardArrowDown : Icons.Close, phone ? ShellTexts.Collapse : ShellTexts.Close, model.Close);
         collapse.Name = "CollapseButton";
-        ActionMarker.Set(collapse, ShellTexts.Collapse);
+        ActionMarker.Set(collapse, phone ? ShellTexts.Collapse : ShellTexts.Close);
         var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu);
         more.Name = "NowPlayingMenuButton";
         MenuButton = more;
         _share = Ui.IconButton(Icons.Share, ShellTexts.Share, model.Share);
         _share.Name = "NowPlayingShare";
         _source.Classes.Add("link");
-        _source.HorizontalAlignment = HorizontalAlignment.Center;
+        _source.HorizontalAlignment = phone ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         _source.Click += (_, _) => model.OpenSource();
-        var header = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), Margin = new Thickness(4, 0, 4, SourceGap) };
-        header.Place(collapse, 0);
+        var header = _header = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto,Auto"), Margin = new Thickness(phone ? 4 : PageMargin, 0, 4, SourceGap) };
+        header.Place(collapse, phone ? 0 : 4);
         header.Place(_source, 1);
         header.Place(_share, 2);
         header.Place(more, 3);
@@ -180,7 +180,7 @@ public sealed class NowPlayingView : Grid
         _layout.Place(coverHost, 0, 1);
         CoverHost = coverHost;
         CollapseSwipe = new SheetSwipe(this, false, e =>
-            e.Source is Visual source && source != _seek && !_seek.IsVisualAncestorOf(source) &&
+            !_wide && e.Source is Visual source && source != _seek && !_seek.IsVisualAncestorOf(source) &&
             _gestureExclusion?.Contains(e.GetPosition(TopLevel.GetTopLevel(this)).X,
                 e.GetPosition(TopLevel.GetTopLevel(this)).Y) != true);
         CollapseSwipe.Started += () =>
@@ -198,8 +198,14 @@ public sealed class NowPlayingView : Grid
         // Both keep their 48 dp targets; the title sits at the bottom of its target and the artist at the top of its own, so the
         // two lines read as one block.
         _titleButton.VerticalContentAlignment = VerticalAlignment.Bottom;
-        _titleButton.Click += (_, _) => model.ShowTitleTip();
-        _titleButton.AddHandler(PointerPressedEvent, (_, _) => _heldTrack = model.RenamedTrack, RoutingStrategies.Tunnel);
+        _titleButton.Click += (_, _) =>
+        {
+            // On a computer the name of a track leads to its album; a long one is told under the pointer.
+            if (_wide && model.CanOpenAlbum) model.OpenAlbum();
+            else model.ShowTitleTip();
+        };
+        // Before the buttons see the press: the right button opens the correction at once.
+        AddHandler(PointerPressedEvent, (_, _) => _heldTrack = model.RenamedTrack, RoutingStrategies.Tunnel);
         _titleButton.MenuRequested += Rename;
         _favorite.Classes.Add("icon");
         _favorite.Content = _favoriteIcon;
@@ -211,7 +217,7 @@ public sealed class NowPlayingView : Grid
         {
             if (model.NetworkTrack is { } outside) model.Network?.Download(outside);
         };
-        var titleRow = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(24, 8, 12, 0) };
+        var titleRow = _titleRow = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(24, 8, 12, 0) };
         titleRow.Place(_titleButton, 0);
         titleRow.Place(_networkMark, 1);
         titleRow.Place(_download, 2);
@@ -222,7 +228,6 @@ public sealed class NowPlayingView : Grid
         _artist.HorizontalAlignment = HorizontalAlignment.Left;
         _artist.VerticalContentAlignment = VerticalAlignment.Top;
         _artist.Click += (_, _) => OpenArtist(_artist);
-        _artist.AddHandler(PointerPressedEvent, (_, _) => _heldTrack = model.RenamedTrack, RoutingStrategies.Tunnel);
         _artist.MenuRequested += () =>
         {
             // The next track may have begun under the finger: the owner meant the one before.
@@ -231,23 +236,8 @@ public sealed class NowPlayingView : Grid
                 CorrectArtist(_heldTrack, _artist);
             }
         };
-        // A track the app chose takes an answer right here: it fits, or it does not. Why it was chosen is told in the menu.
-        _lessLike = Ui.IconButton(Icons.ThumbDown, RecommendationTexts.LessLike, () => model.React(TasteReaction.LessLike));
-        _lessLike.Name = "LessLikeButton";
-        _moreLike = Ui.IconButton(Icons.ThumbUp, RecommendationTexts.MoreLike, () => model.React(TasteReaction.MoreLike));
-        _moreLike.Name = "MoreLikeButton";
-        // «Меньше такого» at the left edge and «Больше такого» under the ♥ at the right one: side by side a thumb missed its neighbor
-        // and gave the opposite answer.
-        _thumbs.Place(_lessLike, 0);
-        _thumbs.Place(_moreLike, 2);
-        var excluded = Ui.Text(RecommendationTexts.SessionExcluded, "Caption", 2);
-        _excluded.Child = excluded;
-        _excluded.HorizontalAlignment = HorizontalAlignment.Left;
-        _excluded.Role(Border.BackgroundProperty, "Surface2");
-        // The glyph of the left thumb stands under the first letter of the title, the right thumb under the ♥.
         _artist.Margin = new Thickness(24, 0, 12, 0);
-        _thumbs.Margin = new Thickness(12, 0);
-        _layout.Place(new StackPanel { Children = { _artist, _thumbs, _excluded } }, 0, 3);
+        _layout.Place(_artist, 0, 3);
 
         _seek.Margin = new Thickness(24, 4);
         _seek.SeekRequested += seconds => model.SeekTo((long)Math.Round(seconds * 1000));
@@ -277,7 +267,7 @@ public sealed class NowPlayingView : Grid
         // The play circle is translucent white over the backdrop; shuffle and repeat show a dot while on.
         _playPause.Background = new SolidColorBrush(Color.FromArgb(41, 255, 255, 255));
         _playPause.CornerRadius = new CornerRadius(36);
-        var transport = new Grid { ColumnDefinitions = new("*,*,Auto,*,*"), Margin = new Thickness(16, 0), RowSpacing = 4 };
+        var transport = _transport = new Grid { ColumnDefinitions = new("*,*,Auto,*,*"), Margin = new Thickness(16, 0), RowSpacing = 4 };
         var shuffle = _shuffleBox = new StackPanel { Children = { _shuffle, _shuffleDot } };
         var repeat = _repeatBox = new StackPanel { Children = { _repeat, _repeatDot } };
         foreach (var (control, column) in new (Control, int)[] { (shuffle, 0), (previous, 1), (_playPause, 2), (next, 3), (repeat, 4) })
@@ -317,6 +307,8 @@ public sealed class NowPlayingView : Grid
         _format = Round("FormatButton", Icons.Info, string.Empty, () => model.OpenLayer(NowPlayingLayer.About));
         _timer = Round("TimerButton", Icons.Timer, string.Empty, () => model.OpenLayer(NowPlayingLayer.Timer));
         _output = Round("OutputButton", Icons.Speaker, ShellTexts.Output, model.ShowOutputSwitcher);
+        // The computer has its own place to choose where the sound goes.
+        _output.IsVisible = OffersOutput;
         _queue = Round("QueueButton", Icons.QueueMusic, ShellTexts.Queue, () => model.OpenLayer(NowPlayingLayer.Queue));
         _lyrics = Round("LyricsButton", Icons.Lyrics, ShellTexts.Lyrics, () => LyricsRequested?.Invoke());
         _radioWish = Round("RadioWishlistButton", Icons.Add, RadioTexts.ToWishlist, model.AddRadioSong);
@@ -419,7 +411,7 @@ public sealed class NowPlayingView : Grid
     internal SheetSwipe CollapseSwipe { get; }
     internal Artwork Cover => _cover;
     internal IEnumerable<(Control Row, int Order)> CascadeRows =>
-        _layout.Children.Where(row => row != CoverHost).Select(row =>
+        _layout.Children.Where(row => row != CoverHost && row != _words).Select(row =>
             (row, Grid.GetRow(row) switch { 0 => 0, 2 or 3 => 1, var index => index - 2 }));
 
     /// <summary>
@@ -450,6 +442,108 @@ public sealed class NowPlayingView : Grid
     {
         _insets = insets;
         _layout.Margin = insets;
+    }
+
+    private bool OffersOutput => HostFeatures.Current.IsPhone || _model.Remote is not null;
+
+    /// <summary>
+    /// A wide window keeps its bar with the controls below the page: the page shows the cover, the names and the lyrics, and repeats
+    /// no button of the bar. A phone and a narrow window have their one column with everything in it.
+    /// </summary>
+    /// <param name="wide">
+    /// Whether the bar is there.
+    /// </param>
+    internal void StandOverBar(bool wide)
+    {
+        if (wide == _wide)
+        {
+            return;
+        }
+
+        _wide = wide;
+        _transport.IsVisible = !wide;
+        _output.IsVisible = !wide && OffersOutput;
+        _buttons.IsPlain = wide;
+        foreach (var button in new[] { _radioWish, _format }) MakePlain(button, wide);
+        ((Panel)_header.Parent!).Children.Remove(_header);
+        _header.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        if (wide) Children.Add(_header);
+        else _layout.Children.Add(_header);
+        ArrangeParts();
+        OnModelChanged(null);
+        UpdateNetworkTrack();
+        SyncPosition();
+        WideChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Raised when the page changed between one column and two.
+    /// </summary>
+    internal event Action? WideChanged;
+
+    /// <summary>
+    /// Shows the lyrics above the seek bar of a wide page; the title goes under the cover then.
+    /// </summary>
+    /// <param name="lyrics">
+    /// The lyrics, or <see langword="null"/> to take them away.
+    /// </param>
+    internal void ShowLyrics(LyricsView? lyrics)
+    {
+        if (_words is not null) _layout.Children.Remove(_words);
+        _words = lyrics;
+        if (lyrics is not null) _layout.Children.Add(lyrics);
+        if (_lyrics.Content is StackPanel { Children: [Border { Child: PmIcon icon }, ..] })
+            icon.ShowOn(lyrics is not null);
+        ArrangeParts();
+    }
+
+    private LyricsView? _words;
+
+    private void ArrangeParts()
+    {
+        var wide = _wide;
+        var words = wide && _words is not null;
+        _layout.ColumnDefinitions = new(words ? "2*,3*" : wide ? "*,*" : "*");
+        _layout.RowDefinitions = new((wide ? FormattableString.Invariant($"{WideHeader},") : "Auto,") + (wide && !words ? "*,Auto,Auto,Auto,Auto,Auto,*" : "*,Auto,Auto,Auto,Auto,Auto"));
+        Grid.SetRowSpan(CoverHost, wide && !words ? 7 : 1);
+        CoverHost.VerticalAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Top;
+        CoverHost.Margin = wide ? new Thickness(0, 0, 0, words ? 0 : WideHeader / 2) : default;
+        // On a large screen the cover and the names stay together in the middle.
+        _layout.MaxWidth = wide ? WideContent : double.PositiveInfinity;
+        _title.Classes.Set("TextDisplay", wide && !words);
+        _title.Classes.Set("TextTitle2", !wide || words);
+        _artistText.Classes.Set("TextTitle2", wide && !words);
+        _artistText.Classes.Set("TextBody", !wide || words);
+        _buttons.Margin = wide ? new Thickness(12, 8, 12, 16) : new Thickness(PageMargin, 8, PageMargin, 16);
+        // With the lyrics at the right the names of the track stand under its cover, without them beside it.
+        foreach (var row in new Control[] { _titleRow, _artist, _onAir, _buttons })
+            Grid.SetColumn(row, wide && !words ? 1 : 0);
+        if (_words is null) return;
+        Grid.SetColumn(_words, wide ? 1 : 0);
+        Grid.SetRow(_words, 1);
+        Grid.SetRowSpan(_words, 6);
+    }
+
+    private const double WideContent = 1280;
+    private const double WideHeader = 56;
+
+    private bool _wide;
+
+    // Beside a mouse the caption stands in line with its sign, without the circle for a finger.
+    private static void MakePlain(Button button, bool plain)
+    {
+        if (button.Content is not StackPanel { Children: [Border circle, ..] } face) return;
+        face.Orientation = plain ? Orientation.Horizontal : Orientation.Vertical;
+        face.Spacing = plain ? 8 : 4;
+        circle.Width = circle.Height = plain ? 24 : 48;
+        if (plain) circle.Background = null;
+        else circle.Role(Border.BackgroundProperty, "Surface2");
+        button.Padding = plain ? new Thickness(12, 6) : new Thickness(0, 4);
+        // The fill under the pointer reaches as far above the text as below it.
+        button.VerticalContentAlignment = plain ? VerticalAlignment.Center : VerticalAlignment.Top;
+        if (face.Children is [_, TextBlock label]) label.VerticalAlignment = plain ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+        if (plain) button.MinHeight = 40;
+        else button.ClearValue(MinHeightProperty);
     }
 
     private Button Round(string name, string glyph, string caption, Action click)
@@ -541,25 +635,9 @@ public sealed class NowPlayingView : Grid
             SetRound(_timer, _model.TimerText, ShellTexts.TimerTitle + ": " + (_model.IsTimerActive ? _model.TimerText : ShellTexts.TimerIsOff));
         }
 
-        if (property is null or nameof(NowPlayingViewModel.OutputGlyph) or nameof(NowPlayingViewModel.OutputName))
+        if (property is null or nameof(NowPlayingViewModel.OutputGlyph) or nameof(NowPlayingViewModel.OutputName) or nameof(NowPlayingViewModel.OutputText))
         {
-            SetRound(_output, ShellTexts.Output, _model.OutputName, _model.OutputGlyph);
-        }
-
-        if (property is null or nameof(NowPlayingViewModel.Why))
-        {
-            _thumbs.IsVisible = _model.Why is not null && !_model.IsRadio && _model.Session.State.Episode is null;
-        }
-
-        if (property is null or nameof(NowPlayingViewModel.Reaction))
-        {
-            ShowReaction(_moreLike, RecommendationTexts.MoreLike, _model.Reaction == TasteReaction.MoreLike);
-            ShowReaction(_lessLike, RecommendationTexts.LessLike, _model.Reaction == TasteReaction.LessLike);
-        }
-
-        if (property is null or nameof(NowPlayingViewModel.IsSessionExcluded))
-        {
-            _excluded.IsVisible = _model.IsSessionExcluded && !_model.IsRadio && _model.Session.State.Episode is null;
+            SetRound(_output, _model.OutputText, _model.OutputName, _model.OutputGlyph);
         }
 
         if (property is null or nameof(NowPlayingViewModel.HasLyrics) or nameof(NowPlayingViewModel.IsRadio)
@@ -606,7 +684,7 @@ public sealed class NowPlayingView : Grid
     {
         _share.IsVisible = _model.CanShare;
         // The second button on the right is balanced on the left: the source stays in the middle of the screen.
-        _collapse.Margin = new Thickness(0, 0, _share.IsVisible ? TouchSize : 0, 0);
+        if (HostFeatures.Current.IsPhone) _collapse.Margin = new Thickness(0, 0, _share.IsVisible ? TouchSize : 0, 0);
         var reason = Sharing.TrackShareActions.Reason(_model.ShareBlock);
         ((Control)_share.Content!).Opacity = reason is null ? 1 : Ui.MutedOpacity;
         var name = reason is null ? ShellTexts.Share : ShellTexts.Share + ", " + reason;
@@ -628,7 +706,7 @@ public sealed class NowPlayingView : Grid
                 host.TryCloseTop();
                 _ = player.EpisodeSpeed(value);
             }, chosen: _model.Session.State.Episode?.Speed == value));
-        host.Show(new BottomSheet(PlayerSheets.Header(Strings.Player_Speed), list));
+        host.Show(new BottomSheet(PlayerSheets.Header(Strings.Player_Speed), list) { Kind = SheetKind.Menu });
     }
 
     private static string SpeedLabel(int speed) => (speed / 10m).ToString("0.0", TextFormat.Current.Culture) + "×";
@@ -639,7 +717,7 @@ public sealed class NowPlayingView : Grid
         var radio = _model.Session.Radio;
         var episode = _model.Session.State.Episode;
         var on = radio is not null || episode is not null;
-        _seek.IsVisible = radio is null;
+        _seek.IsVisible = radio is null && !_wide;
         _onAir.IsVisible = radio is not null;
         _speed.IsVisible = episode is not null;
         if (episode is not null)
@@ -656,13 +734,14 @@ public sealed class NowPlayingView : Grid
             AutomationProperties.SetName(_next, _episodeTransport ? Strings.Player_Forward30 : ShellTexts.Next);
         }
         _shuffleBox.IsVisible = _repeatBox.IsVisible = !on;
-        _favorite.IsVisible = !on;
+        _favorite.IsVisible = !on && !_wide;
         _source.IsVisible = !on;
-        _lyrics.IsVisible = !on && _model.HasLyrics;
-        _queue.IsVisible = _format.IsVisible = !on;
+        _lyrics.IsVisible = !on && !_wide && _model.HasLyrics;
+        _queue.IsVisible = !on && !_wide;
+        _format.IsVisible = !on;
+        // The timer belongs to the phone.
+        _timer.IsVisible = HostFeatures.Current.IsPhone;
         _radioWish.IsVisible = _model.CanAddRadioSong;
-        if (on)
-            _thumbs.IsVisible = _excluded.IsVisible = false;
         _previous.IsEnabled = _model.Session.CanSkipPrevious;
         _next.IsEnabled = _model.Session.CanSkipNext;
         if (radio is null)
@@ -702,6 +781,7 @@ public sealed class NowPlayingView : Grid
         {
             SetText(_title, _titleButton, session.Title);
             _titleTipText.Text = session.Title;
+            if (!HostFeatures.Current.IsPhone) ToolTip.SetTip(_titleButton, session.Title);
             if (_artist.Content != _artistText)
             {
                 _artist.Content = _artistText;
@@ -745,7 +825,7 @@ public sealed class NowPlayingView : Grid
     {
         var track = _model.NetworkTrack;
         _networkMark.IsVisible = track is not null;
-        _download.IsVisible = track is not null && _model.Network is not null;
+        _download.IsVisible = !_wide && track is not null && _model.Network is not null;
         Follow(track);
         if (track is { } id && _model.Network is { } network)
         {
@@ -776,7 +856,7 @@ public sealed class NowPlayingView : Grid
     {
         var favorite = _model.Favorite;
         _favoriteIcon.IsFilled = favorite.IsFavorite;
-        _favoriteIcon.Role(TextBlock.ForegroundProperty, favorite.IsFavorite ? "Accent" : "Text.Primary");
+        _favoriteIcon.ShowOn(favorite.IsFavorite);
         AutomationProperties.SetName(_favorite, favorite.ActionText);
         if (Ui.Animations && IsEffectivelyVisible)
         {
@@ -951,6 +1031,9 @@ public sealed class NowPlayingView : Grid
             return;
         }
 
+        // ♥ stands in sight of a mouse.
+        if (!Touch.Is(e)) return;
+
         var point = e.GetPosition(CoverHost);
         if (_doubleTap.Tap(point.X, point.Y, GestureClock()))
         {
@@ -1024,7 +1107,7 @@ public sealed class NowPlayingView : Grid
     }
 
     // Each of several artists has a page of its own: the owner says which one.
-    private void OpenArtist(Control source)
+    internal void OpenArtist(Control source)
     {
         if (_model is { CanOpenArtist: true, Artists: { Count: > 1 } artists } && this.FindAncestorOfType<SheetHost>() is { } sheets)
         {
@@ -1035,30 +1118,12 @@ public sealed class NowPlayingView : Grid
         _model.OpenArtist();
     }
 
-    private void ShowWhy()
-    {
-        if (this.FindAncestorOfType<SheetHost>() is { } sheets)
-        {
-            _model.ShowWhy(sheets, MenuButton);
-        }
-    }
-
-    private static void ShowReaction(Button button, string label, bool given)
-    {
-        var icon = (PmIcon)button.Content!;
-        if (icon.IsFilled == given && AutomationProperties.GetName(button) is { Length: > 0 } spoken && spoken != label == given)
-        {
-            return;
-        }
-
-        icon.IsFilled = given;
-        icon.Role(TextBlock.ForegroundProperty, given ? "Accent" : "Text.Primary");
-        AutomationProperties.SetName(button, given ? string.Format(Strings.ActionState, label, Strings.Selected) : label);
-    }
-
     internal Action? OpenCarMode { get; set; }
 
-    private void ShowMenu()
+    /// <summary>
+    /// Opens the menu of what plays; the bar of a wide window asks for it too.
+    /// </summary>
+    internal void ShowMenu()
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } sheets || (Snackbars ?? Ui.Service<SnackbarQueue>()) is not { } snackbars)
         {
@@ -1067,7 +1132,7 @@ public sealed class NowPlayingView : Grid
 
         if (_model.NetworkTrack is { } outside && _model.Network is { } network)
         {
-            network.Try(async () => ShowMenu(sheets, snackbars, await network.MenuAsync(sheets, outside, Core.Playback.PlaybackSurfaces.NowPlaying, MenuButton)));
+            network.Try(async () => ShowMenu(sheets, snackbars, await network.MenuAsync(sheets, outside, Core.Playback.PlaybackSurfaces.NowPlaying, MenuButton, answers: false)));
             return;
         }
 
@@ -1109,16 +1174,17 @@ public sealed class NowPlayingView : Grid
         IEnumerable<IEnumerable<MenuAction>> actions = model.IsRadio || model.Session.IsPreviewPending || model.Session.State.Episode is not null ? [general] :
         [
             .. outside ?? [own],
-            .. model.Why is not null ? [[Go(RecommendationTexts.WhyTitle, Icons.Info, ShowWhy, true)]] : Array.Empty<IEnumerable<MenuAction>>(),
+            // The bar of a wide window has the seek line in sight.
+            sheets.Floats ? [] :
             [
                 Go(ShellTexts.SeekBack, Icons.Replay10, () => model.SeekBy(false), true),
                 Go(ShellTexts.SeekForward, Icons.Forward10, () => model.SeekBy(true), true),
             ],
             [
-                .. model.Recommendations is { } recommendations ? [recommendations.SessionItem()] : Array.Empty<MenuAction>(),
                 .. OpenCarMode is { } openCar ? [Go(CarModeTexts.Title, Icons.DirectionsCar, openCar, true)] : Array.Empty<MenuAction>(),
                 .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
             ],
+            model.AnswerItems(sheets, MenuButton),
         ];
         var sheet = ActionMenu.Create(model.Session.Title, model.Session.Artist, model.Session.Cover, actions, sheets, snackbars);
         sheets.Show(sheet, MenuButton);

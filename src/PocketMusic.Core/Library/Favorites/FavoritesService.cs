@@ -872,7 +872,7 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
             UndoReleaseId: anchorReleaseId);
     }
 
-    private static long? EnsureReleaseGroupCore(SqliteConnection connection, long releaseId)
+    internal static long? EnsureReleaseGroupCore(SqliteConnection connection, long releaseId)
     {
         var release = connection.Query(
             "SELECT release_group_id, title, title_norm, album_artist_id, date FROM release WHERE id = @r",

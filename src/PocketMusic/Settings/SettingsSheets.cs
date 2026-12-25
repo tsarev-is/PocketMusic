@@ -43,9 +43,11 @@ internal static class SettingsSheets
         accent.Description = Strings.Settings_CoverAccentHint;
         var language = new SettingsRow(Strings.Settings_Language, Strings.SettingsOpen, model.OpenLanguage)
         {
-            OpensPage = true, PlaceValueBelowLabel = true, IsVisible = model.HasLanguage,
+            OpensPage = true, PlaceValueBelowLabel = true, IsVisible = model.HasLanguage && !model.ChoosesLanguage,
         };
         body.Children.AddRange([accent, language]);
+        if (model.ChoosesLanguage)
+            body.Children.AddRange(Languages(model));
         var sheet = new BottomSheet(SettingsLayout.Heading(Strings.SettingsAppearance), body);
 
         void Render()
@@ -59,6 +61,18 @@ internal static class SettingsSheets
         Render();
         ViewLifetime.Observe(sheet, model, _ => Render());
         return sheet;
+    }
+
+    // The languages of the app, where the system has no setting of its own for them.
+    private static IEnumerable<Control> Languages(SettingsViewModel model)
+    {
+        yield return SettingsLayout.SectionHeading(Strings.Settings_Language);
+        foreach (var choice in new[] { null, UiLanguage.English, UiLanguage.Russian })
+        {
+            var radio = SettingsLayout.Choice(SettingsText.Language(choice, model.SystemLanguage), model.ChosenLanguage == choice, "AppearanceLanguages");
+            radio.Click += (_, _) => model.ChooseLanguage(choice);
+            yield return radio;
+        }
     }
 
     internal static BottomSheet Preamp(SettingsViewModel model) =>

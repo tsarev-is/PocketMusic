@@ -197,6 +197,32 @@ public sealed class PlaybackStorageTests
         Assert.That(restored.Entries[^1].Part, Is.EqualTo(QueuePart.Autoplay));
     }
 
+    [Test]
+    public async Task AnEditOfAPausedQueueIsAUseOfIt_AndWhatTheAppDoesIsNot()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        foreach (var name in new[] { "one", "two" })
+            await library.IndexAsync(library.Lib(name + ".mp3"), new() { Title = name, Artists = ["Artist"] });
+        var tracks = (await library.Queries.GetAllTracksAsync()).Select(track => track.Id).ToArray();
+        var store = new PlaybackSnapshotStore(library.Writer, library.Time, NullLogger<PlaybackSnapshotStore>.Instance);
+        var source = new QueueSource("album", "7", "Album");
+        var queue = PlaybackQueue.Empty.Start(new(source, tracks), new HashSet<long>(), false, 3);
+        async Task<bool> IsUsedAsync(PlaybackQueue next)
+        {
+            var before = library.Count("SELECT coalesce(max(updated_at), 0) FROM playback_state");
+            library.Time.Advance(TimeSpan.FromSeconds(1));
+            await store.SaveAsync(new(next, 5_000), writeQueue: true);
+            return library.Count("SELECT updated_at FROM playback_state") != before;
+        }
+
+        Assert.That(await IsUsedAsync(queue), Is.True);
+        Assert.That(await IsUsedAsync(queue), Is.False);
+        var filled = queue with { Entries = queue.Entries.Add(new(9, tracks[0], QueuePart.Autoplay, 0)) };
+        Assert.That(await IsUsedAsync(filled), Is.False);
+        Assert.That(await IsUsedAsync(filled with { Repeat = RepeatMode.All }), Is.True);
+        Assert.That(await IsUsedAsync(filled with { Repeat = RepeatMode.All, Entries = filled.Entries.RemoveAt(1) }), Is.True);
+    }
+
     [TestCase(null)]
     [TestCase(99L)]
     public async Task MissingCurrentEntryRestoresAtFirstTrackWithZeroPosition(long? savedEntry)
@@ -241,5 +267,47 @@ public sealed class PlaybackStorageTests
         });
         await library.Commands.HideTracksAsync([id]);
         Assert.That(catalogue.ExcludedTracks(), Does.Contain(id));
+    }
+
+    [Test]
+    public async Task TheOtherCopyOfATrackIsTheFirstOneThatOpens()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Tagged(library.Lib("A", "song.mp3"), "Song", "Artist", "Album", trackNo: 1);
+        AudioFiles.Tagged(library.Lib("B", "song.flac"), "Song", "Artist", "Album", trackNo: 1, basis: "plain.flac");
+        await library.ScanAsync();
+        var track = library.Count("SELECT DISTINCT track_id FROM track_file");
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem());
+        var main = catalogue.GetTracks([track])[track].Path!;
+        var other = library.Read(c => c.Scalar<string>("SELECT path FROM file WHERE path <> @p", ("@p", main)))!;
+
+        File.Delete(main);
+        var copy = catalogue.FindOtherCopy(track);
+        File.Delete(other);
+        var none = catalogue.FindOtherCopy(track);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(copy?.Path, Is.EqualTo(other));
+            Assert.That(copy?.Title, Is.EqualTo("Song"));
+            Assert.That(none, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task TheCopiesOfAListAreGroupedByTrack()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Tagged(library.Lib("A", "song.mp3"), "Song", "Artist", "Album", trackNo: 1);
+        AudioFiles.Tagged(library.Lib("B", "song.flac"), "Song", "Artist", "Album", trackNo: 1, basis: "plain.flac");
+        AudioFiles.Tagged(library.Lib("A", "next.mp3"), "Next", "Artist", "Album", trackNo: 2);
+        await library.ScanAsync();
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem());
+        var tracks = library.Read(c => c.Query("SELECT id FROM track", r => r.GetInt64(0)));
+
+        var copies = catalogue.CopiesOf(tracks);
+
+        Assert.That(tracks.Select(id => copies[id].Count()), Is.EquivalentTo(new[] { 2, 1 }));
+        Assert.That(copies.SelectMany(group => group), Is.EquivalentTo(new[] { library.Lib("A", "song.mp3"), library.Lib("B", "song.flac"), library.Lib("A", "next.mp3") }));
     }
 }

@@ -559,6 +559,33 @@ public sealed class PlaybackCoordinatorTests
     }
 
     [Test]
+    public void AnEndedTimer_DoesNotSkipTheFirstTrackOfAQueueFromAnotherDevice()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        setup.Engine.SetTimer(SleepChoice.EndOfTrack);
+        setup.Engine.OnPauseAtEnd();
+
+        Assert.That(setup.Engine.GoOn(new(new() { Entries = [new(1, 3, QueuePart.Source), new(2, 4, QueuePart.Source)], CurrentIndex = 0, LastEntryId = 2 }, 5_000), play: true), Is.True);
+
+        Assert.That((setup.Engine.State.Queue.Current!.TrackId, setup.Player.IsPlaying, setup.Player.PositionMs), Is.EqualTo((3L, true, 5_000L)));
+    }
+
+    [Test]
+    public void AQueueThatCannotBePlayedHere_IsRefused_AndLeavesEverythingAsItWas()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        setup.Engine.Pause();
+        setup.Catalogue.Missing.Add(3);
+        var coming = new PlaybackSnapshot(new() { Entries = [new(1, 3, QueuePart.Source)], CurrentIndex = 0, LastEntryId = 1 }, 5_000);
+
+        Assert.That(setup.Engine.GoOn(coming, play: true), Is.False);
+        Assert.That(setup.Engine.State.Queue.Entries, Has.Length.EqualTo(4));
+        Assert.That(setup.Engine.GoOn(coming, play: false), Is.True, "a paused one may wait for its file");
+    }
+
+    [Test]
     public void WallTimeTimerFadesAndClearsAfterHeadphonesAreUnplugged()
     {
         var setup = new Setup(4);
@@ -1131,6 +1158,23 @@ public sealed class PlaybackCoordinatorTests
         Assert.That(setup.Player.Updates.Select(u => u.Index), Is.EqualTo(Enumerable.Range(0, setup.Player.Items.Count)));
     }
 
+    [Test]
+    public void WhenTheMainFileIsOutOfReach_AnotherCopyOfTheTrackPlays()
+    {
+        var setup = new Setup(2);
+        setup.Catalogue.Missing.Add(1);
+        setup.Catalogue.Copies[1] = "101";
+
+        setup.Start();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(setup.Player.Items[setup.Player.CurrentIndex].Track.Path, Is.EqualTo("101"));
+            Assert.That(setup.Player.Items[setup.Player.CurrentIndex].Track.TrackId, Is.EqualTo(1));
+            Assert.That(setup.Messages, Is.Empty);
+        });
+    }
+
     private sealed class Setup
     {
         private readonly long[] _tracks;
@@ -1166,6 +1210,7 @@ public sealed class PlaybackCoordinatorTests
         public Dictionary<long, string> Artwork { get; } = [];
 
         public Dictionary<long, string> Paths { get; } = [];
+        public Dictionary<long, string> Copies { get; } = [];
         public Dictionary<long, long> Durations { get; } = [];
         public int TrackReads { get; private set; }
         public Action? OnGetTracks { get; set; }
@@ -1190,6 +1235,7 @@ public sealed class PlaybackCoordinatorTests
                 DurationMs: Durations.TryGetValue(id, out var length) ? length : null, Gain: Gain)
                 { IsDownloadedWebm = DownloadedWebm.Contains(id) });
         }
+        public PlaybackTrack? FindOtherCopy(long trackId) => Copies.TryGetValue(trackId, out var path) ? new(trackId, $"Track {trackId}", path) : null;
         public bool FileExists(string path)
         {
             FileReads++;

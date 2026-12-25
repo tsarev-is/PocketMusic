@@ -35,6 +35,8 @@ internal sealed class SoundSettingsView : SettingsPageView
         var smooth = Toggle(CrossfadeTexts.Smooth, async () => await model.SetAsync(SettingsKeys.Smooth, !model.Smooth));
         smooth.Name = "SmoothRow";
         smooth.Description = CrossfadeTexts.SmoothHint;
+        // Where a track fades out is known from the analysis of the sound.
+        smooth.IsVisible = HostFeatures.Current.AnalyzesMusic;
         var softFades = Toggle(CrossfadeTexts.SoftFades, async () => await model.SetAsync(SettingsKeys.SoftFades, !model.SoftFades));
         softFades.Name = "SoftFadesRow";
 

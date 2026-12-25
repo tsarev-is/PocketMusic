@@ -16,10 +16,10 @@ public sealed class CoverRefreshWork(CoverPolicy policy, IPlayingTracks? playing
     public string Name => "metadata-enrichment-covers";
     public MaintenanceConstraints Constraints { get; } = new(MaintenanceNetwork.Unmetered);
 
-    private bool MayAsk() => playing is not { IsPlaying: true } && !IsOnScreen;
+    private bool MayAsk() => (presence is { WorksBeside: true } || playing is not { IsPlaying: true }) && !IsOnScreen;
 
     // Reading the covers of the whole collection would be felt in the lists.
-    internal bool IsOnScreen => presence is { IsVisible: true };
+    internal bool IsOnScreen => presence?.HoldsWork(false) == true;
 
     public async Task PrepareAsync(CancellationToken cancellationToken) =>
         _sourceGrant = await policy.StartSourceRefreshAsync(OutboundIntent.AutomaticEnrichment(MayAsk, wifiOnly: true),

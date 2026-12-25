@@ -387,38 +387,6 @@ public sealed class ReactionTests
     }
 
     [Test]
-    public void TheSessionEndsAfterTwoHoursOfSilenceAStopOrTheSecondTap()
-    {
-        var time = new FakeTimeProvider();
-        using var session = new ExcludedSession(time);
-        var changes = 0;
-        session.Changed += () => changes++;
-
-        session.Set(true);
-        time.Advance(TimeSpan.FromHours(1.5));
-        session.Sounded();
-        time.Advance(TimeSpan.FromHours(1.5));
-        Assert.That(session.IsActive, Is.True, "music in between starts the two hours again");
-
-        time.Advance(TimeSpan.FromHours(0.6));
-        Assert.That(changes, Is.EqualTo(2), "the label goes away without anybody asking");
-        Assert.That(session.IsActive, Is.False);
-
-        session.Set(true);
-        session.Stopped();
-        Assert.That(session.IsActive, Is.False);
-
-        session.Set(true);
-        session.Set(false);
-        Assert.That(session.IsActive, Is.False);
-    }
-
-    private sealed class NoTimeouts : PocketMusic.Core.Platform.IAccessibilityTimeouts
-    {
-        public TimeSpan Recommended(TimeSpan normal) => normal;
-    }
-
-    [Test]
     public async Task NotNowOnThePlayingTrackLeavesOnlyTheReactionInTheTaste()
     {
         await using var rig = await TasteRig.CreateAsync();
@@ -428,15 +396,14 @@ public sealed class ReactionTests
         var journal = new ListeningJournal(rig.Events, rig.Library.Time, NullLogger<ListeningJournal>.Instance);
         await journal.RecoverAsync();
         var playback = new CoordinatorPlayback(journal: journal);
-        var messages = new SnackbarQueue(rig.Library.Time, new NoTimeouts());
-        var actions = new RecommendationActions(rig.Reactions, rig.Exposures, rig.Session, rig.Settings, playback, messages, NullLogger<RecommendationActions>.Instance);
         await playback.PlayContext(new QueueContext(new QueueSource(RecommendationSurfaces.MyRadio), [first, second]));
         var entry = playback.State.Queue.Current!;
         journal.SoundStarted(entry, rig.Recording(first), 200_000);
         rig.Library.Time.Advance(TimeSpan.FromSeconds(12));
         playback.Player.PositionMs = 12_000;
 
-        await actions.ReactAsync(first, TasteReaction.NotNow, "why");
+        var receipt = await rig.Reactions.ReactAsync(first, TasteReaction.NotNow, "why");
+        await playback.SkipForReaction(entry.EntryId);
         await journal.FlushAsync();
 
         Assert.That(playback.State.Queue.Current!.TrackId, Is.EqualTo(second));
@@ -447,11 +414,7 @@ public sealed class ReactionTests
         await playback.SkipForReaction(entry.EntryId);
         Assert.That(playback.State.Queue.Current!.TrackId, Is.EqualTo(second), "a late command does not skip the track after it");
 
-        messages.Current!.Operation!.Undo();
-        for (var i = 0; i < 200 && rig.Library.Count("SELECT count(*) FROM taste_signal") > 0; i++)
-        {
-            await Task.Delay(10);
-        }
+        await rig.Reactions.UndoAsync(receipt!);
 
         Assert.That(rig.Library.Count("SELECT count(*) FROM taste_signal"), Is.Zero);
         await AssertSameAsync("after «Отменить»");

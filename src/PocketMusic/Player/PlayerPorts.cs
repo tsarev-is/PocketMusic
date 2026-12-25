@@ -97,6 +97,23 @@ public interface IShareText
 }
 
 /// <summary>
+/// The clipboard of a computer, which has no share sheet: the app itself says that the text is there.
+/// </summary>
+public interface ICopyText
+{
+    /// <summary>
+    /// Puts a text on the clipboard. Called on the UI thread.
+    /// </summary>
+    /// <param name="text">
+    /// The text.
+    /// </param>
+    /// <returns>
+    /// Whether the clipboard took it.
+    /// </returns>
+    Task<bool> CopyAsync(string text);
+}
+
+/// <summary>
 /// The system share sheet for a picture (<c>ACTION_SEND</c>, <c>image/png</c>).
 /// </summary>
 public interface IShareImage

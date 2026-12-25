@@ -44,6 +44,11 @@ public enum NowPlayingLayer
     /// The menu «⋮».
     /// </summary>
     Menu,
+
+    /// <summary>
+    /// The devices that can play, where the app shows them itself.
+    /// </summary>
+    Output,
 }
 
 /// <summary>
@@ -147,8 +152,15 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         ITrackSoundSource? sound = null,
         NetworkTracks.NetworkTrackActions? network = null,
         Sharing.TrackShareActions? share = null,
-        Func<Health.TagEditorViewModel>? tagEditor = null)
+        Func<Health.TagEditorViewModel>? tagEditor = null,
+        Core.Sync.RemotePlayback? remote = null)
     {
+        Remote = remote;
+        if (remote is not null)
+        {
+            remote.Changed += OnRemote;
+        }
+
         _share = share;
         NewTagEditor = tagEditor;
         Network = network;
@@ -184,10 +196,9 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         }
 
         Bind();
-        BindWhy();
+        BindAnswers();
         if (recommendations is not null)
         {
-            recommendations.Session.Changed += OnExcludedChanged;
             recommendations.Reactions.AnswersChanged += OnReactionsChanged;
         }
     }
@@ -347,7 +358,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// <summary>
     /// Gets the icon of the output button.
     /// </summary>
-    public string OutputGlyph => Session.State.Output.Kind switch
+    public string OutputGlyph => Session.State.Remote is not null ? Remote?.Chosen is { IsComputer: false } ? Icons.Smartphone : Icons.Computer : Session.State.Output.Kind switch
     {
         OutputKind.Car or OutputKind.Bluetooth => Icons.Bluetooth,
         OutputKind.Wired => Icons.Headphones,
@@ -359,6 +370,17 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// Gets the name TalkBack reads for the output button.
     /// </summary>
     public string OutputName => ShellTexts.OutputName(Session.State.Output);
+
+    /// <summary>
+    /// Gets the caption of the output button: the name of the computer while one plays.
+    /// </summary>
+    public string OutputText => Remote?.Asked is not null ? Strings.Player_OutputConnecting
+        : Session.State.Remote is not { } remote ? ShellTexts.Output : remote.IsReachable ? remote.Device : Strings.Player_OutputLost;
+
+    /// <summary>
+    /// Gets the remote control of the paired computers; <see langword="null"/> where there is none.
+    /// </summary>
+    internal Core.Sync.RemotePlayback? Remote { get; }
 
     /// <summary>
     /// Gets the colour of the album without a cover.
@@ -597,6 +619,16 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the lyrics stand beside the cover as a part of the player, not on a page over it.
+    /// </summary>
+    internal bool LyricsBeside { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether «назад» belongs to the lyrics: they are a page of their own, or lines of them are selected.
+    /// </summary>
+    internal bool LyricsTakeBack => IsLyricsOpen && (!LyricsBeside || Lyrics?.IsSelecting == true);
+
+    /// <summary>
     /// Raised when the open lyrics page moved on to the lyrics of the next track.
     /// </summary>
     public event Action<LyricsViewModel>? LyricsReplaced;
@@ -653,12 +685,28 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
-    /// «Вывод звука»: the system output switcher; a refusal comes back as a snackbar message.
+    /// «Вывод звука»: the output switcher of the system, where the paired computers are too; a refusal comes back as a snackbar message.
+    /// A computer has none for the phones: the app shows its own list there.
     /// </summary>
     public void ShowOutputSwitcher()
     {
-        _ = Session.Playback.ShowOutputSwitcher();
+        if (HostFeatures.Current.IsPhone || Remote is null)
+            _ = Session.Playback.ShowOutputSwitcher();
+        else
+            OpenLayer(NowPlayingLayer.Output);
     }
+
+    /// <summary>
+    /// Opens the page where a phone is paired.
+    /// </summary>
+    public void OpenPairing() => _navigator.Open(new Sync.DeviceSyncRef());
+
+    private void OnRemote() => UiThread.Run(() =>
+    {
+        OnPropertyChanged(nameof(OutputGlyph));
+        OnPropertyChanged(nameof(OutputName));
+        OnPropertyChanged(nameof(OutputText));
+    });
 
     /// <summary>
     /// Sets the sleep timer and closes its sheet.
@@ -764,6 +812,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     public void Dispose()
     {
         Session.PropertyChanged -= OnSessionChanged;
+        if (Remote is not null)
+        {
+            Remote.Changed -= OnRemote;
+        }
+
         if (_share is not null)
         {
             _share.Changed -= BindShare;
@@ -771,7 +824,6 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
 
         if (Recommendations is not null)
         {
-            Recommendations.Session.Changed -= OnExcludedChanged;
             Recommendations.Reactions.AnswersChanged -= OnReactionsChanged;
         }
 
@@ -822,7 +874,8 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
                 OnPropertyChanged(nameof(IsTimerActive));
                 OnPropertyChanged(nameof(OutputGlyph));
                 OnPropertyChanged(nameof(OutputName));
-                BindWhy();
+                OnPropertyChanged(nameof(OutputText));
+                BindAnswers();
                 if (Session.Queue.Current?.TrackId != Favorite.TrackId)
                 {
                     Bind();

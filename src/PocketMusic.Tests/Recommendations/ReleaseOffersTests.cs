@@ -215,7 +215,6 @@ public sealed class ReleaseOffersTests
 
     private sealed class Rig : IAsyncDisposable
     {
-        private readonly ExcludedSession _session;
         private readonly PreviewController _preview;
 
         internal Rig(DiscographyRig discography)
@@ -223,9 +222,8 @@ public sealed class ReleaseOffersTests
             Discography = discography;
             var library = discography.Work.Library;
             Store = new EditionStore(library.Writer, library.Time);
-            _session = new ExcludedSession(library.Time);
             _preview = new PreviewController(Playback, Playback, new Resolver(), NullLogger<PreviewController>.Instance, choices: Playback.Choices);
-            Offers = new ReleaseOffers(library.Writer, Store, new ExposureLog(library.Writer, library.Time, _session), discography.Catalog, discography.Downloads,
+            Offers = new ReleaseOffers(library.Writer, Store, new ExposureLog(library.Writer, library.Time), discography.Catalog, discography.Downloads,
                 discography.Work.Coordinator, discography.Search, _preview, discography.Wishlist, library.Time);
             discography.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal) ? [DiscographyRig.Read("yt-channel.json")]
                 : args[^1].EndsWith("/releases", StringComparison.Ordinal) ? [DiscographyRig.Read("yt-releases.json")]
@@ -259,7 +257,6 @@ public sealed class ReleaseOffersTests
         public async ValueTask DisposeAsync()
         {
             _preview.Dispose();
-            _session.Dispose();
             await Discography.DisposeAsync();
         }
     }

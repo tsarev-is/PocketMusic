@@ -197,7 +197,20 @@ public sealed record PublishJob(
     public TagHints? Hints { get; init; }
 
     internal long? EditionTrackId { get; init; }
+
+    /// <summary>
+    /// The tracks of the file that left the trash with this publication.
+    /// </summary>
+    internal IReadOnlyList<long> RestoredTracks { get; init; } = [];
+
+    /// <summary>
+    /// What the published file was when this run read it: the stamp and the SHA-256.
+    /// </summary>
+    internal (FileStamp? Stamp, string Sha256)? Verified { get; init; }
     internal string? AttachedArtworkHash { get; init; }
+
+    internal long? IntoFileId { get; init; }
+    internal bool IsOwnTrack { get; init; }
 
     /// <summary>
     /// Path of the hidden temporary file next to <see cref="TargetPath"/>.
@@ -273,7 +286,18 @@ public sealed record PublishRequest(
     string? ProvenanceUrl = null,
     FileStamp? ExpectedStamp = null,
     IReadOnlyList<TagFacts>? BatchPeers = null,
-    TagHints? Hints = null);
+    TagHints? Hints = null)
+{
+    /// <summary>
+    /// The lost file whose place this one takes: the tracks of that file have this one from now on.
+    /// </summary>
+    internal long? IntoFileId { get; init; }
+
+    /// <summary>
+    /// Whether the file is known to be another song than any in the library, whatever its names say.
+    /// </summary>
+    internal bool IsOwnTrack { get; init; }
+}
 
 /// <summary>
 /// Tags the origin of a file knows (the title, artist and album of a download), used where the file itself has none.
@@ -435,6 +459,11 @@ public sealed record PublishResult(
     /// Whether the track is in the library.
     /// </summary>
     public bool IsSuccess => Outcome is PublishOutcome.Published or PublishOutcome.Duplicate;
+
+    /// <summary>
+    /// What the file in the library was when the publication read it: the stamp and the SHA-256.
+    /// </summary>
+    internal (FileStamp? Stamp, string Sha256)? Verified { get; init; }
 }
 
 /// <summary>

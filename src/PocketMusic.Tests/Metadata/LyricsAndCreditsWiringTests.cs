@@ -6,7 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using PocketMusic.Android;
+using PocketMusic.Composition;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Data;
@@ -114,9 +114,10 @@ public sealed class LyricsAndCreditsWiringTests
     [Test]
     public void TheAndroidHost_CallsTheSameRegistrations()
     {
-        var host = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "MainApplication.cs"));
+        var host = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic", "Composition", "AppServices.cs"));
 
-        Assert.That(host, Does.Contain("PocketMusic.Metadata.MetadataServices.AddLyricsAndCredits(services);"));
+        Assert.That(File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "MainApplication.cs")), Does.Contain("services.AddPocketMusic("));
+        Assert.That(host, Does.Contain("MetadataServices.AddLyricsAndCredits(services);"));
         Assert.That(host, Does.Contain("services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentEngine>();"),
             "the engine is built by the container, which hands it the lyrics finder, the credits and the player state");
     }

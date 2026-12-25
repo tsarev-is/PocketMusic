@@ -158,7 +158,7 @@ public sealed partial class LibraryScreenTests
     private static DateOnly Day(int day, int month = 3) => new(2026, month, day);
 
     [AvaloniaTest]
-    public async Task AnEditionShowsItsTracksWithReasonsTheNextDayAndItsButtons()
+    public async Task AnEditionShowsItsTracksAndItsButtons()
     {
         await using var h = StartEditions();
         await PublishAsync(EditionCatalog.Mix, Day(1), 2, MixRows(), "Рок · Pearl Jam и Земфира");
@@ -168,8 +168,7 @@ public sealed partial class LibraryScreenTests
 
         Assert.That(Texts(page), Does.Contain("Микс 1").And.Contain("Рок · Pearl Jam и Земфира").And.Not.Contain("Микс 2"));
         Assert.That(Find<TextBlock>(page, t => t.Name == "EditionInfo")!.Text, Is.EqualTo("1 марта · Обновится завтра\n "));
-        Assert.That(page.GetVisualDescendants().OfType<TrackRow>().Select(r => Find<Button>(r, b => b.Name == "TrackRowInlineAction")).OfType<Button>().Select(b => AutomationProperties.GetName(b)),
-            Is.Not.Empty.And.All.StartsWith("Почему этот трек"));
+        Assert.That(Find<Button>(page, b => b.Name == "TrackRowInlineAction"), Is.Null);
         Assert.That(Button(page, "Сохранить как плейлист").IsEffectivelyEnabled, Is.True);
         Assert.That(Find<Button>(page, b => b.Name == "EditionPrevious"), Is.Null, "the first edition has none");
 
@@ -445,7 +444,7 @@ public sealed partial class LibraryScreenTests
             Assert.That((h.Session.Current?.TrackId, Row(2).State, Row(2).Opacity), Is.EqualTo((2L, TrackState.Playing, 1.0)), "the track that plays is no grey one");
 
             // The menu of the row takes the answer back, and the page follows.
-            await h.Recommendations.ReactAsync(2, TasteReaction.LessLike, "mix");
+            await h.Recommendations.DislikeAsync(2, "mix");
             ShellHarness.PumpUntil(() => Row(2).Model.Disliked is null);
             Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Возвращено"));
         }

@@ -56,7 +56,7 @@ internal static class PodcastStorage
                     downloads.Retention = days;
                     _ = UpdateAsync();
                 }));
-            host.Show(new BottomSheet(SettingsLayout.Heading(retention.Label), options), retention.FocusTarget);
+            host.Show(new BottomSheet(SettingsLayout.Heading(retention.Label), options) { Kind = SheetKind.Menu }, retention.FocusTarget);
         }
 
         void Confirm()

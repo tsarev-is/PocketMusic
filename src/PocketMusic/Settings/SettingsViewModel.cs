@@ -52,6 +52,29 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// </summary>
     public void OpenLanguage() => language?.OpenSystemSettings();
 
+    /// <summary>
+    /// Whether the language is chosen on the page of the app itself.
+    /// </summary>
+    public bool ChoosesLanguage => language?.ChoosesInApp == true;
+
+    /// <summary>
+    /// The language chosen for the app, or <see langword="null"/> when it follows the system.
+    /// </summary>
+    public string? ChosenLanguage => language?.Chosen;
+
+    /// <summary>
+    /// The language the system has.
+    /// </summary>
+    public string SystemLanguage => language?.OfSystem ?? "";
+
+    /// <summary>
+    /// Chooses the language of the app.
+    /// </summary>
+    /// <param name="chosen">
+    /// The language, or <see langword="null"/> to follow the system.
+    /// </param>
+    public void ChooseLanguage(string? chosen) => language?.Choose(chosen);
+
     internal ISettingsStore Store => settings;
     internal Core.Podcasts.PodcastDownloads? Podcasts => podcasts;
     internal CarModeController? CarMode => carMode;
@@ -256,7 +279,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
 
     private async Task RefreshProgressAsync()
     {
-        if (analysis == null) return;
+        if (analysis == null || !HostFeatures.Current.AnalyzesMusic) return;
         await GuardAsync(async () =>
         {
             var (done, total) = await analysis.ProgressAsync();
@@ -318,6 +341,21 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// Whether the shared collection is readable.
     /// </summary>
     public bool HasAudioPermission => access.HasAudioPermission;
+
+    /// <summary>
+    /// The folder with the music.
+    /// </summary>
+    public string MusicFolder => access.LibraryRoot;
+
+    /// <summary>
+    /// Whether the disk of the chosen folder is not connected.
+    /// </summary>
+    public bool MusicFolderIsAway => access.FolderIsAway;
+
+    /// <summary>
+    /// The folder with the backups, as the page names it.
+    /// </summary>
+    public string BackupFolder => HostFeatures.Current.IsPhone ? SettingsText.BackupFolder : SnapshotCatalog.BackupDirectory(access.CollectionRoot);
 
     public bool HasAccess => access.HasCollectionAccess && access.IsMounted;
     /// <summary>
@@ -639,7 +677,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         }
         await GuardAsync(async () =>
         {
-            if (!await restore.OpenLatestAsync()) messages.Show(new(Strings.SettingsNoSnapshots));
+            if (!await restore.OpenLatestAsync()) messages.Show(new(HostFeatures.Current.IsPhone ? Strings.SettingsNoSnapshots : Strings.SettingsNoSnapshotsComputer));
         });
     }
 

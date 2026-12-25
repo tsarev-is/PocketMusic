@@ -10,6 +10,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations.Recaps;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Recommendations;
 using PocketMusic.Shell;
@@ -114,10 +115,12 @@ public sealed partial class HomeView : Grid
         _favorites.MinHeight = 64;
         _favorites.Click += (_, _) => model.OpenFavorites();
 
+        // A phone looks for music in its shared storage; elsewhere the folder is chosen by the owner, and files can be added to it.
+        var searches = HostFeatures.Current.IsPhone;
         var emptyState = new EmptyState(Icons.LibraryMusic, ShellTexts.HomeEmptyTitle, ShellTexts.HomeEmptyText,
-            ImportTexts.FindMusic, model.ImportEntry?.FindMusicCommand);
+            searches ? ImportTexts.FindMusic : ImportTexts.AddFiles, searches ? model.ImportEntry?.FindMusicCommand : model.ImportEntry?.AddFilesCommand);
         emptyState.Name = "HomeEmpty";
-        if (model.ImportEntry is { } entry)
+        if (searches && model.ImportEntry is { } entry)
             emptyState.AddAction(ImportTexts.AddFiles, entry.AddFilesCommand).Name = "HomeAddFiles";
         if (model.CanOpenHistoryImport)
             emptyState.AddAction(HistoryImportTexts.HomeButton, new CommunityToolkit.Mvvm.Input.RelayCommand(model.OpenHistoryImport))
@@ -186,7 +189,7 @@ public sealed partial class HomeView : Grid
         _header.IsHitTestVisible = true;
     }
 
-    // The slider applies while it moves; the switch closes the sheet like every item of a menu.
+    // The slider applies while it moves.
     private void ShowMenu()
     {
         if (_model.Recommendations is not { } recommendations || this.FindAncestorOfType<SheetHost>() is not { } sheets)
@@ -197,11 +200,7 @@ public sealed partial class HomeView : Grid
         var heading = Ui.Text(RecommendationTexts.NoveltyTitle, "Title2", 2);
         AutomationProperties.SetHeadingLevel(heading, 1);
         var slider = new NoveltySlider(recommendations.Settings, recommendations.Run);
-        var sheet = new BottomSheet(heading, new StackPanel
-        {
-            Spacing = 12,
-            Children = { slider, ActionMenu.Rows([[recommendations.SessionItem()]], sheets, recommendations.Messages) },
-        });
+        var sheet = new BottomSheet(heading, slider);
         slider.StandIn(sheet);
         sheets.Show(sheet, _more);
     }
@@ -230,8 +229,13 @@ public sealed partial class HomeView : Grid
     protected override Size MeasureOverride(Size availableSize)
     {
         if (_refreshWhenVisible && IsEffectivelyVisible) OnModelChanged(null);
+        _tileColumns = !WideLayout.IsPage(availableSize.Width) ? 2 : availableSize.Width >= 1100 ? 4 : 3;
+        _continueTiles.Columns = _large ? 1 : _tileColumns;
         return base.MeasureOverride(availableSize);
     }
+
+    // How many tiles of «Продолжить» stand in a row; a large font has one.
+    private int _tileColumns = 2;
 
     private readonly HashSet<string> _updates = [];
 
@@ -488,7 +492,7 @@ public sealed partial class HomeView : Grid
             var large = scale >= 1.5;
             if (view._large == large) return;
             view._large = large;
-            view._continueTiles.Columns = large ? 1 : 2;
+            view._continueTiles.Columns = large ? 1 : view._tileColumns;
             if (view._resumeTiles.Count > 0) view.UpdateContinue(view._shownContinue);
             if (view._recentNear) view.UpdateRecent(view._model.Snapshot);
             foreach (var (section, place) in view._places)

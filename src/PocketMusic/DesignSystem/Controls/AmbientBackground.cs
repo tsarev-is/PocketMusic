@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PocketMusic.Core.Presentation.Color;
 
 namespace PocketMusic.DesignSystem.Controls;
@@ -25,6 +26,7 @@ internal sealed class AmbientBackground : Panel
     private readonly Control? _origin;
     private readonly Image _previous = Layer(), _current = Layer();
     private int _version;
+    private Point _arrangedAt;
 
     /// <summary>
     /// Creates the backdrop.
@@ -59,6 +61,12 @@ internal sealed class AmbientBackground : Panel
             _colors.Changed += Show;
             Show(false);
         }
+
+        // The tabs of a window move to its side and back when it is resized; a page of the phone stays where it is.
+        if (_origin is not null && !HostFeatures.Current.IsPhone)
+        {
+            LayoutUpdated += FollowPage;
+        }
     }
 
     /// <inheritdoc />
@@ -69,6 +77,7 @@ internal sealed class AmbientBackground : Panel
             _colors.Changed -= Show;
         }
 
+        LayoutUpdated -= FollowPage;
         _version++;
         Replace(_previous, null);
         Replace(_current, null);
@@ -92,10 +101,32 @@ internal sealed class AmbientBackground : Panel
         var window = TopLevel.GetTopLevel(this);
         var size = window?.ClientSize ?? finalSize;
         var at = window is not null && _origin?.TranslatePoint(default, window) is { } point ? point : default;
+        _arrangedAt = PlaceOfPage();
         var place = new Rect(-at.X, -at.Y, size.Width, size.Height * AmbientBackdrop.HeightShare);
         _previous.Arrange(place);
         _current.Arrange(place);
         return finalSize;
+    }
+
+    // A header is arranged before the page it belongs to gets its new place.
+    private void FollowPage(object? sender, EventArgs e)
+    {
+        if (PlaceOfPage() != _arrangedAt)
+        {
+            InvalidateArrange();
+        }
+    }
+
+    // The place in the layout alone: a page that slides in does not count as moved.
+    private Point PlaceOfPage()
+    {
+        var place = default(Point);
+        for (Visual? visual = _origin; visual is not null; visual = visual.GetVisualParent())
+        {
+            place += visual.Bounds.Position;
+        }
+
+        return place;
     }
 
     private void Show(bool animate)

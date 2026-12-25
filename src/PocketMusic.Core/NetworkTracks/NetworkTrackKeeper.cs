@@ -164,9 +164,9 @@ public sealed class NetworkTrackKeeper : IDisposable
         JOIN (SELECT network_track_id id, count(*) plays, max(id) last FROM play_event WHERE network_track_id IS NOT NULL AND counted = 1 AND excluded = 0 GROUP BY network_track_id) e
             ON e.id = n.id
         WHERE e.plays >= {Plays} AND n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never}
-            AND NOT {NetworkTrackTable.Disliked}
+            AND NOT {NetworkTrackTable.Disliked} AND -n.num NOT IN (SELECT value FROM json_each(@excluded))
         ORDER BY e.last DESC
-        """, r => (r.GetInt64(0), r.GetString(1)));
+        """, r => (r.GetInt64(0), r.GetString(1)), ("@excluded", Recommendations.Control.ExcludedArtists.TracksJson(connection)));
 
     /// <summary>
     /// The copy of a track as the search would have shown it, for a download or «Желаемое».
@@ -277,7 +277,7 @@ public sealed class NetworkTrackFiles(INetworkTrackCache cache, ILogger<NetworkT
     /// </returns>
     public async Task<string?> TakeAsync(string id, string folder, CancellationToken token)
     {
-        var part = Path.Combine(folder, id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..] + Mark + ".part");
+        var part = Path.Combine(folder, NameOf(id) + Mark + ".part");
         try
         {
             File.Delete(part);
@@ -302,6 +302,14 @@ public sealed class NetworkTrackFiles(INetworkTrackCache cache, ILogger<NetworkT
             Discard(part);
             return null;
         }
+    }
+
+    // The ID may have come from another device: one that could mean a path gives no name.
+    private static string NameOf(string id)
+    {
+        var own = id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..];
+        return own.Length is > 0 and <= 64 && own.All(letter => char.IsAsciiLetterOrDigit(letter) || letter is '-' or '_') ? own
+            : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(id)));
     }
 
     // Nobody asks for the copy again when it could not be read or named. That it cannot be deleted either changes nothing about how the taking ended.

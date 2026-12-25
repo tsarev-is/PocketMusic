@@ -1,5 +1,14 @@
 The outlined and filled icon fonts in PocketMusic are static subsets of Material Symbols Rounded by Google. The subsets use weight 400 and optical size 24. The upstream font and the subsets are distributed under the [Apache License 2.0](build/icons/LICENSE).
 
+## libmpv
+
+The desktop client plays music with [libmpv](https://mpv.io/) (GPL 2.0 or later, or LGPL 2.1 or later, depending on the build), which is loaded while the client runs. The source of the client does not contain it, its packages do:
+
+- the AppImage holds libmpv, FFmpeg and the libraries they need, unchanged from Debian 12 apart from the path they look for each other in. Their licenses and the exact source packages are listed inside, in `usr/share/licenses/libraries`; the sources are at [snapshot.debian.org](https://snapshot.debian.org/);
+- the installer for Windows holds `libmpv-2.dll` from the builds of [shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake), which include FFmpeg and are distributed under the GPL 3.0. The sources and the way they are built are in that repository; `build/desktop/fetch.sh` names the exact build and its commit of [mpv](https://github.com/mpv-player/mpv).
+
+You may replace these libraries with your own builds of them. The AppImage starts with the [runtime of AppImage](https://github.com/AppImage/type2-runtime) (MIT), the installer is made with [NSIS](https://nsis.sourceforge.io/) (zlib license).
+
 ## Source signs
 
 The one-color signs of YouTube, YouTube Music, SoundCloud and Bandcamp in `src/PocketMusic/DesignSystem/Controls/SourceIcon.cs` are taken from [Simple Icons](https://simpleicons.org/) (CC0 1.0). The signs are trademarks of their owners; they only name the source of a result.
@@ -88,6 +97,11 @@ run the JavaScript challenges of YouTube in the sandbox of the system WebView. [
 [AAR from Google's Maven repository](https://dl.google.com/android/maven2/androidx/javascriptengine/javascriptengine/1.1.1/javascriptengine-1.1.1.aar)
 and checks its SHA-256 `cd941752c295975f1d405e07b3ca935d4c3b1b7e63c8f1cea1e64375facf31a9`. Its dependencies (AndroidX Annotation,
 Concurrent Futures and Core, Guava, JSpecify) are packages the app ships already.
+
+## QR codes
+
+[ZXing.Net 0.16.11](https://www.nuget.org/packages/ZXing.Net/0.16.11) (Apache-2.0) draws the QR code of the sync on the computer and reads it on the
+phone. It has no dependencies of its own and works without a network.
 
 ## Audio analyzer
 

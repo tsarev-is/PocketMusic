@@ -14,6 +14,11 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Voice input of the search; asked at the first touch of the microphone, never at start. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The code of the computer in the sync; asked when the owner opens the scanner. A phone without a camera takes the code typed by hand. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <!-- From target level 37 on, the sync with a computer also needs ACCESS_LOCAL_NETWORK, asked before the first connection. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />

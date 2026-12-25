@@ -23,7 +23,7 @@ public sealed class FavoriteButton : Button
         set
         {
             heart.IsFilled = value;
-            heart.Role(TextBlock.ForegroundProperty, value ? "Accent" : "Text.Primary");
+            heart.ShowOn(value);
             AutomationProperties.SetName(this, value ? Strings.FavoriteRemove : Strings.FavoriteAdd);
         }
     }

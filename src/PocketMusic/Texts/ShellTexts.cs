@@ -49,6 +49,11 @@ public static class ShellTexts
     public static string Collapse => Strings.Shell_Collapse;
 
     /// <summary>
+    /// The cross that closes a page over the others on a computer.
+    /// </summary>
+    public static string Close => Strings.Import_Close;
+
+    /// <summary>
     /// Opens the full player from the mini player.
     /// </summary>
     public static string Expand => Strings.Shell_Expand;
@@ -271,7 +276,7 @@ public static class ShellTexts
     /// <summary>
     /// Hint under the empty «Далее».
     /// </summary>
-    public static string NothingNextHint => Strings.Shell_NothingNextHint;
+    public static string NothingNextHint => HostFeatures.Current.IsPhone ? Strings.Shell_NothingNextHint : Strings.Shell_NothingNextHintComputer;
 
     /// <summary>
     /// Handle of a queue row.
@@ -520,7 +525,7 @@ public static class ShellTexts
     /// <summary>
     /// Empty home: where the music goes.
     /// </summary>
-    public static string HomeEmptyText => Strings.Shell_HomeEmptyText;
+    public static string HomeEmptyText => HostFeatures.Current.IsPhone ? Strings.Shell_HomeEmptyText : Strings.Shell_HomeEmptyTextComputer;
 
     /// <summary>
     /// Shown for 1 s in the mini player after tracks were added to the queue.

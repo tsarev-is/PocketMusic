@@ -25,11 +25,27 @@ public static class SharedTrackText
         return string.Join('\n', share switch
         {
             // The link of the site opens the card of the track in the app on a phone that has it; a messenger would not open the address itself.
-            { Page: { } page } => [names, ShareLinks.Wrap(page, Line(share.Title), Line(share.Artist)) ?? page],
-            { File: { } file } => [names, fileHint, ShareLinks.Wrap(file.Address) ?? file.Address],
+            { Page: not null } => [names, Link(share)!],
+            { File: not null } => [names, fileHint, Link(share)!],
             _ => Array.Empty<string>(),
         }) is { Length: > 0 } text ? text : null;
     }
+
+    /// <summary>
+    /// The link alone, for the clipboard.
+    /// </summary>
+    /// <param name="share">
+    /// The track, with its page or its file.
+    /// </param>
+    /// <returns>
+    /// The address, or <see langword="null"/> when there is nothing to share.
+    /// </returns>
+    public static string? Link(TrackShare share) => share switch
+    {
+        { Page: { } page } => ShareLinks.Wrap(page, Line(share.Title), Line(share.Artist)) ?? page,
+        { File: { } file } => ShareLinks.Wrap(file.Address) ?? file.Address,
+        _ => null,
+    };
 
     /// <summary>
     /// The artist and the title in one line.

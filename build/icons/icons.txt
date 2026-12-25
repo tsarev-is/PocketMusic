@@ -73,3 +73,12 @@ visibility_off e8f5
 volume_up e050
 warning f083
 wifi e63e
+volume_off e04f
+open_in_full f1ce
+chevron_left e5cb
+left_panel_close f717
+left_panel_open f716
+computer e31e
+smartphone e7ba
+devices e326
+close_fullscreen f1cf

@@ -83,7 +83,7 @@ internal sealed record SavedScore(string Source, double Score, ScoreParts? Parts
 /// The journal of shown recommendations. It never leaves the phone except in the encrypted part of a backup. What the owner did with a
 /// recommendation is written into its row by triggers of the database, wherever the owner did it.
 /// </summary>
-public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, ExcludedSession session)
+public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock)
 {
     // The rows of a playlist of the app: a network track of its edition stands beside the tracks of the library, under its own number.
     private const string Rows =
@@ -123,9 +123,9 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
         CancellationToken cancellationToken = default)
     {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var (now, excluded) = (Now, session.IsActive);
+        var now = Now;
         return await writer.ExecuteAsync<IReadOnlyList<long>>(
-            c => entries.Select((entry, i) => Write(c, listId, surface, firstPosition + i, entry, excluded, now)).ToArray(), cancellationToken).ConfigureAwait(false);
+            c => entries.Select((entry, i) => Write(c, listId, surface, firstPosition + i, entry, now)).ToArray(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -151,7 +151,7 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
         }
 
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var (now, excluded) = (Now, session.IsActive);
+        var now = Now;
         var (tracks, parameters) = Sql.InList(trackIds.ToArray());
         await writer.ExecuteAsync(c =>
         {
@@ -167,7 +167,7 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
                 var score = row.Score is null ? null : JsonSerializer.Deserialize(row.Score, RecommendationJson.Default.SavedScore);
                 var list = "playlist:" + row.List;
                 var exposure = Write(c, list, row.Surface, row.Position,
-                    new ExposureEntry(score?.Source ?? "library", score?.Score ?? 0, score?.Parts, Explanation.FromJson(row.Reason), row.Track), excluded, now);
+                    new ExposureEntry(score?.Source ?? "library", score?.Score ?? 0, score?.Parts, Explanation.FromJson(row.Reason), row.Track), now);
 
                 // The owner may have started the row before it had stood for a second.
                 c.Execute("UPDATE play_event SET exposure_id = @id WHERE list_id = @list AND list_row = @row AND coalesce(track_id, recording_id) = @track AND exposure_id IS NULL",
@@ -218,34 +218,6 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
                     """,
                     r => (Json: r.GetStringOrNull(0), Surface: r.GetString(1)), ("@id", playlist), ("@track", trackId)) : [];
             return found.Select(f => Explanation.FromJson(f.Json) is { } reason ? ((Explanation, string)?)(reason, f.Surface) : null).FirstOrDefault();
-        }, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// The reasons saved with a generated list, for the ⓘ of its rows.
-    /// </summary>
-    /// <param name="playlistId">
-    /// The list.
-    /// </param>
-    /// <param name="cancellationToken">
-    /// Cancels the reading.
-    /// </param>
-    /// <returns>
-    /// The surface of the list and its reasons by track; empty for a playlist of the owner.
-    /// </returns>
-    public async Task<(string Surface, IReadOnlyDictionary<long, Explanation> Reasons)> ReasonsAsync(long playlistId, CancellationToken cancellationToken = default)
-    {
-        await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c =>
-        {
-            var rows = c.Query(
-                """
-                SELECT i.track_id, i.reason_json, coalesce(p.source, p.kind) FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id
-                WHERE p.id = @id AND p.kind = 'generated' AND i.track_id IS NOT NULL AND i.reason_json IS NOT NULL
-                """,
-                r => (Track: r.GetInt64(0), Reason: Explanation.FromJson(r.GetString(1)), Surface: r.GetString(2)), ("@id", playlistId));
-            return (rows.FirstOrDefault().Surface ?? string.Empty, (IReadOnlyDictionary<long, Explanation>)rows.Where(r => r.Reason is not null)
-                .DistinctBy(r => r.Track).ToDictionary(r => r.Track, r => r.Reason!));
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -340,7 +312,7 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
 
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
 
-    private static long Write(SqliteConnection connection, string listId, string surface, int position, ExposureEntry entry, bool excluded, long now)
+    private static long Write(SqliteConnection connection, string listId, string surface, int position, ExposureEntry entry, long now)
     {
         var known = connection.Scalar<long?>("SELECT id FROM exposure WHERE list_id = @list AND position = @position", ("@list", listId), ("@position", position));
         if (known is { } id)
@@ -352,12 +324,12 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
         return connection.Insert(
             """
             INSERT INTO exposure (list_id, surface, position, track_id, recording_id, external_item_id, candidate_source, score, components_json, reason_json,
-                popularity_source, popularity_pct, excluded, shown_at)
+                popularity_source, popularity_pct, shown_at)
             VALUES (@list, @surface, @position, @track, CASE WHEN @track < 0 THEN @track ELSE (SELECT recording_id FROM track WHERE id = @track) END, @external, @source, @score, @parts, @reason,
-                @popularitySource, @percentile, @excluded, @now)
+                @popularitySource, @percentile, @now)
             """,
             ("@list", listId), ("@surface", surface), ("@position", position), ("@track", entry.TrackId), ("@external", entry.ExternalItemId),
             ("@source", entry.CandidateSource), ("@score", entry.Score), ("@parts", entry.Parts?.ToJson()), ("@reason", entry.Reason?.ToJson()),
-            ("@popularitySource", entry.Popularity?.Source), ("@percentile", percentile), ("@excluded", excluded), ("@now", now));
+            ("@popularitySource", entry.Popularity?.Source), ("@percentile", percentile), ("@now", now));
     }
 }

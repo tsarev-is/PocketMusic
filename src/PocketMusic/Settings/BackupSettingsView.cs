@@ -33,7 +33,7 @@ internal sealed class BackupSettingsView : SettingsPageView
         Content = SettingsLayout.CardPage(Strings.SettingsBackups,
             new SettingsCard(_openStatus, _privateStatus, _runBackup, _backupProgress),
             new SettingsCard(_setPassword, _privateSwitch, _changePassword),
-            new SettingsCard(restore, LongValue(Strings.SettingsBackupFolder, SettingsText.BackupFolder)));
+            new SettingsCard(restore, LongValue(Strings.SettingsBackupFolder, model.BackupFolder)));
         UpdateBackup();
         ViewLifetime.Observe(this, model, _ => UpdateBackup());
     }

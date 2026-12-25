@@ -30,10 +30,13 @@ internal static class OutboundRegistry
     /// The one address authorized by this action.
     /// </param>
     internal static OutboundProvider? HttpProvider(OutboundOperation? operation, Uri uri, HttpMethod method, bool redirect,
-        IReadOnlyList<Analysis.Sound.SoundModelFile>? models = null, RadioAllowlist? radio = null, Uri? podcastAddress = null)
+        IReadOnlyList<Analysis.Sound.SoundModelFile>? models = null, RadioAllowlist? radio = null, Uri? podcastAddress = null, bool podcastVideos = false)
     {
+        if (podcastVideos)
+            return VideoPodcastProvider(operation, uri, method, redirect, podcastAddress);
+        // YouTube has a switch of its own: a feed, a redirect of it, a cover or a file on its servers never goes under the consent for podcasts.
         if (operation is OutboundOperation.PodcastFeed or OutboundOperation.PodcastEpisode)
-            return method == HttpMethod.Get && Podcasts.PodcastHttp.Valid(uri) && podcastAddress is not null
+            return method == HttpMethod.Get && Podcasts.PodcastHttp.Valid(uri) && !Podcasts.YouTubeFeed.IsHost(uri) && podcastAddress is not null
                 && (redirect || uri.AbsoluteUri == podcastAddress.AbsoluteUri) ? OutboundProvider.PodcastHost : null;
         if (operation == OutboundOperation.PodcastSearch)
             return method == HttpMethod.Get && !redirect && uri.AbsoluteUri == podcastAddress?.AbsoluteUri
@@ -232,7 +235,7 @@ internal static class OutboundRegistry
 
         if (operation == OutboundOperation.AppUpdate && (uri.IdnHost switch
         {
-            "api.github.com" => uri.AbsoluteUri == Updates.AppRelease.Latest.AbsoluteUri,
+            "api.github.com" => uri.AbsoluteUri == Updates.AppRelease.Latest.AbsoluteUri || Enumerable.Range(1, Updates.AppRelease.ListPages).Any(page => uri.AbsoluteUri == Updates.AppRelease.Page(page).AbsoluteUri),
             "github.com" => uri.Query.Length == 0 && Updates.AppRelease.IsPackagePath(path),
             "release-assets.githubusercontent.com" or "objects.githubusercontent.com" => redirect,
             _ => false,
@@ -251,6 +254,22 @@ internal static class OutboundRegistry
             return OutboundProvider.GitHub;
 
         return null;
+    }
+
+    // A channel or a playlist of YouTube among the podcasts: its public feed, the ID of a shared video for the channel that published it, its
+    // cover, and the media servers for the audio of an episode. Only the audio may move, and only among the media servers.
+    private static OutboundProvider? VideoPodcastProvider(OutboundOperation? operation, Uri uri, HttpMethod method, bool redirect, Uri? address)
+    {
+        if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
+            return null;
+        if (operation == OutboundOperation.PodcastEpisode)
+            return method == HttpMethod.Get && Podcasts.YouTubeFeed.IsMedia(uri) ? OutboundProvider.YouTubeMusic : null;
+        if (operation != OutboundOperation.PodcastFeed || redirect || uri.Fragment.Length != 0)
+            return null;
+        if (method == HttpMethod.Post)
+            return uri.IdnHost == "music.youtube.com" && uri.AbsolutePath == "/youtubei/v1/player" && uri.Query.Length == 0 ? OutboundProvider.YouTubeMusic : null;
+        return method == HttpMethod.Get && uri.AbsoluteUri == address?.AbsoluteUri &&
+            (Podcasts.YouTubeFeed.Is(uri) || Podcasts.YouTubeFeed.IsPicture(uri)) ? OutboundProvider.YouTube : null;
     }
 
     private static OutboundProvider? MusicProvider(Uri uri)
@@ -380,7 +399,7 @@ internal static class OutboundRegistry
         return stream
             ? operation is OutboundOperation.Download or OutboundOperation.Preview or OutboundOperation.ExtractorUpdate or OutboundOperation.CopyLookup
                   or OutboundOperation.QualityUpgrade or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates
-                  or OutboundOperation.NetworkTrackStream or OutboundOperation.QualityReplacement &&
+                  or OutboundOperation.NetworkTrackStream or OutboundOperation.QualityReplacement or OutboundOperation.PodcastEpisode &&
               host.EndsWith(".googlevideo.com", StringComparison.Ordinal)
             : host is "youtube.com" or "youtu.be" || host.EndsWith(".youtube.com", StringComparison.Ordinal);
     }
@@ -396,6 +415,8 @@ internal static class OutboundRegistry
         OutboundOperation.WishlistRecheck or OutboundOperation.QualityReplacement =>
             provider is OutboundProvider.YouTubeMusic or OutboundProvider.YouTube or OutboundProvider.SoundCloud,
         OutboundOperation.ExtractorUpdate => provider == OutboundProvider.YouTubeMusic,
+        // A channel or a playlist of YouTube among the podcasts: its lists and the addresses of its audio.
+        OutboundOperation.PodcastFeed or OutboundOperation.PodcastEpisode or OutboundOperation.PodcastChannelSearch => provider == OutboundProvider.YouTube,
         OutboundOperation.ArtistCatalog =>
             provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
         OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates or OutboundOperation.NetworkTrackStream => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,

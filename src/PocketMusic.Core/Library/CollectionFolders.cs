@@ -14,7 +14,7 @@ public sealed class CollectionFolders
 
     public CollectionFolders(IStorageAccess storage, ILogger<CollectionFolders> logger, IPublishFileSystem files)
     {
-        _files = files;
+        _files = CollectionFileSystem.Of(files, storage);
         _storage = storage;
         _logger = logger;
     }
@@ -29,7 +29,7 @@ public sealed class CollectionFolders
     {
         try
         {
-            _files.CreateDirectory(CollectionPaths.Library(_storage.CollectionRoot));
+            _files.CreateDirectory(_storage.LibraryRoot);
             _files.CreateDirectory(CollectionPaths.Inbox(_storage.CollectionRoot));
             return true;
         }

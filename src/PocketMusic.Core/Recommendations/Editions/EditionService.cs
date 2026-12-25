@@ -51,9 +51,12 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// <param name="switches">
 /// Whether the owner wants the mixes to be made.
 /// </param>
+/// <param name="partner">
+/// The owner's other device, when it makes the same lists.
+/// </param>
 public sealed class EditionService(LibraryDbWriter writer, EditionStore store, AffinityStore affinities, ArtistGraphStore graph, ISettingsStore settings, TimeProvider clock,
     ILogger<EditionService> logger, ExternalServices? services = null, ICandidateSound? sound = null, Facets.FacetStore? facets = null,
-    NetworkTracks.INetworkTrackAccess? streams = null, BackgroundSwitches? switches = null)
+    NetworkTracks.INetworkTrackAccess? streams = null, BackgroundSwitches? switches = null, IEditionPartner? partner = null)
 {
     private readonly SemaphoreSlim _turn = new(1, 1);
 
@@ -148,7 +151,20 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
             return 0;
         }
 
+        // The owner's other device may have made them already. What it has made comes with the answer, and nothing is missing any more.
+        var asks = partner is not null && !remake;
+        if (asks && (await choose().ConfigureAwait(false)).Count > 0)
+            await partner!.AskAsync(cancellationToken).ConfigureAwait(false);
+        var made = await MakeAsync(choose, remake, published, cancellationToken).ConfigureAwait(false);
+        if (partner is not null && made > 0)
+            await partner.TellAsync(cancellationToken).ConfigureAwait(false);
+        return made;
+    }
+
+    private async Task<int> MakeAsync(Func<Task<IReadOnlyList<(EditionList List, DateTime At)>>> choose, bool remake, ICollection<long>? published, CancellationToken cancellationToken)
+    {
         await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var making = partner?.Making();
         try
         {
             var missing = await choose().ConfigureAwait(false);

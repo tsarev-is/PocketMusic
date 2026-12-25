@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sharing;
 using PocketMusic.Core.Sources;
@@ -158,13 +159,17 @@ public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue mess
                 }
             });
         }
-        var supported = links.Where(link => link.Type is not (LinkType.Bandcamp or LinkType.MusicService)).ToArray();
+        // A channel is followed, never downloaded.
+        var asked = links.Where(link => link.Type is not (LinkType.Bandcamp or LinkType.MusicService)).ToLookup(link => ChannelOf(link) is not null);
+        var channels = asked[true].Select(link => ChannelOf(link)!).Distinct().ToArray();
+        var supported = asked[false].ToArray();
         if (links.Any(link => link.Type == LinkType.Bandcamp))
         {
             Dispatcher.UIThread.Post(() => messages.Show(new(DownloadTexts.Reason(DownloadReason.Bandcamp),
                 ActionLabel: Search.OnlineSearchTexts.ModeFindAndDownload,
                 Action: () => services.GetRequiredService<ShellViewModel>().OpenFindAndDownload())));
         }
+        await OfferChannelsAsync(channels, open: asked[true].Count() == links.Count).ConfigureAwait(false);
         if (supported.Length == 0)
             return;
 
@@ -211,5 +216,33 @@ public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue mess
                 else
                     services.GetRequiredService<INavigator>().Open(new DownloadsRef(DownloadSegment.Downloads));
             })));
+    }
+
+    private static VideoLink? ChannelOf(DownloadLink link) =>
+        VideoLink.Parse(link.Url) is { Kind: VideoLinkKind.Channel or VideoLinkKind.Page } channel ? channel : null;
+
+    // open: nothing else was shared, so a channel the owner is subscribed to opens.
+    private async Task OfferChannelsAsync(VideoLink[] channels, bool open)
+    {
+        foreach (var channel in channels)
+        {
+            if (services.GetService<PodcastStore>() is { } podcasts && await podcasts.FindAsync(channel).ConfigureAwait(false) is { } show)
+            {
+                if (open)
+                    Dispatcher.UIThread.Post(() => Open(new Podcasts.PodcastRef(show)));
+                open = false;
+                continue;
+            }
+
+            var address = channel.Kind == VideoLinkKind.Page ? channel.Value : "https://www.youtube.com/channel/" + channel.Value;
+            Dispatcher.UIThread.Post(() => messages.Show(new(Strings.Downloads_ChannelAsPodcast, ActionLabel: Strings.Podcasts_Subscribe,
+                Action: () => Open(new Podcasts.PodcastsRef(address))) { IsLong = true }));
+        }
+
+        void Open(NavRef page)
+        {
+            services.GetService<ShellViewModel>()?.CloseNowPlaying();
+            services.GetRequiredService<INavigator>().Open(page);
+        }
     }
 }

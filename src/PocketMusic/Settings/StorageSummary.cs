@@ -81,14 +81,14 @@ internal sealed class StorageSummary : Border
         {
             _size = Secondary("Subhead");
             _tracks.IsVisible = false;
-            var title = SettingsLayout.Text(Strings.Settings_PhoneMusic, "Headline");
+            var title = SettingsLayout.Text(SettingsText.MusicHere, "Headline");
             var chevron = new PmIcon { Text = Icons.ChevronRight, Margin = new Thickness(0, 0, -6, 0) };
             chevron.Role(TextBlock.ForegroundProperty, "Text.Secondary");
             var header = new Grid { ColumnDefinitions = new("*,Auto"), Children = { title, chevron } };
             Grid.SetColumn(chevron, 1);
             _captions.Children.AddRange([new Panel { Children = { _size, _skeleton } }, _free]);
             body.Children.AddRange([header, _track, _captions]);
-            _surface = new ItemSurface(Strings.Settings_PhoneMusic, open)
+            _surface = new ItemSurface(SettingsText.MusicHere, open)
             {
                 Name = "StorageCard", Content = body, Padding = new Thickness(SettingsCard.Inset, 12, SettingsCard.Inset, 16),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -132,7 +132,7 @@ internal sealed class StorageSummary : Border
 
         if (_surface is not null)
             AutomationProperties.SetName(_surface, string.Join(", ",
-                new[] { Strings.Settings_PhoneMusic, Strings.SettingsOpen, _size.Text, _free.Text }.Where(part => !string.IsNullOrWhiteSpace(part))));
+                new[] { SettingsText.MusicHere, Strings.SettingsOpen, _size.Text, _free.Text }.Where(part => !string.IsNullOrWhiteSpace(part))));
     }
 
     private static ColumnDefinition Share(long bytes) => new(bytes, GridUnitType.Star);

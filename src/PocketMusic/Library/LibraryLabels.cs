@@ -12,7 +12,7 @@ internal static class LibraryLabels
         LibraryAction.CopyPlaylist => Strings.Library_SaveAsCopy,
         LibraryAction.ToFolder => Strings.Library_ToFolder,
         LibraryAction.LessLike => RecommendationTexts.LessLike,
-        LibraryAction.Never => RecommendationTexts.NeverPlay,
+        LibraryAction.Never => RecommendationTexts.ExcludeArtist,
         LibraryAction.ExcludeFromRecommendations => RecommendationTexts.ExcludePlaylist,
         LibraryAction.Radio => EditionTexts.Radio,
         LibraryAction.SmartShuffle => EditionTexts.SmartShuffle,

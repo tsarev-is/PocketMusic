@@ -438,7 +438,7 @@ public sealed class HomeAndLyricsViewTests
             Button? Retry() => window.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.IsEffectivelyVisible && b.Content as string == "Повторить");
             string?[] Texts() => [.. window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text)];
             ShellHarness.PumpUntil(() => { window.UpdateLayout(); return Retry() is not null; });
-            Assert.That(Texts(), Does.Contain("Не удалось прочитать данные на телефоне."));
+            Assert.That(Texts(), Does.Contain("Не удалось прочитать данные."));
             Assert.That(window.GetVisualDescendants().OfType<Skeleton>().Where(s => s.IsEffectivelyVisible), Is.Empty);
 
             source.Failure = null;
@@ -817,6 +817,22 @@ public sealed class HomeAndLyricsViewTests
 
         Assert.That(lyrics.Follow.IsFollowing, Is.False);
         Assert.That(view.Scroller.Offset, Is.EqualTo(before), "the list stays where the finger took it");
+    }
+
+    [Test]
+    public async Task Share_OnAComputer_CopiesTheSelectedLinesAndSaysSo()
+    {
+        var clipboard = new RecordingClipboard();
+        var playback = new CoordinatorPlayback(1);
+        playback.StartAlbum();
+        using var session = new PlaybackSession(playback, new MemoryTrackInfo(playback.Catalogue), playback.Clock);
+        using var lyrics = new LyricsViewModel(session, new LyricsState(LyricsOutcome.Synced, new LyricsText(null, "[00:01.00]Раз\n[00:02.00]Два")),
+            playback.Clock, clipboard, trackId: 99, track: new PocketMusic.Core.Playback.PlaybackTrack(99, "Утренний трамвай", null, Artist: "Северный ветер"));
+
+        lyrics.StartSelection(1);
+        Assert.That(await lyrics.ShareOrCopyAsync(), Is.EqualTo("Текст скопирован в буфер обмена"));
+        Assert.That(clipboard.Copied, Is.EqualTo(new[] { "Два\n\nСеверный ветер · Утренний трамвай" }));
+        Assert.That(lyrics.SelectedCount, Is.Zero);
     }
 
     [Test]

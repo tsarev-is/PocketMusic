@@ -28,12 +28,12 @@ public sealed class Shelf : StackPanel
     public Shelf(string title, IEnumerable<Control> items)
     {
         Spacing = 12;
-        var header = new Grid { MinHeight = 48, ColumnDefinitions = new("*,Auto"), Margin = new(16, 0) };
+        var header = new Grid { MinHeight = 48, ColumnDefinitions = new("*,Auto,Auto"), Margin = new(16, 0) };
         var heading = Ui.Paragraph(title, "Title2");
         Avalonia.Automation.AutomationProperties.SetHeadingLevel(heading, 2);
         header.Place(heading, 0);
         all = Ui.Button(Strings.All, () => AllRequested?.Invoke(), "chip");
-        header.Place(all, 1);
+        header.Place(all, 2);
         Children.Add(header);
         cards.Styles.Add(new Style(x => x.OfType<StackPanel>().Class("single").Child().Is<Control>())
         {
@@ -51,9 +51,39 @@ public sealed class Shelf : StackPanel
             // The last snap point depends on the width of the screen, which is known only after the cards were arranged.
             if (e.ExtentDelta.X != 0 || e.ViewportDelta.X != 0)
                 cards.End = Math.Max(0, scroller.Extent.Width - scroller.Viewport.Width);
+            ShowSteps();
         };
         Children.Add(scroller);
+        if (!HostFeatures.Current.IsPhone)
+        {
+            // A mouse cannot sweep a shelf aside.
+            left = Ui.IconButton(Icons.ChevronLeft, Strings.Shelf_Back, () => Step(-1));
+            right = Ui.IconButton(Icons.ChevronRight, Strings.Shelf_Forward, () => Step(1));
+            left.Name = "ShelfBack";
+            right.Name = "ShelfForward";
+            header.Place(steps = new StackPanel { Orientation = Orientation.Horizontal, IsVisible = false, Children = { left, right } }, 1);
+        }
+
         SetItems(items);
+    }
+
+    private readonly Button? left, right;
+    private readonly StackPanel? steps;
+
+    // Nearly a whole view of cards: the last one in sight becomes the first.
+    private void Step(int direction)
+    {
+        var end = Math.Max(0, scroller.Extent.Width - scroller.Viewport.Width);
+        scroller.Offset = scroller.Offset.WithX(Math.Clamp(scroller.Offset.X + direction * Math.Max(160, scroller.Viewport.Width - 168), 0, end));
+    }
+
+    private void ShowSteps()
+    {
+        if (steps is null) return;
+        var end = scroller.Extent.Width - scroller.Viewport.Width;
+        steps.IsVisible = end > 1;
+        left!.IsEnabled = scroller.Offset.X > 1;
+        right!.IsEnabled = scroller.Offset.X < end - 1;
     }
 
     internal void ConfigureCards(double gap, bool showAll)
@@ -73,7 +103,8 @@ public sealed class Shelf : StackPanel
         if (cards.Children.Count == 1 && cards.Children[0] is AlbumCard previous) previous.SetWide(false);
         cards.SetChildren(items.ToList());
         IsVisible = cards.Children.Count != 0;
-        bool single = cards.Children.Count == 1;
+        // On a computer one card stays a card: stretched over the page it would be a bar.
+        bool single = cards.Children.Count == 1 && HostFeatures.Current.IsPhone;
         cards.Classes.Set("single", single);
         cards.Orientation = single ? Orientation.Vertical : Orientation.Horizontal;
         scroller.HorizontalScrollBarVisibility = single ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;

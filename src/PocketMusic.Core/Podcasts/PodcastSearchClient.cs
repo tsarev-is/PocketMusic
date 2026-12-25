@@ -7,7 +7,7 @@ public sealed record PodcastHit(string Title, string Author, Uri Feed);
 
 public sealed class PodcastSearchClient(HttpClient client, ExternalServices services, TimeProvider time)
 {
-    private static string Term(string text)
+    internal static string Term(string text)
     {
         var value = text.Trim();
         if (value.Length <= 200)

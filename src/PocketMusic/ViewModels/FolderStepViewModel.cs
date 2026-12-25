@@ -282,7 +282,8 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     {
         try
         {
-            if (await _appState.IsSetAsync(AppStateStore.FoldersStepDone).ConfigureAwait(false))
+            // Outside a phone the owner has just chosen the folder themselves: there is no shared storage to look through.
+            if (!HostFeatures.Current.IsPhone || await _appState.IsSetAsync(AppStateStore.FoldersStepDone).ConfigureAwait(false))
             {
                 UiThread.Run(() => IsFirstRunSettled = true);
                 return;
@@ -419,7 +420,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var estimate = FolderSpace.Estimate(choices, _files.GetFreeSpace(_storage.CollectionRoot), _finder.UsesBatchDelete);
+        var estimate = FolderSpace.Estimate(choices, _files.GetFreeSpace(_storage.LibraryRoot), _finder.UsesBatchDelete);
         SpaceWarning = ImportTexts.SpaceWarning(estimate);
         CanStart = estimate.Fits;
     }

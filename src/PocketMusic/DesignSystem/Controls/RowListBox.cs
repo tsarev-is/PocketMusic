@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -26,6 +27,10 @@ internal sealed class RowListBox : ListBox
         protected override Type StyleKeyOverride => typeof(ListBoxItem);
 
         protected override AutomationPeer OnCreateAutomationPeer() => new RowHostPeer(this);
+
+        // A row that changes while the list takes it away is still measured once, already outside the page. That would mark it as styled
+        // without the styles of the app, and the next item shown in it would keep the padding of the base theme.
+        protected override Size MeasureCore(Size availableSize) => Parent is null ? default : base.MeasureCore(availableSize);
     }
 
     private sealed class RowHostPeer(Control owner) : ControlAutomationPeer(owner)

@@ -5,6 +5,7 @@ using PocketMusic.Core.DataSafety.Publishing;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Sync;
 
 namespace PocketMusic.Core.Acquisition;
 
@@ -706,19 +707,19 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
 
     /// <inheritdoc />
     /// <summary>
-    /// Finds a published file with the given content.
+    /// Finds the published files with the given content.
     /// </summary>
     /// <param name="sha256">
     /// SHA-256 of the content.
     /// </param>
     /// <returns>
-    /// The file's ID, or <see langword="null"/> when the collection has no such file.
+    /// Their paths; whether the files are there now is not checked.
     /// </returns>
-    public async Task<long?> FindPublishedFileAsync(string sha256)
+    public async Task<IReadOnlyList<string>> FindPublishedFilesAsync(string sha256)
     {
         await _writer.Ready.ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c => c.Scalar<long?>(
-            "SELECT id FROM file WHERE sha256 = @s AND publish_state = 'published' ORDER BY id LIMIT 1", ("@s", sha256))).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query(
+            $"SELECT f.path FROM file f WHERE {PublishJournal.Holds} ORDER BY f.id", r => r.GetString(0), ("@s", sha256))).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1131,7 +1132,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         c.Execute("UPDATE playlist_item SET pos=-pos WHERE playlist_id=@list AND pos<0", ("@list", list));
         c.Execute("INSERT INTO playlist_item(playlist_id,pos,track_id,added_at) VALUES(@list,@pos,@track,@now)",
             ("@list", list), ("@pos", position), ("@track", track), ("@now", Now));
-        c.Execute("UPDATE playlist SET modified_at=@now WHERE id=@list", ("@list", list), ("@now", Now));
+        // It arrives long after the owner asked for it, so it is no later word than what they made of the list on another device meanwhile.
+        SyncChanges.KeepPlaylistTime(c, list, () => c.Execute("UPDATE playlist SET modified_at=@now WHERE id=@list", ("@list", list), ("@now", Now)));
     }
 
     private static DownloadJob Normalize(DownloadJob job)

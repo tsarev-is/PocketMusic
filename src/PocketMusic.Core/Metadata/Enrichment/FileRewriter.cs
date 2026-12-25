@@ -170,7 +170,7 @@ public sealed partial class FileRewriter
         _playlists = playlists;
         _scanGate = scanGate ?? new CollectionScanGate();
         _writer = writer;
-        _files = files;
+        _files = CollectionFileSystem.Of(files, storage);
         _reader = reader;
         _tagWriter = tagWriter;
         _media = media;
@@ -357,6 +357,12 @@ public sealed partial class FileRewriter
     /// <param name="FromCatalogue">
     /// Whether <paramref name="Before"/> comes from the catalogue because the file cannot be read.
     /// </param>
+    /// <summary>
+    /// A correction the owner made on another device: whether it may still be written over what is here, and what is noted with it. Both run in the
+    /// transaction that puts it into the library.
+    /// </summary>
+    internal sealed record EditWatch(Func<SqliteConnection, long, bool> Allows, Action<SqliteConnection, long> Done);
+
     internal sealed record OwnerPlan(ApplyResult Result, TagSnapshot? Before, bool FromCatalogue)
     {
         internal WaitingEdit? Waiting { get; init; }
@@ -426,6 +432,11 @@ public sealed partial class FileRewriter
         public string? EarlierWords { get; init; }
 
         /// <summary>
+        /// When the tags were corrected before, for the sync with another device.
+        /// </summary>
+        public Sync.SyncChanges.Note? EarlierNote { get; init; }
+
+        /// <summary>
         /// The SHA-256 of the file those words were for.
         /// </summary>
         public string? EarlierWordsSource { get; init; }
@@ -453,15 +464,19 @@ public sealed partial class FileRewriter
     /// <param name="keepCover">
     /// Saves the front cover of the file at the path it is given, with the tags it was read with, for the undo of a new one.
     /// </param>
+    /// <param name="watch">
+    /// What an edit of another device brings with it.
+    /// </param>
     /// <returns>
     /// The plan.
     /// </returns>
-    internal async Task<OwnerPlan> PlanOwnerEditAsync(long fileId, TagEdit edit, CancellationToken token, Func<string, TagSnapshot, TagEdit?>? keepCover = null)
+    internal async Task<OwnerPlan> PlanOwnerEditAsync(long fileId, TagEdit edit, CancellationToken token, Func<string, TagSnapshot, TagEdit?>? keepCover = null,
+        EditWatch? watch = null)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            return await PlanOwnerEditUnderGateAsync(fileId, edit, (c, file, now) => OwnerEdits.Record(c, file, now, edit.CoverPath is not null), null, token, keepCover)
+            return await PlanOwnerEditUnderGateAsync(fileId, edit, (c, file, now) => OwnerEdits.Record(c, file, now, edit.CoverPath is not null), null, token, keepCover, watch)
                 .ConfigureAwait(false);
         }
         finally
@@ -472,7 +487,7 @@ public sealed partial class FileRewriter
 
     // record: what else the same transaction saves. source: the bytes the edit is for, when it may go into no others.
     private async Task<OwnerPlan> PlanOwnerEditUnderGateAsync(long fileId, TagEdit edit, Action<SqliteConnection, long, long> record, string? source, CancellationToken token,
-        Func<string, TagSnapshot, TagEdit?>? keepCover = null)
+        Func<string, TagSnapshot, TagEdit?>? keepCover = null, EditWatch? watch = null)
     {
         await SettleFirstAsync(fileId, token).ConfigureAwait(false);
         var earlier = await _writer.Database.ReadAsync(c => c.Query(
@@ -538,8 +553,17 @@ public sealed partial class FileRewriter
         var revision = 0L;
         var ownCover = false;
         var (former, coarse) = (default(string), "pending");
+        var isAllowed = true;
+        var noted = default(Sync.SyncChanges.Note);
         var (outcome, assembled) = await _writer.ExecuteAsync(c =>
         {
+            if (watch?.Allows(c, fileId) == false)
+            {
+                isAllowed = false;
+                return default;
+            }
+
+            noted = Sync.SyncChanges.TagsOf(c, fileId);
             digest = c.Scalar<string>("SELECT tag_digest FROM file WHERE id = @f", ("@f", fileId));
             revision = OwnerEdits.RevisionOf(c, fileId);
             ownCover = c.Scalar<long?>("SELECT cover FROM owner_edit WHERE file_id = @f", ("@f", fileId)) == 1;
@@ -570,10 +594,19 @@ public sealed partial class FileRewriter
                 var former = words.Tags ?? (!writable && revision > 0 ? earlier.Json : null);
                 var own = (fromCatalogue || pending is not null) && TagEdit.Parse(former) is { } written ? TagEdit.Merge(written, edit) : edit;
                 OwnerEdits.Keep(c, fileId, JsonSerializer.Serialize(own, TagEditJson.Default.TagEdit), source);
+                // A cover, a year or a number alone is no correction of what the sync carries.
+                if (edit.Title is not null || edit.Artist is not null || edit.Album is not null || edit.AlbumArtist is not null)
+                    Sync.SyncChanges.Decided(c, Sync.SyncChanges.Tags, fileId, now);
             }
 
+            watch?.Done(c, fileId);
             return indexed;
         }, token).ConfigureAwait(false);
+        if (!isAllowed)
+        {
+            return new OwnerPlan(ApplyResult.Superseded, null, fromCatalogue);
+        }
+
         LibraryIndexer.RaiseEvents(_events, [outcome]);
         LibraryIndexer.RaiseAssembled(_events, assembled);
         var result = !writable ? ApplyResult.CatalogueOnly : fromCatalogue ? ApplyResult.Waiting : ApplyResult.Write;
@@ -583,7 +616,7 @@ public sealed partial class FileRewriter
             Waiting = !stale ? new WaitingEdit(mergedJson, earlier.Json, earlier.State, digest, plan.Request.Facts, plan.Request.Sha256)
             {
                 EarlierAutomatic = earlier.Automatic, EarlierSource = earlier.Source, EarlierRevision = revision, EarlierCover = ownCover, EarlierOutcome = former, EarlierCoarse = coarse,
-                EarlierWords = words.Tags, EarlierWordsSource = words.Source,
+                EarlierWords = words.Tags, EarlierWordsSource = words.Source, EarlierNote = noted,
             } : null,
         };
     }
@@ -638,6 +671,7 @@ public sealed partial class FileRewriter
                 c.Execute(waiting is { EarlierRevision: 0, EarlierWords: null } ? "DELETE FROM owner_edit WHERE file_id = @f" : "UPDATE owner_edit SET revision = @r, cover = @c WHERE file_id = @f",
                     ("@f", fileId), ("@r", waiting.EarlierRevision), ("@c", waiting.EarlierCover));
                 OwnerEdits.Keep(c, fileId, waiting.EarlierWords, waiting.EarlierWordsSource);
+                Sync.SyncChanges.PutBack(c, fileId, waiting.EarlierNote);
                 c.Execute(waiting.EarlierOutcome is null ? "DELETE FROM enrichment_item WHERE file_id = @f" : "UPDATE enrichment_item SET outcome = @o WHERE file_id = @f",
                     ("@f", fileId), ("@o", waiting.EarlierOutcome));
                 c.Execute("UPDATE file SET enrichment_state = @s WHERE id = @f", ("@s", waiting.EarlierCoarse), ("@f", fileId));
@@ -1068,7 +1102,7 @@ public sealed partial class FileRewriter
                 (edit, target) = await TidyTargetAsync(job, edit, current, cancellationToken).ConfigureAwait(false);
             }
             else target = edit.TargetPath is { } wanted && wanted != job.Path
-                && CollectionPaths.IsInLibrary(wanted, CollectionPaths.Library(_storage.CollectionRoot), checkLinks: false)
+                && CollectionPaths.IsInLibrary(wanted, _storage.LibraryRoot, checkLinks: false)
                 ? FreePath(job.FileId, wanted, job.Path)
                 : edit.TargetPath is not null ? job.Path : TargetOf(job.FileId, job.Path, current, edit.ApplyTo(current));
         }
@@ -1488,16 +1522,57 @@ public sealed partial class FileRewriter
 
     private string TargetOf(long fileId, string path, TagSnapshot before, TagSnapshot after)
     {
-        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        var root = _storage.LibraryRoot;
         var oldRelative = LibraryLayout.GetRelativePath(LayoutFor(path, before));
         var newRelative = LibraryLayout.GetRelativePath(LayoutFor(path, after));
-        if (oldRelative == newRelative || !CollectionPaths.IsInLibrary(path, root, checkLinks: false))
+        if (oldRelative == newRelative || !CollectionPaths.IsInLibrary(path, root, checkLinks: false) || !IsWhereTheAppPutIt(fileId, path, Path.Combine(root, oldRelative)))
         {
             return path;
         }
 
         return FreePath(fileId, Path.Combine(root, newRelative), path);
     }
+
+    /// <summary>
+    /// Whether the folders of a file are the app's and not the owner's: only then the file follows the folder template.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <param name="path">
+    /// Its path.
+    /// </param>
+    /// <param name="template">
+    /// Its path by the tags it has now.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when it lies by the template, a number after a taken name included, or where its publication left it. A file the app
+    /// brought without a record of the place counts too; one that a scan found somewhere else does not.
+    /// </returns>
+    private bool IsWhereTheAppPutIt(long fileId, string path, string template)
+    {
+        if (string.Equals(Path.GetDirectoryName(path), Path.GetDirectoryName(template), StringComparison.OrdinalIgnoreCase))
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            var wanted = Path.GetFileNameWithoutExtension(template);
+            if (name.StartsWith(wanted, StringComparison.OrdinalIgnoreCase) && NumberAfterName().IsMatch(name[wanted.Length..]))
+            {
+                return true;
+            }
+        }
+
+        return _writer.Database.Read(c => c.Scalar<long>(
+            """
+            SELECT CASE WHEN EXISTS (SELECT 1 FROM publish_job WHERE file_id = @f AND state = 'published' AND part_sha256 IS NOT NULL)
+                THEN EXISTS (SELECT 1 FROM publish_job WHERE file_id = @f AND state = 'published' AND part_sha256 IS NOT NULL AND target_path = @p)
+                ELSE EXISTS (SELECT 1 FROM provenance WHERE file_id = @f AND source <> 'local_scan')
+                    AND NOT EXISTS (SELECT 1 FROM provenance WHERE file_id = @f AND source = 'local_scan')
+                    AND NOT EXISTS (SELECT 1 FROM file_swap WHERE new_file_id = @f) END
+            """, ("@f", fileId), ("@p", path))) == 1;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^( \(\d+\))?$")]
+    private static partial System.Text.RegularExpressions.Regex NumberAfterName();
 
     /// <summary>
     /// The place of a moved file: existing folders keep the spelling the storage gives them, and a name that differs from the
@@ -1518,13 +1593,14 @@ public sealed partial class FileRewriter
     private string FreePath(long fileId, string wanted, string path)
     {
         // The shared storage ignores letter case: the new name would be the file itself, and a folder spelled otherwise is the same folder.
-        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        var root = _storage.LibraryRoot;
         wanted = WithStorageCase(wanted, root);
         if (string.Equals(wanted, path, StringComparison.OrdinalIgnoreCase))
             return path;
-        return LibraryLayout.NextFreePath(wanted, candidate =>
+        var free = LibraryLayout.NextFreePath(wanted, candidate =>
             !string.Equals(candidate, path, StringComparison.OrdinalIgnoreCase)
                 && (_files.FileExists(candidate) || _writer.Database.Read(c => IsReserved(c, candidate, [fileId]))));
+        return string.Equals(free, path, StringComparison.OrdinalIgnoreCase) ? path : free;
     }
 
     private string WithStorageCase(string wanted, string root) =>

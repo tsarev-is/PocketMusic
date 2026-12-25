@@ -30,6 +30,11 @@ public sealed record TrackRowModel(string Title, string Artist, string Album, Ti
     public string? Disliked { get; init; }
 
     /// <summary>
+    /// Whether the owner has said it by excluding an artist of the track.
+    /// </summary>
+    public bool Excluded { get; init; }
+
+    /// <summary>
     /// Gets secondary text for the current placement and availability.
     /// </summary>
     public string Subtitle => Status ?? UnavailableReason ?? (Variant == RowVariant.Album
@@ -39,5 +44,5 @@ public sealed record TrackRowModel(string Title, string Artist, string Album, Ti
     /// <summary>
     /// Gets the complete accessibility label for the playback action.
     /// </summary>
-    public string Speech => TrackSpeech.Format(Title, Artist, Duration, State, UnavailableReason) + (Disliked is null ? "" : ", " + (State == TrackState.Idle ? Resources.CoreStrings.Speech_Disliked : Disliked)) + (FromNetwork ? ", " + Resources.CoreStrings.Speech_FromNetwork : "") + (Status is null ? "" : ", " + Status);
+    public string Speech => TrackSpeech.Format(Title, Artist, Duration, State, UnavailableReason) + (Disliked is null ? "" : ", " + (State != TrackState.Idle ? Disliked : Excluded ? Resources.CoreStrings.Speech_Excluded : Resources.CoreStrings.Speech_Disliked)) + (FromNetwork ? ", " + Resources.CoreStrings.Speech_FromNetwork : "") + (Status is null ? "" : ", " + Status);
 }

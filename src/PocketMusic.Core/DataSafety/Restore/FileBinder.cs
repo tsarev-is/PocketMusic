@@ -86,6 +86,7 @@ public sealed class FileBinder
         }
 
         var missingRows = new List<(long Id, string Path)>();
+        var elsewhere = new List<long>();
         if (stillUnresolved.Count > 0)
         {
             var bySize = IndexBySize(libraryRoot, claimed);
@@ -100,6 +101,7 @@ public sealed class FileBinder
                 {
                     claimed.Add(found);
                     assignments[row.Id] = found;
+                    elsewhere.Add(row.Id);
                 }
                 else
                 {
@@ -135,6 +137,13 @@ public sealed class FileBinder
         foreach (var (id, path) in assignments)
         {
             database.Execute("UPDATE file SET path = @path WHERE id = @id", ("@path", path), ("@id", id));
+        }
+
+        // Nobody sent the file at this other place to the trash. As after a scan that finds it there, its track is back in the library.
+        foreach (var id in elsewhere)
+        {
+            database.Execute(
+                "UPDATE track SET state = 'active', trashed_at = NULL WHERE state = 'trashed' AND id IN (SELECT track_id FROM track_file WHERE file_id = @id)", ("@id", id));
         }
 
         transaction.Commit();

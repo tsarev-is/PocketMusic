@@ -144,6 +144,7 @@ public sealed partial class PlaybackCoordinator
     public void OnTracksAnswered()
     {
         OnMediaTransition();
+        var before = _excluded;
         var changed = ReadDislikes();
         var network = _queue.Entries.Any(entry => entry.IsNetwork);
         if (network)
@@ -157,6 +158,10 @@ public sealed partial class PlaybackCoordinator
             return;
         RefreshWindow();
         Publish();
+
+        // The app put this track on, and its artist was excluded while it plays. One that was started by a press after that plays on.
+        if (_queue.Current is { } current && _excluded.Contains(current.EntryId) && !before.Contains(current.EntryId))
+            SkipForReaction(current.EntryId);
     }
 
     /// <summary>
@@ -174,9 +179,9 @@ public sealed partial class PlaybackCoordinator
     // Whether the queue passes over other entries than before. One without anything the app chose does not ask.
     private bool ReadDislikes()
     {
-        var before = PassedOver();
+        var before = (PassedOver(), _excluded);
         _dislikedTracks = null;
-        return !ReferenceEquals(before, PassedOver());
+        return before != (PassedOver(), _excluded);
     }
 
     // The stream that should sound now: the stable ID of the network track that plays or the reference of the preview, with the key of its

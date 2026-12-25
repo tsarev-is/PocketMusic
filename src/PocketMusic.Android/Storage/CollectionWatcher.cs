@@ -234,7 +234,7 @@ internal sealed class CollectionWatcher : IDisposable
 
     private string[] Roots()
     {
-        return [CollectionPaths.Library(_storage.CollectionRoot), CollectionPaths.Inbox(_storage.CollectionRoot)];
+        return [_storage.LibraryRoot, CollectionPaths.Inbox(_storage.CollectionRoot)];
     }
 
     // Observer thread: file hints go straight to the thread-safe hints, folder changes to the worker.

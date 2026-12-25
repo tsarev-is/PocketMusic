@@ -100,6 +100,7 @@ internal sealed class SwipeGesture
         var window = top is null ? point : e.GetPosition(top);
         _translate.Transitions = null;
         _translate.X = 0;
+        if (!Touch.Is(e)) return;
         _tracker.Start(point.X, point.Y, _surface.Bounds.Width, Clock(), Exclusion, window.X, window.Y);
     }
 
@@ -128,6 +129,7 @@ internal sealed class SwipeGesture
     private void OnReleased(object? sender, PointerReleasedEventArgs e)
     {
         var point = e.GetPosition(_surface);
+        if (!Touch.Is(e)) return;
         if (!_tracker.Active)
         {
             // A system swipe can end inside the button. Never turn its release into a tap.

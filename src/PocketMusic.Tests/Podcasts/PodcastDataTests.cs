@@ -40,6 +40,12 @@ public sealed class PodcastDataTests
         Assert.That(feed.Items.Last().Number, Is.EqualTo(5));
     }
 
+    [TestCase("<p>One &amp; two</p>\n<p>See <a href=\"https://show.example/?a=1&amp;b=2\">the\n site</a>.<br/>Three</p>", "One & two\nSee the site.\nThree")]
+    [TestCase("First line\nSecond line, 1 < 2 and 3 > 2", "First line\nSecond line, 1 < 2 and 3 > 2")]
+    [TestCase("<strong>Rock &#39;n&#39; roll</strong><!-- x -->&nbsp;", "Rock 'n' roll")]
+    public void ADescriptionInHtmlIsShownAsPlainText(string text, string plain) =>
+        Assert.That(FeedParser.PlainText(text), Is.EqualTo(plain));
+
     [TestCase(true)]
     [TestCase(false)]
     public async Task BackupRestoresSubscriptionsAndOnlyEncryptedProgress(bool history)

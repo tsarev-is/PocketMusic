@@ -112,6 +112,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.PodcastFeed => Strings.Outbound_PodcastFeed,
             OutboundOperation.PodcastEpisode => Strings.Outbound_PodcastEpisode,
             OutboundOperation.PodcastSearch => Strings.Outbound_PodcastSearch,
+            OutboundOperation.PodcastChannelSearch => Strings.Outbound_PodcastChannelSearch,
             OutboundOperation.RadioCatalog => Texts.RadioTexts.CatalogOperation,
             OutboundOperation.NetworkTrackStream => Texts.NetworkTrackTexts.Operation,
             OutboundOperation.RadioStream => Texts.RadioTexts.StreamOperation,
@@ -121,6 +122,8 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
         {
             OutboundProvider.RadioBrowser => "Radio Browser",
             OutboundProvider.RadioStation => Texts.RadioTexts.StationServer,
+            // The audio of a video and its cover come from the servers both services share.
+            OutboundProvider.YouTubeMusic when entry.Operation == OutboundOperation.PodcastEpisode => "YouTube",
             OutboundProvider.YouTubeMusic => "YouTube Music",
             OutboundProvider.AppleMusic => "Apple Music",
             OutboundProvider.YandexMusic => Strings.Outbound_YandexMusic,

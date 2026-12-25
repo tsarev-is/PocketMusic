@@ -132,7 +132,7 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
         if (!storage.HasCollectionAccess || !storage.IsMounted)
             return [];
         await writer.Ready.WaitAsync(token).ConfigureAwait(false);
-        var root = CollectionPaths.Library(storage.CollectionRoot);
+        var root = storage.LibraryRoot;
         var rows = await new SharingIndex(writer.Database).ReadAsync(includeHidden: true, token).ConfigureAwait(false);
         var index = new List<SoulseekShareFile>();
         foreach (var row in rows)
@@ -153,7 +153,7 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
             return null;
         await writer.Ready.WaitAsync(token).ConfigureAwait(false);
         return await new SharingIndex(writer.Database).FindAsync(trackId, token).ConfigureAwait(false) is { } row
-            ? Entry(row, CollectionPaths.Library(storage.CollectionRoot)) : null;
+            ? Entry(row, storage.LibraryRoot) : null;
     }
 
     /// <summary>
@@ -164,7 +164,7 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
         if (!virtualPath.StartsWith(Root, StringComparison.Ordinal))
             return null;
         await writer.Ready.WaitAsync(token).ConfigureAwait(false);
-        var path = Path.Combine(CollectionPaths.Library(storage.CollectionRoot), virtualPath[Root.Length..].Replace('\\', Path.DirectorySeparatorChar));
+        var path = Path.Combine(storage.LibraryRoot, virtualPath[Root.Length..].Replace('\\', Path.DirectorySeparatorChar));
         return await new SharingIndex(writer.Database).TrackAtAsync(path, token).ConfigureAwait(false);
     }
 

@@ -257,10 +257,43 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
             Lead.Play();
     }
 
+    /// <summary>
+    /// The item of something that is not a track of the library, for a device that plays it itself.
+    /// </summary>
+    /// <param name="id">
+    /// Its ID.
+    /// </param>
+    /// <param name="title">
+    /// Its title.
+    /// </param>
+    /// <param name="artist">
+    /// Its artist or show.
+    /// </param>
+    /// <returns>
+    /// The item.
+    /// </returns>
+    public MediaItem OtherItem(string id, string title, string? artist)
+    {
+        using var metadata = new MediaMetadata.Builder().SetTitle(title)!.SetArtist(artist)!.SetArtworkUri(placeholder)!.SetIsPlayable(Java.Lang.Boolean.True)!
+            .SetIsBrowsable(Java.Lang.Boolean.False)!.Build()!;
+        return new MediaItem.Builder().SetMediaId(id)!.SetMediaMetadata(metadata)!.Build()!;
+    }
+
     private EpisodeStream.Ticket? _ticket;
 
-    private sealed class EpisodeRequests(EpisodeStream.Ticket ticket) : Java.Lang.Object, IRadioStreamPolicy
+    public VideoFailure? EpisodeFailure => _ticket?.Failure;
+
+    public bool HasEpisodeChanged => _ticket?.HasChanged == true;
+
+    /// <summary>
+    /// Ends the requests of the open episode, also the search of its address the loader waits for: releasing the player does not end that one.
+    /// </summary>
+    public void EndEpisodeRequests() => _ticket?.Close();
+
+    // A video asks for its address when the player opens it; the episode of a feed has one.
+    private sealed class EpisodeRequests(EpisodeStream.Ticket ticket) : Java.Lang.Object, EpisodeSources.IAddresses
     {
+        public string[]? Find(string? refused) => ticket.Find(refused);
         public bool Allows(string? url, bool redirect) => ticket.Allows(url, redirect);
         public long Begin(string? url) => ticket.Begin(url);
         public void Opened(long attempt, bool ok) => ticket.Opened(attempt, ok);
@@ -283,7 +316,8 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
             _ticket = episodes.Open(episode);
             if (_ticket is null)
                 return false;
-            using var source = new ProgressiveMediaSource.Factory(RadioSources.Create(new EpisodeRequests(_ticket))!);
+            var requests = new EpisodeRequests(_ticket);
+            using var source = new ProgressiveMediaSource.Factory(episode.Video is null ? RadioSources.Create(requests)! : EpisodeSources.Create(requests)!);
             Lead.SetMediaSource(source.CreateMediaSource(item)!, position);
         }
         Lead.SetWakeMode(local ? C.WakeModeLocal : C.WakeModeNetwork);

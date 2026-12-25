@@ -22,8 +22,13 @@ public sealed class PodcastPlaybackTests
         public bool Local;
         public int Speed;
         public string? MediaId;
+        public VideoFailure? EpisodeFailure { get; set; }
+        public bool HasEpisodeChanged { get; set; }
+        public bool MayOpen { get; set; } = true;
         public bool OpenEpisode(Episode episode, long position, bool local)
         {
+            if (!MayOpen)
+                return false;
             MediaId = episode.MediaId;
             DurationMs = episode.Duration;
             PositionMs = position;
@@ -97,6 +102,38 @@ public sealed class PodcastPlaybackTests
         Assert.That((player.IsPlaying, engine.State.Sleep.Choice), Is.EqualTo((false, SleepChoice.Off)));
         await engine.WaitForPendingWritesAsync();
         Assert.That((await rig.Store.EpisodesAsync()).All(e => e.Played));
+    }
+
+    [Test]
+    public async Task APausedEpisodeGoesOnWhereItWasLeftOnAnotherDevice([Values] bool isMoved)
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var player = new Player();
+        var engine = Engine(rig, player);
+        rig.Store.ProgressTaken += episode =>
+        {
+            if (isMoved)
+                engine.EpisodeMoved(episode);
+        };
+        engine.StartEpisode((await rig.Store.EpisodesAsync()).Single());
+        player.PositionMs = 300_000;
+        engine.Pause();
+        await engine.WaitForPendingWritesAsync();
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(20));
+        var guid = rig.Library.Read(c => c.Scalar<string>("SELECT guid FROM podcast_episode"))!;
+        await rig.Store.TakeProgressAsync([new(Link, guid, 600_000, false, rig.Library.Time.GetUtcNow().ToUnixTimeMilliseconds())]);
+
+        // The news may not have come yet when the stream is closed; nothing was listened to meanwhile.
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        engine.SuspendEpisode();
+        await engine.WaitForPendingWritesAsync();
+
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Position, Is.EqualTo(600_000));
+        if (!isMoved)
+            return;
+        engine.Play();
+        Assert.That(player.PositionMs, Is.EqualTo(597_000));
     }
 
     [Test]
@@ -725,6 +762,160 @@ public sealed class PodcastPlaybackTests
         Assert.That(messages, Is.EqualTo(new[] { PlaybackMessageKind.EpisodeOffline, PlaybackMessageKind.EpisodeFailed }));
         var saved = (await rig.Store.EpisodesAsync()).Single();
         Assert.That((saved.Position, saved.Duration, saved.Played), Is.EqualTo((0L, 1900000L, false)));
+    }
+
+    [Test]
+    public async Task AChangedFileIsOpenedAnewAtItsTimeAndOnlyOnceAtOnePlace()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        var player = new Player();
+        var engine = Engine(rig, player);
+        var messages = new List<PlaybackMessage>();
+        engine.Message += (_, msg) => messages.Add(msg);
+        engine.StartEpisode(item);
+        player.PositionMs = 90000;
+        player.HasEpisodeChanged = true;
+        engine.OnPlayerError(PlaybackIssue.NetworkLost);
+        Assert.That((player.MediaId, player.PositionMs, player.IsPlaying, messages.Count), Is.EqualTo((item.MediaId, 90000L, true, 0)));
+        engine.OnPlayerError(PlaybackIssue.NetworkLost);
+        Assert.That((player.IsPlaying, messages.Count), Is.EqualTo((false, 1)));
+        await engine.WaitForPendingWritesAsync();
+    }
+
+    [Test]
+    public async Task AFileThatChangesAgainAfterItPlayedOnIsOpenedAnew()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        var player = new Player();
+        var engine = Engine(rig, player);
+        engine.StartEpisode(item);
+        player.PositionMs = 90000;
+        player.HasEpisodeChanged = true;
+        engine.OnPlayerError(PlaybackIssue.NetworkLost);
+        player.PositionMs = 95000;
+        engine.Tick();
+        player.PositionMs = 90000;
+        engine.OnPlayerError(PlaybackIssue.NetworkLost);
+        Assert.That((player.MediaId, player.IsPlaying), Is.EqualTo((item.MediaId, true)));
+        await engine.WaitForPendingWritesAsync();
+    }
+
+    [Test]
+    public async Task AnEpisodeOfARemovedSubscriptionIsNotOpenedAnew([Values] bool paused)
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        var player = new Player();
+        var engine = Engine(rig, player);
+        engine.StartEpisode(item);
+        await engine.WaitForPendingWritesAsync();
+        if (paused)
+            player.Pause();
+        await rig.Store.RemoveAsync(item.PodcastId);
+        engine.PodcastRemoved(item.PodcastId);
+        player.HasEpisodeChanged = true;
+        engine.OnPlayerError(PlaybackIssue.NetworkLost);
+        Assert.That((player.IsPlaying, player.MediaId, engine.State.Episode), Is.EqualTo((false, (string?)null, (Episode?)null)));
+        Assert.That(await engine.WaitForPendingWritesAsync());
+    }
+
+    [Test]
+    public async Task TheEndOfAnEpisodeBeforeTheNewsOfTheRemovalGoesOnToAnotherSubscription()
+    {
+        await using var rig = await CreateAsync();
+        rig.Http.Items = 3;
+        await rig.Refresh.SubscribeAsync(Link);
+        await rig.Refresh.SubscribeAsync(Link + "/other");
+        var shows = (await rig.Store.EpisodesAsync()).GroupBy(item => item.PodcastId).Select(show => show.ToList()).ToList();
+        var player = new Player();
+        var engine = Engine(rig, player);
+        engine.StartEpisode(shows[0][0], [.. shows[0].Skip(1), shows[1][0]]);
+        await engine.WaitForPendingWritesAsync();
+        await rig.Store.RemoveAsync(shows[0][0].PodcastId);
+        engine.OnEnded();
+        Assert.That((player.IsPlaying, player.MediaId), Is.EqualTo((true, shows[1][0].MediaId)));
+        engine.PodcastRemoved(shows[0][0].PodcastId);
+        Assert.That((player.IsPlaying, player.MediaId), Is.EqualTo((true, shows[1][0].MediaId)));
+        Assert.That(await engine.WaitForPendingWritesAsync());
+    }
+
+    [Test]
+    public async Task AStreamOfAClosedAppIsOpenedAtItsPlaceByTheNextPress()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        var player = new Player();
+        var engine = Engine(rig, player);
+        engine.StartEpisode(item);
+        player.PositionMs = 90000;
+        engine.Pause();
+        engine.SuspendEpisode();
+        Assert.That((player.MediaId, engine.State.Episode?.Id), Is.EqualTo(((string?)null, item.Id)));
+        engine.Play();
+        Assert.That((player.MediaId, player.PositionMs, player.IsPlaying), Is.EqualTo((item.MediaId, 90000L, true)));
+        await engine.WaitForPendingWritesAsync();
+    }
+
+    [Test]
+    public async Task AnEpisodeOfARemovedSubscriptionPlaysToItsEndAndNothingFollows()
+    {
+        await using var rig = await CreateAsync();
+        rig.Http.Items = 3;
+        await rig.Refresh.SubscribeAsync(Link);
+        var items = await rig.Store.EpisodesAsync();
+        var player = new Player();
+        var engine = Engine(rig, player);
+        engine.StartEpisode(items[0], items.Skip(1));
+        await engine.WaitForPendingWritesAsync();
+        await rig.Store.RemoveAsync(items[0].PodcastId);
+        engine.PodcastRemoved(items[0].PodcastId);
+        Assert.That((player.IsPlaying, player.MediaId), Is.EqualTo((true, items[0].MediaId)));
+        engine.OnEnded();
+        Assert.That((player.IsPlaying, player.MediaId, engine.State.Episode), Is.EqualTo((false, (string?)null, (Episode?)null)));
+        Assert.That(await engine.WaitForPendingWritesAsync());
+    }
+
+    [Test]
+    public async Task AVideoThatYouTubeRefusesSaysWhyAndSwitchingYouTubeOffEndsVideosOnly()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var ordinary = (await rig.Store.EpisodesAsync()).Single();
+        _ = new FakeTube(rig, videos: 1);
+        await rig.Refresh.SubscribeAsync(FakeTube.Page);
+        var video = (await rig.Store.EpisodesAsync()).Single(item => item.Video is not null);
+        var player = new Player();
+        var engine = Engine(rig, player);
+        var messages = new List<PlaybackMessage>();
+        engine.Message += (_, msg) => messages.Add(msg);
+
+        engine.StartEpisode(video);
+        player.EpisodeFailure = VideoFailure.AgeRestricted;
+        engine.OnPlayerError(PlaybackIssue.DecodeFailed);
+        player.EpisodeFailure = null;
+        // Switched off, YouTube gives no ticket for the stream.
+        player.MayOpen = false;
+        engine.StartEpisode(video);
+        player.MayOpen = true;
+        Assert.That(messages.Select(message => message.Kind), Is.EqualTo(new[] { PlaybackMessageKind.VideoAgeRestricted, PlaybackMessageKind.VideosOff }));
+        Assert.That(messages.Select(PocketMusic.Texts.PlaybackTexts.Notice),
+            Is.EqualTo(new[] { "YouTube даёт это видео только взрослым со входом в аккаунт", "YouTube выключен в «Источниках»" }));
+
+        // The owner switches YouTube off while something plays.
+        engine.StartEpisode(video);
+        engine.RevokePodcasts(videosOnly: true);
+        Assert.That((player.IsPlaying, engine.State.Episode), Is.EqualTo((false, (Episode?)null)));
+        engine.StartEpisode(ordinary);
+        engine.RevokePodcasts(videosOnly: true);
+        Assert.That(player.IsPlaying);
+        Assert.That(messages, Has.Count.EqualTo(2));
+        await engine.WaitForPendingWritesAsync();
     }
 
     private sealed class StalledAudio : MemoryStream

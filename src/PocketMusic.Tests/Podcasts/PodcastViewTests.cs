@@ -90,7 +90,7 @@ public sealed class PodcastViewTests
         using var scene = new PodcastScene(rig, new PodcastsRef());
         Assert.That(scene.All<TextBlock>().Select(t => t.Text), Does.Not.Contain(PodcastConsent.Explanation));
         scene.Click(scene.Get<Button>("PodcastEnable"));
-        Assert.That(scene.Get<TextBlock>("PodcastConsentSheet").Text, Does.Contain("счётчиков").And.Contains("адрес телефона"));
+        Assert.That(scene.Get<TextBlock>("PodcastConsentSheet").Text, Does.Contain("счётчиков").And.Contains("сетевой адрес"));
         Assert.That(rig.Services.Podcasts.Enabled, Is.False);
         scene.Click(scene.Get<Button>("PodcastConsentAccept"));
         scene.Wait(() => rig.Services.Podcasts.Enabled && !rig.Model.Busy && scene.All<SettingsRow>().Any(r => r.Name == "PodcastLink"));
@@ -238,6 +238,58 @@ public sealed class PodcastViewTests
         Assert.That(scene.Get<ItemRow>("PodcastEpisode"), Is.SameAs(row));
         await rig.Model.RunAsync(_ => throw new InvalidDataException(), "Не удалось прочитать файл OPML");
         Assert.That(rig.Model.Message, Is.EqualTo("Не удалось прочитать файл OPML"));
+    }
+
+    [AvaloniaTest]
+    public async Task AnActionLeavesTheListWhereItIs()
+    {
+        await using var rig = await CreateAsync();
+        var about = string.Concat(Enumerable.Repeat("Длинное описание подкаста. ", 60));
+        rig.Http.Handler = (_, _) => Task.FromResult(Reply(System.Text.Encoding.UTF8.GetBytes(
+            System.Text.Encoding.UTF8.GetString(Feed(30)).Replace("<item><title>Эпизод 0<", $"<description>{about}</description><item><title>Эпизод 0<", StringComparison.Ordinal))));
+        await rig.Refresh.SubscribeAsync(Link);
+        using var scene = new PodcastScene(rig, new PodcastRef((await rig.Store.ShowsAsync()).Single().Id));
+        var scroll = scene.Get<ListBox>("PodcastRows").GetVisualDescendants().OfType<ScrollViewer>().First();
+        for (var i = 0; i < 40 && !(scene.All<ItemRow>().FirstOrDefault(r => r.Name == "PodcastEpisode") is { } first && Top(first) < 300); i++)
+        {
+            scroll.Offset += new Avalonia.Vector(0, 50);
+            scene.Pump();
+        }
+        var row = scene.Get<ItemRow>("PodcastEpisode");
+        var top = Top(row);
+
+        await rig.Model.RunAsync(_ => Task.CompletedTask, "");
+        scene.Pump();
+
+        Assert.That(scene.Get<ItemRow>("PodcastEpisode"), Is.SameAs(row));
+        Assert.That(Top(row), Is.EqualTo(top).Within(0.5));
+
+        // A download that ends changes one row and moves nothing.
+        await rig.Downloads.EnqueueAsync(rig.Model.Episodes.OrderByDescending(e => e.Published).Skip(1).First());
+        scene.Wait(() => scene.All<ItemRow>().Any(r => AutomationProperties.GetName(r.Surface)?.Contains("В загрузках") == true));
+        Assert.That(Top(row), Is.EqualTo(top).Within(0.5));
+
+        double Top(ItemRow item) => Avalonia.VisualExtensions.TranslatePoint(item, default, scene.Window)!.Value.Y;
+    }
+
+    [AvaloniaTest]
+    public async Task TheAutomaticSwitchTurnsThereAndBackAndItsTextStandsUnderTheOthers()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        using var scene = new PodcastScene(rig, new PodcastRef((await rig.Store.ShowsAsync()).Single().Id));
+        foreach (var expected in new[] { true, false, true })
+        {
+            scene.Click((Button)scene.Get<SettingsRow>("PodcastAutomatic").FocusTarget);
+            scene.Wait(() => !rig.Model.Busy);
+            Assert.That((await rig.Store.ShowsAsync()).Single().Automatic, Is.EqualTo(expected));
+            Assert.That(scene.Get<SettingsRow>("PodcastAutomatic").IsOn, Is.EqualTo(expected));
+        }
+        foreach (var name in new[] { "PodcastAutomatic", "PodcastRemove" })
+        {
+            var text = scene.Get<SettingsRow>(name).GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible);
+            Assert.That(Avalonia.VisualExtensions.TranslatePoint(text, default, scene.Window)!.Value.X, Is.EqualTo(16).Within(0.5), name);
+        }
     }
 
     [AvaloniaTest]

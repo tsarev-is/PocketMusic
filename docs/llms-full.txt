@@ -9,7 +9,7 @@ Music player for Android
 
 Pocket Music plays your collection, finds and downloads the songs you are missing, and makes mixes and radio to your taste by itself. No subscription, no ads and no cloud: your listening history never leaves the phone.
 
-Download APKHow to installVersion 0.21.0 · 22 December 2026 · Android 14 or newer, arm64
+Download APKHow to installVersion 0.22.0 · 25 December 2026 · Android 14 or newer, arm64
 
 - Free
 
@@ -142,6 +142,11 @@ Quality | Whatever the service decides | You choose the copy, up to FLAC
 
 The app is updated often and offers a new version by itself. See all changes
 
+### Version 0.22.0
+
+25 December 2026
+- A desktop client for Linux and Windows.
+- The desktop client is made for a computer: a sidebar with your playlists that can be collapsed, a bar at the bottom with everything about what plays, the queue as a column beside the page, the lyrics beside the cover, menus at the pointer, and a window that stays in the tray while the music goes on.
 ### Version 0.21.0
 
 22 December 2026
@@ -152,10 +157,6 @@ The app is updated often and offers a new version by itself. See all changes
 17 December 2026
 - “Quick setup”: Soulseek (a free name and a password are enough for a new account), better quality, Wi-Fi and battery on one page, and all of it can be skipped.
 - “Library health” shows whether names, covers and album folders are in order: green when they are, yellow with “Tidy now” when something can be done, or “Turn on” when “Tidy names and covers” is off.
-### Version 0.19.3
-
-16 December 2026
-- After the language of the app is switched, “Now Playing” names the current queue in the new language: “Playing from “Tracks”” no longer stays in the old one.
 
 ### Frequent questions
 
@@ -181,7 +182,7 @@ All questions and answers
 
 Download Pocket Music, bring your history from Spotify or YouTube Music, and the app starts building mixes to your taste.
 
-Download APKHow to installVersion 0.21.0 · 22 December 2026 · Android 14 or newer, arm64
+Download APKHow to installVersion 0.22.0 · 25 December 2026 · Android 14 or newer, arm64
 
 ## Pocket Music questions and answers
 
@@ -417,7 +418,7 @@ Pocket Music is distributed through GitHub, not Google Play: the store does not 
 
 ### Install
 
-- Download the APK. Open this site on your phone and press Download APK. You get a file like PocketMusic-0.21.0.apk.
+- Download the APK. Open this site on your phone and press Download APK. You get a file like PocketMusic-0.22.0.apk.
 
 - Open the file. Tap the download notification, or find the file in the Files app, in Downloads.
 
@@ -505,11 +506,11 @@ Radio and mixes include tracks that are not in your collection yet. They play fr
 
 ### How to steer recommendations
 
-- More like this and Less like this in the player move your lists the way you want.
+- The heart in the player tells the app what you love.
 
-- Never play removes a track, an artist or a style from everything the app picks by itself.
+- Don't recommend this, the last item in the menu of a track, stops the app from suggesting it and lowers what is like it.
 
-- Why this track explains where a song came from.
+- Exclude artist, just above it, removes the artist from everything the app picks by itself.
 
 - The Recommendations settings hold the share of familiar and new music (70 to 30 by default), languages, years, vocals and a profile reset.
 
@@ -703,7 +704,7 @@ Collection search works offline and looks through artists, albums, tracks and ly
 
 ### Tags, covers and library health
 
-In Track info you can Edit tags and Choose cover. Downloaded tracks are checked against MusicBrainz automatically.
+In Track info you can Edit tags and Choose cover. Downloaded tracks are checked against MusicBrainz automatically. A song downloaded from YouTube Music as a single joins its album when the library has the other songs of it, and this can be reverted in Library health.
 
 Library health (Settings, More) lists what is worth fixing:
 

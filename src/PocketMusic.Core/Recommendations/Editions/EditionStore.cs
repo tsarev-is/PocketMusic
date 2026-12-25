@@ -28,6 +28,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// How long editions of «Сейчас подходит» are kept, and how long a mix without an edition in the last run shows its last one.
     /// </summary>
     internal const int KeptSlotDays = 14;
+    private const int MaxDaysAhead = 8;
 
     private readonly Lock _zoneLock = new();
     private (TimeZoneInfo Zone, Task Done)? _followed;
@@ -403,6 +404,13 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
                 issues.Add(Write(c, draft, now));
             }
 
+            if (replace)
+            {
+                // Also the mixes that stay: together with the new ones they are another run than the one that came from a paired device.
+                c.Execute("UPDATE generated_issue SET remade = 1, made = NULL WHERE generator = @list AND issue_date = @day",
+                    ("@list", list.Generator), ("@day", EditionSchedule.Key(list, at)));
+            }
+
             if (replaced is not null)
             {
                 c.Execute("UPDATE generated_issue SET replaced_json = @replaced WHERE id = @id", ("@replaced", replaced), ("@id", issues[0]));
@@ -427,6 +435,83 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         }
 
         return written;
+    }
+
+    /// <summary>
+    /// Takes over a run of a list a paired device has made, in the place of the own one of that day.
+    /// </summary>
+    /// <param name="list">
+    /// The list.
+    /// </param>
+    /// <param name="day">
+    /// The date of the run.
+    /// </param>
+    /// <param name="chosen">
+    /// The editions of the run.
+    /// </param>
+    /// <param name="made">
+    /// Where and when it was made.
+    /// </param>
+    /// <param name="remade">
+    /// Whether the owner had it made anew.
+    /// </param>
+    /// <param name="seen">
+    /// Whether the owner has looked at it.
+    /// </param>
+    /// <param name="wins">
+    /// Tells, while nothing else is written, whether it wins over the run that is here now.
+    /// </param>
+    /// <returns>
+    /// Whether it was taken: not when what is hidden or disliked here leaves too little of it.
+    /// </returns>
+    internal async Task<bool> TakeAsync(EditionList list, string day, IReadOnlyList<EditionDraft> chosen, string made, bool remade, bool seen, Func<SqliteConnection, bool> wins)
+    {
+        // Lists are made some hours ahead. One of a day far from now would also push out the ones that are here.
+        var local = Local;
+        if (chosen.Count == 0 || chosen.Any(d => EditionSchedule.Key(list, d.At) != day) || chosen.All(d => d.Rows.Count == 0) || chosen[0].At > local.AddDays(MaxDaysAhead))
+            return false;
+        await ReadyAsync(default).ConfigureAwait(false);
+        var taken = await writer.ExecuteAsync(c =>
+        {
+            var drafts = Present(c, chosen);
+            if (drafts.Length < chosen.Count || !wins(c))
+                return false;
+            var former = c.Query("SELECT id, playlist_id FROM generated_issue WHERE generator = @list AND issue_date = @day", r => (Id: r.GetInt64(0), Playlist: r.GetInt64OrNull(1)),
+                ("@list", list.Generator), ("@day", day));
+            RemovePlaylists(c, former.Where(f => f.Playlist is not null).Select(f => (f.Id, f.Playlist!.Value)));
+            c.Execute("DELETE FROM generated_issue WHERE generator = @list AND issue_date = @day", ("@list", list.Generator), ("@day", day));
+            var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+            foreach (var draft in drafts)
+            {
+                c.Execute("UPDATE generated_issue SET made = @made, remade = @remade, seen_at = @seen WHERE id = @id",
+                    ("@made", made), ("@remade", remade), ("@seen", seen ? now : null), ("@id", Write(c, draft, now)));
+            }
+
+            Compact(c, list, chosen[0].At < local ? chosen[0].At : local);
+            return true;
+        }).ConfigureAwait(false);
+        if (taken)
+            Changed?.Invoke();
+        return taken;
+    }
+
+    /// <summary>
+    /// Marks a run as looked at on a paired device.
+    /// </summary>
+    /// <param name="generator">
+    /// The list.
+    /// </param>
+    /// <param name="day">
+    /// The date of the run.
+    /// </param>
+    /// <returns>
+    /// A task that ends when it is written.
+    /// </returns>
+    internal async Task SeenAsync(string generator, string day)
+    {
+        if (await writer.ExecuteAsync(c => c.Execute("UPDATE generated_issue SET seen_at = @now WHERE generator = @list AND issue_date = @day AND seen_at IS NULL AND state = 'ready'",
+            ("@now", clock.GetUtcNow().ToUnixTimeMilliseconds()), ("@list", generator), ("@day", day))).ConfigureAwait(false) > 0)
+            Changed?.Invoke();
     }
 
     // Outlives the editions themselves: they are deleted after a while, and an empty one says nothing to anybody.
@@ -590,11 +675,13 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         var (list, parameters) = Sql.InList(chosen.Concat(network.Values.Select(t => t.OwnedTrackId).OfType<long>()).Where(id => !NetworkTrackIds.IsNetwork(id)).Distinct().ToArray());
         var local = connection.Query($"SELECT track_id FROM v_track_status WHERE status <> 'hidden' AND track_id IN {list}", r => r.GetInt64(0), parameters).ToHashSet();
         var disliked = Dislikes.Tracks(connection);
-        return [.. drafts.Select(draft => (Draft: draft, Rows: draft.Rows.Where(r => r.Entry.TrackId is not { } id || Shows(id, OutAt(draft))).ToArray()))
+        var excluded = ExcludedArtists.Tracks(connection);
+        var artists = ExcludedArtists.Read(connection);
+        return [.. drafts.Select(draft => (Draft: draft, Rows: draft.Rows.Where(r => r.Entry.TrackId is { } id ? Shows(id, OutAt(draft)) : r.Offer is not { } offer || !artists.Has(offer)).ToArray()))
             .Where(d => d.Rows.Length == d.Draft.Rows.Count || d.Rows.Length >= (d.Draft.List == EditionCatalog.Mix ? EditionGenerators.MixMinimum : 1))
             .Select(d => d.Draft with { Rows = d.Rows })];
 
-        bool Shows(long id, long outAt) => !(disliked.TryGetValue(id, out var said) && said < outAt) &&
+        bool Shows(long id, long outAt) => !(disliked.TryGetValue(id, out var said) && said < outAt) && !(excluded.TryGetValue(id, out said) && said < outAt) &&
             (!NetworkTrackIds.IsNetwork(id) ? local.Contains(id) : network.TryGetValue(id, out var track) && (track.OwnedTrackId is { } own ? local.Contains(own) : !track.Refused));
     }
 
@@ -886,9 +973,8 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
 
         var items = connection.Query(
             $"""
-            SELECT i.pos, coalesce(i.track_id, n.owned_track_id), i.reason_json, i.offer_id, i.offer_json, {OfferColumns}, i.network_track_id, i.network_json, -n.num, coalesce({NetworkTracks.NetworkTrackTable.Never}, 0) FROM generated_issue_item i
+            SELECT i.pos, coalesce(i.track_id, n.owned_track_id), i.reason_json, i.offer_id, i.offer_json, {OfferColumns}, i.network_track_id, i.network_json, -n.num, coalesce(n.refused, 0) FROM generated_issue_item i
             LEFT JOIN release_offer o ON o.id = i.offer_id LEFT JOIN network_track n ON n.id = i.network_track_id
-            LEFT JOIN network_artist na ON na.num = n.artist_num LEFT JOIN artist la ON la.id = na.artist_id AND la.kind = 'normal'
             WHERE i.issue_id = @id ORDER BY i.pos
             """,
             r => (Position: r.GetInt32(0), Track: r.GetInt64OrNull(1), Reason: Explanation.FromJson(r.GetStringOrNull(2)),
@@ -921,12 +1007,22 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             }
         }
 
-        // What was disliked before the edition came out is not offered in it: a mix of the morning may have been made before the answer.
+        // What was disliked or excluded before the edition came out is not offered in it: a mix of the morning may have been made before the answer.
         var disliked = Dislikes.Tracks(connection);
         if (disliked.Count > 0)
         {
             rows = [.. rows.Where(row => row.TrackId is not { } id || !disliked.TryGetValue(id, out var said) || said >= head[0].OutAt)
                 .Select(row => row.TrackId is { } id && disliked.ContainsKey(id) ? row with { Disliked = true } : row)];
+        }
+
+        var artists = ExcludedArtists.Read(connection);
+        if (!artists.IsEmpty)
+        {
+            var excluded = ExcludedArtists.Tracks(connection);
+            long? ExcludedAt(EditionRow row) => row.TrackId is { } id ? excluded.TryGetValue(id, out var at) ? at : null
+                : row.Offer is { } offer ? artists.Of(offer).Select(artist => (long?)artist.At).Min() : null;
+            rows = [.. rows.Select(row => (Row: row, At: ExcludedAt(row))).Where(r => r.At is not { } at || at >= head[0].OutAt)
+                .Select(r => r.At is null ? r.Row : r.Row with { Excluded = true })];
         }
 
         var at = EditionSchedule.ParseKey(list, head[0].Day);

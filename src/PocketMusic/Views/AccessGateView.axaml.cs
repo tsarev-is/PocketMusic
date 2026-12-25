@@ -9,6 +9,12 @@ public partial class AccessGateView : UserControl
     public AccessGateView()
     {
         InitializeComponent();
+
+        // The text and the button stay a readable column in a wide window.
+        if (!HostFeatures.Current.IsPhone && Content is Control column)
+        {
+            column.MaxWidth = 560;
+        }
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)

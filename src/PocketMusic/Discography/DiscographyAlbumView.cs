@@ -452,18 +452,34 @@ internal sealed partial class DiscographyAlbumView : Grid
             .Where(s => s is not null)));
         _picture.Art.Fallback = Placeholder(edition);
         _picture.Set(_model.Cover);
-        AlbumHeading.Add(_body, _picture.Art, edition.Title, edition.Artist, metadata, null);
+        // On a computer everything about the album and what can be done with it stands beside its picture.
+        var details = _body;
+        if (HostFeatures.Current.IsPhone)
+        {
+            AlbumHeading.Add(_body, _picture.Art, edition.Title, edition.Artist, metadata, null);
+        }
+        else
+        {
+            (_picture.Art.Parent as Panel)?.Children.Remove(_picture.Art);
+            (_actions.Parent as Panel)?.Children.Remove(_actions);
+            var heading = new PictureHeading(_picture.Art) { Margin = new Thickness(0, 0, 0, 16) };
+            details = heading.Details;
+            details.Spacing = 8;
+            AlbumHeading.Add(details, null, edition.Title, edition.Artist, metadata, null);
+            _body.Children.Add(heading);
+        }
+
         if (edition.Source == SourceIds.Bandcamp)
         {
             var available = edition.Tracks.Count(track => track.StreamAvailable == true);
-            _body.Children.Add(Ui.Text($"Bandcamp · MP3 128 · {available}/{edition.Tracks.Count}", "Subhead"));
+            details.Children.Add(Ui.Text($"Bandcamp · MP3 128 · {available}/{edition.Tracks.Count}", "Subhead"));
             if (edition.FreeArchive)
-                _body.Children.Add(Ui.Paragraph(OnlineSearchTexts.BandcampFree));
+                details.Children.Add(Ui.Paragraph(OnlineSearchTexts.BandcampFree));
             if ((edition.FreeArchive || available < edition.Tracks.Count) && edition.SourceUrl is { } address)
             {
                 var open = Ui.Button(OnlineSearchTexts.OpenBandcamp, () => _pages.OpenSource(address), "secondary");
                 open.Name = "OpenBandcamp";
-                _body.Children.Add(open);
+                details.Children.Add(open);
             }
         }
         if (edition.Source == Core.Sources.SoundCloud.SoundCloudParser.SourceName && edition.SourceUrl is { } page)
@@ -471,11 +487,11 @@ internal sealed partial class DiscographyAlbumView : Grid
             // The rows play and download in the app; only this button leads to the site.
             var open = Ui.Button(OnlineSearchTexts.OpenInSoundCloud, () => _pages.OpenSource(page), "secondary");
             open.Name = "OpenSoundCloud";
-            _body.Children.Add(open);
+            details.Children.Add(open);
         }
         if (_model.Editions.Count > 1)
-            _body.Children.Add(Ui.Button(Strings.Discography_ChangeEdition, ShowEditions, "secondary"));
-        _body.Children.Add(_actions);
+            details.Children.Add(Ui.Button(Strings.Discography_ChangeEdition, ShowEditions, "secondary"));
+        details.Children.Add(_actions);
         UpdatePresence(edition, presence);
         _rows.SetRows(TrackRows(edition).ToList());
         _body.Children.Add(_rows);
@@ -527,8 +543,11 @@ internal sealed partial class DiscographyAlbumView : Grid
                             : new(_model.Target.Release, edition, presence.Tracks.Count > 0)], true, () => { _completing = true; _summarized = _model.Job?.Id; });
             }, "primary");
             _download.Name = "DownloadAlbum";
-            _actions.Children.Add(_download);
-            _actions.Children.Add(Ui.Button(OnlineSearchTexts.AddToWishlist, () => _ = _pages.WishAsync(edition), "secondary"));
+            var wish = Ui.Button(OnlineSearchTexts.AddToWishlist, () => _ = _pages.WishAsync(edition), "secondary");
+            if (HostFeatures.Current.IsPhone)
+                _actions.Children.AddRange([_download, wish]);
+            else
+                _actions.Children.Add(new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _download, wish } });
         }
     }
 

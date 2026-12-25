@@ -46,7 +46,7 @@ internal sealed class AboutSettingsView : SettingsPageView
         update.PlaceValueBelowLabel = true;
         var automatic = Toggle(Strings.Updates_Automatic, () => updates.Automatic = !updates.Automatic);
         automatic.Name = "AppUpdateAutomatic";
-        automatic.Description = Strings.Updates_AutomaticHint;
+        automatic.Description = HostFeatures.Current.IsPhone ? Strings.Updates_AutomaticHint : Strings.Updates_AutomaticHintComputer;
         void Render()
         {
             update.Value = updates.Status;

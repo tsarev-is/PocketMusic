@@ -65,6 +65,18 @@ public interface ILibraryScanner
     Task<ScanResult> RequestScanAsync(ScanScope scope);
 
     /// <summary>
+    /// Computes the hashes an interrupted scan left out for the files of a few tracks: without one a file in the trash cannot be told from another
+    /// that takes its place. The files of a large selection wait for the next scan.
+    /// </summary>
+    /// <param name="trackIds">
+    /// The tracks.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the files were read.
+    /// </returns>
+    Task NameFilesAsync(IReadOnlyList<long> trackIds) => Task.CompletedTask;
+
+    /// <summary>
     /// Asks for a scan of the folder of <paramref name="path"/>.
     /// </summary>
     /// <param name="path">
@@ -105,6 +117,9 @@ public sealed record ScannerOptions
 /// <inheritdoc cref="ILibraryScanner" />
 public sealed class LibraryScanner : ILibraryScanner, IDisposable
 {
+    // The files of this many songs are read when the owner sends them to the trash at once; more would hold up the screen.
+    private const int MostNamedAtOnce = 50;
+
     // Each portion is one transaction: what the user does meanwhile must not wait long for it.
     private const int CreditsPortion = 50;
     private const long MaxCoverBytes = 20 * 1024 * 1024;
@@ -452,7 +467,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             return new ScanResult(skip);
         }
 
-        var libraryRoot = Path.GetFullPath(CollectionPaths.Library(_storage.CollectionRoot)).TrimEnd(Path.DirectorySeparatorChar);
+        var libraryRoot = Path.GetFullPath(_storage.LibraryRoot).TrimEnd(Path.DirectorySeparatorChar);
         if (!_files.DirectoryExists(libraryRoot))
         {
             return new ScanResult(ScanSkipReason.LibraryUnavailable);
@@ -536,6 +551,12 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             .DistinctBy(f => f.Id)
             .GroupBy(f => f.Size)
             .ToDictionary(g => g.Key, g => g.ToList());
+
+        // Changed files of tracks in the trash: only their bytes tell the file that was sent there from another one.
+        var trashed = toRead.Exists(snapshot.ContainsKey)
+            ? (await database.ReadAsync(c => c.Query(
+                "SELECT tf.file_id FROM track t JOIN track_file tf ON tf.track_id = t.id WHERE t.state = 'trashed'", r => r.GetInt64(0)), cancellationToken).ConfigureAwait(false)).ToHashSet()
+            : [];
 
         try
         {
@@ -640,6 +661,11 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                             vanished.Remove(match.Id);
                             replaces = match.Id;
                         }
+                    }
+
+                    if (sha is null && atPath is { Sha256: { } before } && atPath.Size == item.Entry.Size && trashed.Contains(atPath.Id) && TryHash(item.Path) == before)
+                    {
+                        sha = before;
                     }
 
                     if (item.Tags!.Artwork is { } artwork)
@@ -889,6 +915,33 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             if (tracks.Count > 0) _events.Raise(new LibraryChange(tracks, LibraryChangeKind.Updated));
         }
         return count;
+    }
+
+    /// <inheritdoc />
+    public async Task NameFilesAsync(IReadOnlyList<long> trackIds)
+    {
+        if (trackIds.Count is 0 or > MostNamedAtOnce)
+        {
+            return;
+        }
+
+        var (list, parameters) = Sql.InList(trackIds);
+        var files = await _writer.Database.ReadAsync(c => c.Query(
+            $"""
+            SELECT DISTINCT f.id, f.path, f.size, f.mtime FROM track_file tf JOIN file f ON f.id = tf.file_id
+            WHERE tf.track_id IN {list} AND f.sha256 IS NULL AND f.publish_state = 'published'
+            """, r => (Id: r.GetInt64(0), Path: r.GetString(1), Stamp: new FileStamp(r.GetInt64(2), r.GetInt64(3))), parameters)).ConfigureAwait(false);
+        foreach (var file in files)
+        {
+            try
+            {
+                await ScannedBytes.NameAsync(_writer, _events, _files, _tags, _time, file.Id, file.Path, file.Stamp, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogDebug(exception, $"Hashing failed, the hash stays empty: {file.Path}");
+            }
+        }
     }
 
     private async Task HashPassAsync(IReadOnlyList<string> roots, bool isFirstScan, CancellationToken cancellationToken)
@@ -1358,7 +1411,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         if (!_files.DirectoryExists(inbox))
         {
             // The whole Inbox was deleted: its rows go only when the volume is there and readable, never on a storage that went away.
-            if (_storage.HasCollectionAccess && _files.DirectoryExists(Path.GetFullPath(CollectionPaths.Library(_storage.CollectionRoot))))
+            if (_storage.HasCollectionAccess && _files.DirectoryExists(Path.GetFullPath(_storage.LibraryRoot)))
             {
                 var inboxPrefix = inbox + Path.DirectorySeparatorChar;
                 await _writer.ExecuteAsync(c => c.Execute(

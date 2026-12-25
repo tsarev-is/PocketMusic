@@ -4,6 +4,8 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace PocketMusic.DesignSystem.Controls;
@@ -21,6 +23,24 @@ public sealed class SheetHost : Grid
     private double systemInset;
     private double keyboardInset;
     private Thickness safeArea;
+
+    // Where the pointer was pressed last: a menu of a computer opens there. A key in between means there is no such place.
+    private Point? pointer;
+    private const double MenuWidth = 320;
+    private const double DialogWidth = 560;
+    private const double PanelWidth = 400;
+    private const double EdgeGap = 8;
+
+    /// <summary>
+    /// Gets a value indicating whether the host is a column of the page itself: its sheet fills it, and the rest of the window
+    /// stays in reach.
+    /// </summary>
+    internal bool IsDocked { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether sheets are menus, windows and columns of a computer here, not sheets at the bottom edge.
+    /// </summary>
+    internal bool Floats => IsDocked || !HostFeatures.Current.IsPhone && Bounds.Width >= Shell.ShellView.WideFrom;
 
     /// <summary>
     /// Gets or sets the content displayed beneath the modal layer.
@@ -58,6 +78,12 @@ public sealed class SheetHost : Grid
     public SheetHost()
     {
         Children.Add(background);
+        if (!HostFeatures.Current.IsPhone)
+        {
+            AddHandler(PointerPressedEvent, (_, e) => pointer = e.GetPosition(this), RoutingStrategies.Tunnel, handledEventsToo: true);
+            AddHandler(KeyDownEvent, (_, _) => pointer = null, RoutingStrategies.Tunnel, handledEventsToo: true);
+        }
+
         SizeChanged += (_, _) => Fit();
         AttachedToVisualTree += (_, _) =>
         {
@@ -86,6 +112,11 @@ public sealed class SheetHost : Grid
     private void Fit()
     {
         if (sheet == null) return;
+        if (sheet.IsFloating)
+        {
+            FitFloating(sheet);
+            return;
+        }
 
         // The keyboard lifts the sheet. The navigation bar does not: the surface of the sheet reaches the bottom edge of the
         // window and the inset is padding inside it, so no band of the shade shows under the sheet. Unless the app asked to draw
@@ -104,6 +135,52 @@ public sealed class SheetHost : Grid
         sheet.MaxHeight = Math.Min(sheet.MaxHeight, Math.Max(0, Bounds.Height - keyboard - topInset));
     }
 
+    private void FitFloating(BottomSheet shown)
+    {
+        var height = Math.Max(0, Bounds.Height - 2 * EdgeGap);
+        if (IsDocked || shown.Kind == SheetKind.Panel)
+        {
+            shown.HorizontalAlignment = IsDocked ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+            shown.VerticalAlignment = VerticalAlignment.Stretch;
+            shown.Width = IsDocked ? double.NaN : PanelWidth;
+            shown.MaxWidth = double.PositiveInfinity;
+            shown.Padding = new Thickness(BottomSheet.Inset);
+            return;
+        }
+
+        if (shown.Kind == SheetKind.Dialog)
+        {
+            shown.HorizontalAlignment = HorizontalAlignment.Center;
+            shown.VerticalAlignment = VerticalAlignment.Center;
+            shown.Width = Math.Min(DialogWidth, Math.Max(0, Bounds.Width - 2 * EdgeGap));
+            shown.MaxHeight = Bounds.Height * .85;
+            shown.Padding = new Thickness(24, 20);
+            return;
+        }
+
+        shown.HorizontalAlignment = HorizontalAlignment.Left;
+        shown.VerticalAlignment = VerticalAlignment.Top;
+        shown.Width = MenuWidth;
+        shown.MaxHeight = height;
+        shown.Padding = new Thickness(BottomSheet.Inset, 10, BottomSheet.Inset, 6);
+        shown.Margin = default;
+        shown.Measure(new Size(Bounds.Width, height));
+        var size = shown.DesiredSize;
+        var at = menuAt ?? new Point((Bounds.Width - size.Width) / 2, (Bounds.Height - size.Height) / 2);
+        // Down and to the right of the pointer, as everywhere on a computer; up or to the left of it where there is no room.
+        var x = at.X + size.Width + EdgeGap > Bounds.Width ? at.X - size.Width : at.X;
+        var y = at.Y + size.Height + EdgeGap > Bounds.Height ? at.Y - size.Height : at.Y;
+        shown.Margin = new Thickness(
+            Math.Clamp(x, EdgeGap, Math.Max(EdgeGap, Bounds.Width - size.Width - EdgeGap)),
+            Math.Clamp(y, EdgeGap, Math.Max(EdgeGap, Bounds.Height - size.Height - EdgeGap)), 0, 0);
+    }
+
+    private Point? menuAt;
+
+    // A menu asked for with a key opens under the control that has the focus.
+    private Point? MenuPlace() => pointer ?? (invoker is Visual { Bounds.Height: > 0 } visual
+        ? visual.TranslatePoint(new Point(0, visual.Bounds.Height), this) : null);
+
     /// <summary>
     /// Opens the sheet and remembers the invoking element for focus restoration.
     /// </summary>
@@ -112,9 +189,17 @@ public sealed class SheetHost : Grid
         if (IsOpen && !TryCloseTop()) return;
         invoker = source ?? top?.FocusManager?.GetFocusedElement() as InputElement;
         sheet = value;
+        if (Floats)
+        {
+            menuAt = MenuPlace();
+            sheet.Float();
+        }
+
         background.IsHitTestVisible = false;
         AutomationProperties.SetAccessibilityView(background, AccessibilityView.Raw);
-        var shade = new Border { Background = new SolidColorBrush(Color.FromArgb(128, 0, 0, 0)) };
+        // A menu leaves the page as bright as it was; only what takes the owner away from the page dims it.
+        var dims = !IsDocked && !(sheet.IsFloating && sheet.Kind == SheetKind.Menu);
+        var shade = new Border { Background = dims ? new SolidColorBrush(Color.FromArgb(128, 0, 0, 0)) : Brushes.Transparent };
         shade.PointerPressed += (_, e) => { e.Handled = true; TryCloseTop(); };
         overlay = new Grid { Children = { shade, sheet } };
         // A touch on the shade closes the sheet when the finger lifts. A back gesture that starts over the shade belongs to the
@@ -135,11 +220,11 @@ public sealed class SheetHost : Grid
         sheet.DismissRequested += Close;
         Fit();
         UpdateAccessibleChildren();
-        sheet.Header.Focus();
+        (sheet.Header.IsVisible ? sheet.Header : sheet).Focus();
         sheet.UpdateLayout();
         var duration = Ui.Animations ? Motion.Motion.Medium : Motion.Motion.Reduced;
         Motion.Motion.Animate(shade, "Opacity", duration, 0, 1);
-        if (Ui.Animations) Motion.Motion.SlideY(sheet, duration, sheet.Bounds.Height, 0);
+        if (Ui.Animations && !sheet.IsFloating) Motion.Motion.SlideY(sheet, duration, sheet.Bounds.Height, 0);
         else Motion.Motion.Animate(sheet, "Opacity", duration, 0, 1);
     }
 
@@ -162,7 +247,7 @@ public sealed class SheetHost : Grid
         var offset = sheet.TakeDismissOffset();
         var duration = !Ui.Animations ? Motion.Motion.Reduced : offset > 0 ? DownwardSwipe.ExitDuration : Motion.Motion.Exit;
         if (Ui.Animations || offset == 0) sheet.Swipe.Reset();
-        if (Ui.Animations) Motion.Motion.SlideY(sheet, duration, offset, sheet.Bounds.Height);
+        if (Ui.Animations && !sheet.IsFloating) Motion.Motion.SlideY(sheet, duration, offset, sheet.Bounds.Height);
         Motion.Motion.Animate(closing, "Opacity", duration, 1, 0);
         closing.IsHitTestVisible = false;
         closing.IsEnabled = false;

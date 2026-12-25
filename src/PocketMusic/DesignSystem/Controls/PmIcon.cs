@@ -36,6 +36,25 @@ public sealed class PmIcon : TextBlock
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
     }
 
+    /// <summary>
+    /// Colors the sign of a toggle: the accent while it is on.
+    /// </summary>
+    /// <param name="on">
+    /// Whether it is.
+    /// </param>
+    internal void ShowOn(bool on)
+    {
+        if (HostFeatures.Current.IsPhone)
+        {
+            this.Role(ForegroundProperty, on ? "Accent" : "Text.Primary");
+            return;
+        }
+
+        // On a computer the styles color the sign: a color set here would keep it from answering the pointer.
+        Classes.Set("on", on);
+    }
+
+    /// <inheritdoc />
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

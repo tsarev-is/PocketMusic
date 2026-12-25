@@ -16,9 +16,21 @@ public interface ISecretStore
     string? Read(string reference);
 
     /// <summary>
+    /// Whether there are stored credentials that cannot be read now, though they are not lost: the key store of the system is locked or
+    /// does not answer.
+    /// </summary>
+    bool IsUnavailable => false;
+
+    /// <summary>
     /// Removes the credential associated with the reference.
     /// </summary>
     void Remove(string reference);
+
+    /// <summary>
+    /// Gives up every stored credential together with the key that hid them, also when neither can be read: the owner knows that the key
+    /// store of the system will not come back. Credentials can be stored anew afterwards.
+    /// </summary>
+    void ForgetAll() => throw new NotSupportedException();
 
     /// <summary>
     /// Distinguishes an account that has never signed in from one that must sign in again.

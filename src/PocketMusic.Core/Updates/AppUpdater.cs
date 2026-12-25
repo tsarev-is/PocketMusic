@@ -70,9 +70,10 @@ public sealed class AppUpdater
     /// </summary>
     internal static readonly TimeSpan OpeningInterval = TimeSpan.FromHours(1);
 
-    private const string CheckedKey = "updates.checked", DismissedKey = "updates.dismissed";
+    private const string CheckedKey = "updates.checked", DismissedKey = "updates.dismissed", DigestKey = "updates.digest";
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(30);
 
+    private readonly AppUpdateSource _source;
     private readonly HttpClient _http;
     private readonly string _folder;
     private readonly Version? _installed;
@@ -115,9 +116,13 @@ public sealed class AppUpdater
     /// <param name="logger">
     /// The diagnostic log.
     /// </param>
+    /// <param name="source">
+    /// Which releases belong to this installation; the ones of the phone by default.
+    /// </param>
     public AppUpdater(HttpClient http, string folder, string installedVersion, INetworkStatus network, ExternalServices services, IAppSettings settings,
-        TimeProvider time, ILogger<AppUpdater> logger)
+        TimeProvider time, ILogger<AppUpdater> logger, AppUpdateSource? source = null)
     {
+        _source = source ?? AppUpdateSource.Phone;
         _http = http;
         _folder = folder;
         _installed = AppRelease.ParseVersion(installedVersion);
@@ -281,6 +286,35 @@ public sealed class AppUpdater
         return downloaded;
     }
 
+    /// <summary>
+    /// Gives the downloaded version to install. Android looks at the signature of a package itself; on a computer nobody does, so there it
+    /// is compared once more with what was downloaded.
+    /// </summary>
+    /// <returns>
+    /// Its path, or <see langword="null"/> when there is none or it is damaged; a damaged one is deleted.
+    /// </returns>
+    public async Task<string?> TakePackageAsync()
+    {
+        if (Package is not { } package || ReferenceEquals(_source, AppUpdateSource.Phone))
+            return Package;
+        try
+        {
+            await using var input = File.OpenRead(package);
+            if (Convert.ToHexStringLower(await SHA256.HashDataAsync(input).ConfigureAwait(false)) == _settings.Get(DigestKey))
+                return package;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("The package of the update could not be read ({ErrorType}).", exception.GetType().Name);
+            return null;
+        }
+
+        _logger.LogWarning("The package of the update is damaged.");
+        File.Delete(package);
+        Set(AppUpdateState.Unknown, null, null);
+        return null;
+    }
+
     private async Task RunAsync(Func<Task> work, CancellationToken token)
     {
         // A second press while a check or a download runs does nothing.
@@ -319,9 +353,23 @@ public sealed class AppUpdater
         // A downloaded package can be installed while the app looks for a later one by itself.
         if (!automatic || State != AppUpdateState.Ready)
             Set(AppUpdateState.Checking);
-        using var answer = new MemoryStream();
-        await FetchAsync(AppRelease.Latest, answer, 2_000_000, automatic, null, token).ConfigureAwait(false);
-        var release = AppRelease.Parse(answer.ToArray());
+        AppRelease? found = null;
+        for (var page = 1; found is null && page <= AppRelease.ListPages; page++)
+        {
+            using var answer = new MemoryStream();
+            await FetchAsync(page == 1 ? _source.Address : AppRelease.Page(page), answer, 8_000_000, automatic, null, token).ConfigureAwait(false);
+            var json = answer.ToArray();
+            found = AppRelease.Parse(json, _source);
+            if (!AppRelease.IsFull(json))
+                break;
+        }
+
+        if (found is not { } release)
+        {
+            Fail(AppUpdateState.NotFound);
+            return;
+        }
+
         if (_installed is null || release.Version <= _installed)
         {
             // Only here: a version that was found lives in memory, so the next start asks again and offers it again.
@@ -357,6 +405,7 @@ public sealed class AppUpdater
             }
             if (new FileInfo(part).Length != release.Size || Convert.ToHexStringLower(hash.GetHashAndReset()) != release.Sha256)
                 throw new InvalidDataException("The package differs from the one GitHub describes.");
+            _settings.Set(DigestKey, release.Sha256);
             File.Move(part, PathOf(release.Version), overwrite: true);
         }
         finally
@@ -398,7 +447,7 @@ public sealed class AppUpdater
         response.EnsureSuccessStatusCode();
     }
 
-    private string PathOf(Version version) => Path.Combine(_folder, AppRelease.FileName(version));
+    private string PathOf(Version version) => Path.Combine(_folder, _source.FileName(version));
 
     private void Look()
     {
@@ -406,7 +455,7 @@ public sealed class AppUpdater
         try
         {
             if (Directory.Exists(_folder) && _installed is not null)
-                newest = Directory.EnumerateFiles(_folder).Select(file => AppRelease.VersionOf(Path.GetFileName(file)))
+                newest = Directory.EnumerateFiles(_folder).Select(file => _source.VersionOf(Path.GetFileName(file)))
                     .Where(version => version > _installed).Max();
             Clean(keep: newest);
         }
@@ -422,7 +471,7 @@ public sealed class AppUpdater
     {
         if (!Directory.Exists(_folder))
             return;
-        foreach (var file in Directory.EnumerateFiles(_folder).Where(file => keep is null || Path.GetFileName(file) != AppRelease.FileName(keep)))
+        foreach (var file in Directory.EnumerateFiles(_folder).Where(file => keep is null || Path.GetFileName(file) != _source.FileName(keep)))
             File.Delete(file);
     }
 

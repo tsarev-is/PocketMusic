@@ -23,6 +23,7 @@ internal sealed class PreviousCopies(LibraryDbWriter writer, IPublishFileSystem 
     public const string CrashCleared = "original.cleared";
 
     private const string PartSuffix = ".pocketmusic.part";
+    private readonly IPublishFileSystem files = CollectionFileSystem.Of(files, storage);
     private readonly SemaphoreSlim _work = new(1, 1);
 
     private sealed record Displaced(long FileId, long NewFileId, string Path, string Sha, string NewSha, string Previous);

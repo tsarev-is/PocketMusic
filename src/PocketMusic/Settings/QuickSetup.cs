@@ -42,9 +42,9 @@ public sealed class QuickSetupViewModel(IAppSettings settings, INavigator naviga
     public event Action? Changed;
 
     /// <summary>
-    /// Whether nobody answered yet.
+    /// Whether nobody answered yet. The page is about what matters on a phone and is offered only there.
     /// </summary>
-    public bool IsOffered => settings.Get(SeenKey) is null;
+    public bool IsOffered => HostFeatures.Current.IsPhone && settings.Get(SeenKey) is null;
 
     /// <summary>
     /// Opens the page.

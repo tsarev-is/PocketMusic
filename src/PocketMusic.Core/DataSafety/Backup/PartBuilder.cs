@@ -326,7 +326,7 @@ public static class PartBuilder
             }
 
             var header = new PartHeader(SnapshotPart.Open, id, createdAt, counts.UserVersion, counts.Tracks, counts.Playlists, counts.Files, privateExpected, length, hash, PrivateSha256: privateSha256);
-            using var file = files.OpenWrite(destination);
+            using var file = files.OpenNew(destination);
             file.Write(PartFile.EncodeHeader(header));
             using (var input = File.OpenRead(payload))
             {
@@ -378,7 +378,7 @@ public static class PartBuilder
         var prefix = RandomNumberGenerator.GetBytes(8);
         var header = new PartHeader(SnapshotPart.Private, id, createdAt, counts.UserVersion, counts.Tracks, counts.Playlists, counts.Files, BlockSize: PartFile.BlockSize, NoncePrefix: prefix, Wrap: wrap);
         var headerBytes = PartFile.EncodeHeader(header);
-        using var file = files.OpenWrite(destination);
+        using var file = files.OpenNew(destination);
         file.Write(headerBytes);
         using (var blocks = new BlockEncryptingStream(file, cipher, dataKey, prefix, headerBytes))
         {

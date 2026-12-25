@@ -218,7 +218,11 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 
         public HashSet<long> Disliked { get; } = [];
 
-        public IReadOnlySet<long> DislikedTracks() => Disliked.ToHashSet();
+        public IReadOnlySet<long> DislikedTracks() => Disliked.Union(OfExcluded).ToHashSet();
+
+        public HashSet<long> OfExcluded { get; } = [];
+
+        public IReadOnlySet<long> TracksOfExcludedArtists() => OfExcluded.ToHashSet();
 
         public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds) =>
             trackIds.Distinct().ToDictionary(id => id, Track);
@@ -709,6 +713,24 @@ internal sealed class RecordingShare : IShareText
     {
         Shared.Add(text);
         return true;
+    }
+}
+
+/// <summary>
+/// A computer: no share sheet, a clipboard that may refuse.
+/// </summary>
+internal sealed class RecordingClipboard : IShareText, ICopyText
+{
+    public List<string> Copied { get; } = [];
+
+    public bool Refuses { get; set; }
+
+    public bool Share(string text) => throw new InvalidOperationException("A computer has no share sheet.");
+
+    public Task<bool> CopyAsync(string text)
+    {
+        if (!Refuses) Copied.Add(text);
+        return Task.FromResult(!Refuses);
     }
 }
 
