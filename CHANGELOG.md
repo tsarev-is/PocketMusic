@@ -21,13 +21,19 @@ Names of screens and buttons are quoted as they read in the English interface.
 - “The same mixes”: one device makes them, the other takes them over, so both show the same tracks.
 - Every paired device has its own switches: “Sync automatically”, “Continue where you stopped”, “The same mixes” and “Copy music files”.
 - When the password store of the computer is gone for good, “Forget the saved password” in the settings of Soulseek starts anew.
-- “Exclude artist” in the menu of a track, in the library, in mixes and in the player, and after a thumb down in the player, where the button names the artist: the app no longer suggests this artist. “Restore artist” at the same place takes it back.
+- “Exclude artist” in the menu of a track, in the library, in mixes and in the player, and in the message after “Don't recommend this”, where the button names the artist: the app no longer suggests this artist. “Restore artist” at the same place takes it back.
 - Podcasts from YouTube: subscribe to a channel or a playlist in “Add by link” or with “Find a YouTube channel”. “Subscriptions” shows how many new videos there are since you last looked, and you listen to their audio or download the ones you choose, several at once with “Choose episodes to download”. Nothing is downloaded by itself, and YouTube has to be on in “Sources”.
 - A link to a YouTube channel shared to the app offers “Subscribe” instead of a download, and opens the channel if you already follow it.
 
 ### Changed
 
+- One answer to a track in place of five: the menu of a track, in the player, in mixes and in the library, ends with a thumb down, “Don't recommend this”. The app no longer suggests the track and plays less of what is like it; a track the app put on gives way to the next one. The same press again takes it back. The player keeps only the heart, and “Exclude artist” stands beside the thumb.
 - Tracks of an excluded artist stay in mixes and in the queue in grey, marked “Excluded”, and are skipped; a tap on the row plays one. If such a track is playing in a mix or the radio, the next one starts.
+
+### Removed
+
+- “Don't count this session”. What it left uncounted stays so, and “Don't count in recommendations” of a playlist works as before.
+- The two thumbs in the player, and “More like this”, “Not now”, “Never” and “Why this track” in the menus and in the rows of mixes. What you answered with them before still counts.
 
 ### Fixed
 

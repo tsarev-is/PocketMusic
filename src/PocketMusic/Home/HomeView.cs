@@ -189,7 +189,7 @@ public sealed partial class HomeView : Grid
         _header.IsHitTestVisible = true;
     }
 
-    // The slider applies while it moves; the switch closes the sheet like every item of a menu.
+    // The slider applies while it moves.
     private void ShowMenu()
     {
         if (_model.Recommendations is not { } recommendations || this.FindAncestorOfType<SheetHost>() is not { } sheets)
@@ -200,11 +200,7 @@ public sealed partial class HomeView : Grid
         var heading = Ui.Text(RecommendationTexts.NoveltyTitle, "Title2", 2);
         AutomationProperties.SetHeadingLevel(heading, 1);
         var slider = new NoveltySlider(recommendations.Settings, recommendations.Run);
-        var sheet = new BottomSheet(heading, new StackPanel
-        {
-            Spacing = 12,
-            Children = { slider, ActionMenu.Rows([[recommendations.SessionItem()]], sheets, recommendations.Messages) },
-        });
+        var sheet = new BottomSheet(heading, slider);
         slider.StandIn(sheet);
         sheets.Show(sheet, _more);
     }

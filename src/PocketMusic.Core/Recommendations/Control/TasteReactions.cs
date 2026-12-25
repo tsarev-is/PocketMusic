@@ -12,17 +12,17 @@ namespace PocketMusic.Core.Recommendations.Control;
 public enum TasteReaction
 {
     /// <summary>
-    /// «Больше такого»: the artist and the styles.
+    /// «Больше такого»: the artist and the styles. The menus no longer offer it, a ♥ says the same; the answers given before still count.
     /// </summary>
     MoreLike,
 
     /// <summary>
-    /// «Меньше такого»: strongly the track, weaker its artist and styles.
+    /// «Меньше такого», in the menus «Не рекомендовать такое»: strongly the track, weaker its artist and styles.
     /// </summary>
     LessLike,
 
     /// <summary>
-    /// «Не сейчас»: the app does not put the track on for 24 hours.
+    /// «Не сейчас»: the app does not put the track on for 24 hours. The menus no longer offer it.
     /// </summary>
     NotNow,
 

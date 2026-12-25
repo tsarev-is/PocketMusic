@@ -196,10 +196,9 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         }
 
         Bind();
-        BindWhy();
+        BindAnswers();
         if (recommendations is not null)
         {
-            recommendations.Session.Changed += OnExcludedChanged;
             recommendations.Reactions.AnswersChanged += OnReactionsChanged;
         }
     }
@@ -825,7 +824,6 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
 
         if (Recommendations is not null)
         {
-            Recommendations.Session.Changed -= OnExcludedChanged;
             Recommendations.Reactions.AnswersChanged -= OnReactionsChanged;
         }
 
@@ -877,7 +875,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
                 OnPropertyChanged(nameof(OutputGlyph));
                 OnPropertyChanged(nameof(OutputName));
                 OnPropertyChanged(nameof(OutputText));
-                BindWhy();
+                BindAnswers();
                 if (Session.Queue.Current?.TrackId != Favorite.TrackId)
                 {
                     Bind();

@@ -1067,27 +1067,11 @@
   <data name="Recommendations.Disliked" xml:space="preserve"><value>Disliked</value></data>
   <data name="Recommendations.EditionHint" xml:space="preserve"><value>Mix “{0}”. {1}</value></data>
   <data name="Recommendations.EditionName" xml:space="preserve"><value>Mix “{0}”</value></data>
-  <data name="Recommendations.EvidenceExploring" xml:space="preserve"><value>You have hardly played this artist</value></data>
-  <data name="Recommendations.EvidenceFavoriteTrack" xml:space="preserve"><value>Based on your plays and likes</value></data>
-  <data name="Recommendations.EvidenceInCollection" xml:space="preserve"><value>There are few plays so far, so mixes are built from your collection</value></data>
-  <data name="Recommendations.EvidenceLabel" xml:space="preserve"><value>Label: {0}</value></data>
-  <data name="Recommendations.EvidenceListenBrainz" xml:space="preserve"><value>According to ListenBrainz</value></data>
-  <data name="Recommendations.EvidenceLongSilent" xml:space="preserve"><value>Plays: {0}, the last one over two months ago</value></data>
-  <data name="Recommendations.EvidenceMusicBrainz" xml:space="preserve"><value>According to MusicBrainz</value></data>
-  <data name="Recommendations.EvidenceNewInStyle" xml:space="preserve"><value>Style: {0}</value></data>
-  <data name="Recommendations.EvidenceOnRepeat" xml:space="preserve"><value>Plays in 30 days: {0}</value></data>
-  <data name="Recommendations.EvidenceOwnCollection" xml:space="preserve"><value>No particular reason to pick this one</value></data>
-  <data name="Recommendations.EvidenceProducer" xml:space="preserve"><value>Producer, according to MusicBrainz</value></data>
-  <data name="Recommendations.EvidenceSound" xml:space="preserve"><value>From sound analysis on this device</value></data>
-  <data name="Recommendations.EvidenceStyle" xml:space="preserve"><value>Shared style: {0}</value></data>
-  <data name="Recommendations.EvidenceTasteFacet" xml:space="preserve"><value>Sounds like what you often play</value></data>
-  <data name="Recommendations.EvidenceUsualNow" xml:space="preserve"><value>Based on your plays at these hours over eight weeks</value></data>
   <data name="Recommendations.ExcludeArtist" xml:space="preserve"><value>Exclude artist</value></data>
   <data name="Recommendations.ExcludeNamed" xml:space="preserve"><value>Exclude: {0}</value></data>
   <data name="Recommendations.Excluded" xml:space="preserve"><value>Excluded</value></data>
   <data name="Recommendations.ExcludePlaylist" xml:space="preserve"><value>Don't count in recommendations</value></data>
   <data name="Recommendations.ExcludePlaylistHint" xml:space="preserve"><value>Plays and track order don't affect your taste</value></data>
-  <data name="Recommendations.ExcludeSession" xml:space="preserve"><value>Don't count this session</value></data>
   <data name="Recommendations.Failed" xml:space="preserve"><value>Couldn't save. Try again</value></data>
   <data name="Recommendations.InCollection" xml:space="preserve"><value>In collection</value></data>
   <data name="Recommendations.KindArtist" xml:space="preserve"><value>Artist</value></data>
@@ -1098,23 +1082,17 @@
   <data name="Recommendations.LanguageRussian" xml:space="preserve"><value>Russian</value></data>
   <data name="Recommendations.Languages" xml:space="preserve"><value>Languages</value></data>
   <data name="Recommendations.Less" xml:space="preserve"><value>Less new</value></data>
-  <data name="Recommendations.LessLike" xml:space="preserve"><value>Less like this</value></data>
+  <data name="Recommendations.LessLike" xml:space="preserve"><value>Don't recommend this</value></data>
   <data name="Recommendations.MoodNotSelected" xml:space="preserve"><value>{0}, radio mood, not selected</value></data>
   <data name="Recommendations.MoodSelected" xml:space="preserve"><value>{0}, radio mood, selected</value></data>
   <data name="Recommendations.Moods" xml:space="preserve"><value>Radio mood</value></data>
   <data name="Recommendations.More" xml:space="preserve"><value>More new</value></data>
-  <data name="Recommendations.MoreLike" xml:space="preserve"><value>More like this</value></data>
-  <data name="Recommendations.Never" xml:space="preserve"><value>Never</value></data>
-  <data name="Recommendations.NeverArtist" xml:space="preserve"><value>Never play the artist {0}</value></data>
   <data name="Recommendations.NeverEmpty" xml:space="preserve"><value>Nothing here yet</value></data>
   <data name="Recommendations.NeverEmptyHint" xml:space="preserve"><value>Artists, tracks and styles you excluded will be here</value></data>
   <data name="Recommendations.NeverPlay" xml:space="preserve"><value>Never play</value></data>
-  <data name="Recommendations.NeverStyle" xml:space="preserve"><value>Never play the style {0}</value></data>
-  <data name="Recommendations.NeverTrack" xml:space="preserve"><value>Never play this track</value></data>
   <data name="Recommendations.NewEdition" xml:space="preserve"><value>new edition</value></data>
   <data name="Recommendations.NewEditionBadge" xml:space="preserve"><value>New edition</value></data>
   <data name="Recommendations.NotCounted" xml:space="preserve"><value>Not counted</value></data>
-  <data name="Recommendations.NotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="Recommendations.Noted" xml:space="preserve"><value>Noted</value></data>
   <data name="Recommendations.NothingExcluded" xml:space="preserve"><value>Suggest all</value></data>
   <data name="Recommendations.Novelty" xml:space="preserve"><value>Familiar {0}%, new {1}%</value></data>
@@ -1122,7 +1100,6 @@
   <data name="Recommendations.NoveltyTitle" xml:space="preserve"><value>Familiar and new</value></data>
   <data name="Recommendations.On" xml:space="preserve"><value>on</value></data>
   <data name="Recommendations.OpenMyRadio" xml:space="preserve"><value>{0}, {1}, open</value></data>
-  <data name="Recommendations.OpenTrack" xml:space="preserve"><value>Open track</value></data>
   <data name="Recommendations.PlayMyRadio" xml:space="preserve"><value>Play My Radio</value></data>
   <data name="Recommendations.PlaylistCounted" xml:space="preserve"><value>Playlist is counted in recommendations again</value></data>
   <data name="Recommendations.PlaylistExcluded" xml:space="preserve"><value>Playlist isn't counted in recommendations</value></data>
@@ -1162,7 +1139,6 @@
   <data name="Recommendations.ReturnArtist" xml:space="preserve"><value>Restore artist</value></data>
   <data name="Recommendations.Returned" xml:space="preserve"><value>Restored</value></data>
   <data name="Recommendations.Save" xml:space="preserve"><value>Save</value></data>
-  <data name="Recommendations.SessionExcluded" xml:space="preserve"><value>Session not counted</value></data>
   <data name="Recommendations.SimilarArtists" xml:space="preserve"><value>Similar artists</value></data>
   <data name="Recommendations.SimilarCollaboration" xml:space="preserve"><value>Has recorded together</value></data>
   <data name="Recommendations.SimilarLabel" xml:space="preserve"><value>Same label</value></data>
@@ -1197,7 +1173,6 @@
   <data name="Recommendations.WeekThu" xml:space="preserve"><value>Thu</value></data>
   <data name="Recommendations.WeekTue" xml:space="preserve"><value>Tue</value></data>
   <data name="Recommendations.WeekWed" xml:space="preserve"><value>Wed</value></data>
-  <data name="Recommendations.WhyTitle" xml:space="preserve"><value>Why this track</value></data>
   <data name="Recommendations.YearFrom" xml:space="preserve"><value>From year</value></data>
   <data name="Recommendations.YearTo" xml:space="preserve"><value>To year</value></data>
   <data name="Recommendations.Years" xml:space="preserve"><value>Release years</value></data>
@@ -1805,7 +1780,6 @@
   <data name="NetworkTracks.SavedWithout.Other" xml:space="preserve"><value>Saved without {0} network tracks</value></data>
   <data name="NetworkTracks.SwitchedOff" xml:space="preserve"><value>Off in settings</value></data>
   <data name="NetworkTracks.Title" xml:space="preserve"><value>New from the network</value></data>
-  <data name="NetworkTracks.Why" xml:space="preserve"><value>Why this track</value></data>
   <data name="NetworkTracks.WifiAndMobile" xml:space="preserve"><value>Wi-Fi and mobile</value></data>
   <data name="NetworkTracks.WifiOnly" xml:space="preserve"><value>Wi-Fi only</value></data>
   <data name="NetworkTracks.Wish" xml:space="preserve"><value>Add to Wishlist</value></data>

@@ -695,8 +695,7 @@ public sealed partial class LibraryScreen : Grid
                 smartWatch?.Dispose();
                 smartWatch = null;
             }
-            await LoadReasonsAsync(info);
-            if (generation != version) return;
+            model.Generated = info is { Kind: Section.Playlists, Status: "generated" };
             var items = new PagedItems();
             var emptyPlaylistsShown = false;
             if (model.Overview || model.RootSection == Section.Playlists)

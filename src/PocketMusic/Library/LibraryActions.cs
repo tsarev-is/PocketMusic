@@ -158,7 +158,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         _ => throw new ArgumentOutOfRangeException(nameof(context)),
     });
 
-    internal void ShowTrackMenu(long trackId, string surface, MenuAction? why = null) => Run(async () =>
+    internal void ShowTrackMenu(long trackId, string surface) => Run(async () =>
     {
         if (Core.NetworkTracks.NetworkTrackIds.IsNetwork(trackId))
         {
@@ -167,33 +167,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         }
 
         var row = (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
-        if (row != null) await MenuAsync(row, null, surface, why: why);
+        if (row != null) await MenuAsync(row, null, surface);
     });
-
-    /// <summary>
-    /// The row of the menu of a track that tells why it stands in its list.
-    /// </summary>
-    /// <param name="trackId">
-    /// The track.
-    /// </param>
-    /// <param name="reason">
-    /// The saved reason.
-    /// </param>
-    /// <param name="surface">
-    /// The list.
-    /// </param>
-    /// <param name="returnTo">
-    /// Where the focus returns.
-    /// </param>
-    /// <returns>
-    /// The row, or null on a phone, where the track has a button of its own for it.
-    /// </returns>
-    internal MenuAction? WhyItem(long trackId, Explanation? reason, string surface, Control returnTo) =>
-        HostFeatures.Current.IsPhone || reason is null || recommendations is null ? null : new(RecommendationTexts.WhyTitle, Icons.Info, () =>
-        {
-            if (Sheets is { } host) recommendations.Run(() => recommendations.ShowWhyAsync(host, trackId, reason, surface, returnTo, Open));
-            return null;
-        });
 
     internal void ShowAlbumMenu(long releaseId) => Run(async () =>
     {
@@ -215,7 +190,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         _ => new(row.Id == 0 ? "favorites" : "playlist", row.Id),
     };
 
-    internal async Task MenuAsync(ListRow row, LibraryScreenModel? model, string surface = "library", IReadOnlyList<MenuAction>? extra = null, MenuAction? why = null)
+    internal async Task MenuAsync(ListRow row, LibraryScreenModel? model, string surface = "library", IReadOnlyList<MenuAction>? extra = null)
     {
         await favorites.EnsureLoadedAsync();
         LibraryAction[][] groups;
@@ -278,9 +253,12 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             }
         }
         if (recommendations is not null && row.Kind == Section.Tracks && Sheets is { } choice && items.FindIndex(group => group.Exists(item => item.Label == LibraryLabels.Action(LessLike))) is >= 0 and var last)
-            items[last].InsertRange(items[last].FindIndex(item => item.Label == LibraryLabels.Action(LessLike)) + 1, await recommendations.ArtistItemsAsync(choice, row.Id, surface));
-        // The reason stands above the answers to it, as in the menu of a track of the network.
-        if (why is not null && items.Find(group => group.Exists(item => item.Label == LibraryLabels.Action(LessLike))) is { } answers) answers.Insert(0, why);
+        {
+            // The answers of every menu of a track, with what was answered before.
+            var place = items[last].FindIndex(item => item.Label == LibraryLabels.Action(LessLike));
+            items[last].RemoveAt(place);
+            items[last].InsertRange(place, await recommendations.AnswerItemsAsync(choice, row.Id, surface));
+        }
         // An artist that is excluded already is taken back at the same place.
         if (row.Kind == Section.Artists && recommendations is { } reactions && Array.FindIndex(groups, group => group.Contains(Never)) is >= 0 and var never
             && await reactions.Reactions.ArtistNeverAsync(row.Title, null, row.Id) is { } said)
@@ -561,7 +539,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 Notice(string.Format(Strings.LibPlaylistDeleted, row.Title), undo);
                 return;
             case LessLike:
-                if (recommendations is not null && Sheets is { } reactionHost) await recommendations.ShowLessLikeAsync(reactionHost, row.Id, surface);
+                if (recommendations is not null && Sheets is { } reactionHost) await recommendations.DislikeAsync(row.Id, surface, reactionHost);
                 return;
             case Never:
                 if (recommendations is not null) await recommendations.NeverAsync(new(FeedbackTargetType.Artist, row.Id, row.Title), surface);

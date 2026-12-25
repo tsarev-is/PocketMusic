@@ -158,7 +158,7 @@ public sealed partial class LibraryScreenTests
     private static DateOnly Day(int day, int month = 3) => new(2026, month, day);
 
     [AvaloniaTest]
-    public async Task AnEditionShowsItsTracksWithReasonsTheNextDayAndItsButtons()
+    public async Task AnEditionShowsItsTracksAndItsButtons()
     {
         await using var h = StartEditions();
         await PublishAsync(EditionCatalog.Mix, Day(1), 2, MixRows(), "Рок · Pearl Jam и Земфира");
@@ -168,8 +168,7 @@ public sealed partial class LibraryScreenTests
 
         Assert.That(Texts(page), Does.Contain("Микс 1").And.Contain("Рок · Pearl Jam и Земфира").And.Not.Contain("Микс 2"));
         Assert.That(Find<TextBlock>(page, t => t.Name == "EditionInfo")!.Text, Is.EqualTo("1 марта · Обновится завтра\n "));
-        Assert.That(page.GetVisualDescendants().OfType<TrackRow>().Select(r => Find<Button>(r, b => b.Name == "TrackRowInlineAction")).OfType<Button>().Select(b => AutomationProperties.GetName(b)),
-            Is.Not.Empty.And.All.StartsWith("Почему этот трек"));
+        Assert.That(Find<Button>(page, b => b.Name == "TrackRowInlineAction"), Is.Null);
         Assert.That(Button(page, "Сохранить как плейлист").IsEffectivelyEnabled, Is.True);
         Assert.That(Find<Button>(page, b => b.Name == "EditionPrevious"), Is.Null, "the first edition has none");
 
@@ -185,49 +184,6 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(page, "Перемешать"));
         ShellHarness.PumpUntil(() => h.Playback.LastContext!.Shuffle);
         Assert.That(h.Playback.LastContext.Shuffle, Is.True);
-    }
-
-    [AvaloniaTest]
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task OnAComputer_WhyATrackIsInAMixStandsInItsMenu_NotInItsRow(bool playlist)
-    {
-        HostFeatures.Current = new(IsPhone: false);
-        try
-        {
-            await using var h = StartEditions();
-            Control page;
-            if (playlist)
-            {
-                await h.Library.Writer.ExecuteAsync(c =>
-                {
-                    c.Execute("INSERT INTO playlist(id,name,name_norm,kind,source,created_at,modified_at) VALUES(50,'Микс 1','микс 1','generated',@mix,1,7)", ("@mix", RecommendationSurfaces.Mix));
-                    c.Execute("INSERT INTO playlist_item(playlist_id,pos,track_id,reason_json) VALUES(50,0,1,@reason)", ("@reason", new Explanation(ExplanationKind.MemberOf, "Земфира", "Pearl Jam").ToJson()));
-                });
-                Assert.That(h.Navigator.Open(new PlaylistRef(50)), Is.True);
-                h.View.FinishTransitions();
-                page = Screen(h);
-            }
-            else
-            {
-                await PublishAsync(EditionCatalog.Mix, Day(1), 0, MixRows());
-                page = Open(h, new EditionRef(EditionCatalog.Mix.Generator));
-            }
-
-            TrackRow? row = null;
-            ShellHarness.PumpUntil(() => (row = Find<TrackRow>(page, r => r.TrackId is not null)) is not null);
-            Assert.That(Find<Button>(page, b => b.Name == "TrackRowInlineAction"), Is.Null);
-
-            h.Click(Find<Button>(row!, b => AutomationProperties.GetName(b)?.StartsWith("Ещё", StringComparison.Ordinal) == true)!);
-            Button? why = null;
-            ShellHarness.PumpUntil(() => (why = Find<Button>(h.View.Sheets, b => AutomationProperties.GetName(b) == "Почему этот трек")) is not null);
-            h.Click(why!);
-            ShellHarness.PumpUntil(() => Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason") is not null);
-        }
-        finally
-        {
-            HostFeatures.Current = new();
-        }
     }
 
     [AvaloniaTest]
@@ -488,7 +444,7 @@ public sealed partial class LibraryScreenTests
             Assert.That((h.Session.Current?.TrackId, Row(2).State, Row(2).Opacity), Is.EqualTo((2L, TrackState.Playing, 1.0)), "the track that plays is no grey one");
 
             // The menu of the row takes the answer back, and the page follows.
-            await h.Recommendations.ReactAsync(2, TasteReaction.LessLike, "mix");
+            await h.Recommendations.DislikeAsync(2, "mix");
             ShellHarness.PumpUntil(() => Row(2).Model.Disliked is null);
             Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Возвращено"));
         }

@@ -268,9 +268,8 @@ internal static class DesktopServices
             MpvDeck Deck() => new(new MpvCore(clock, options.AudioOutput, "Pocket Music", Find), thread.Post, clock);
             return new MpvPlayer(Deck(), Deck(), streams);
         });
-        services.AddSingleton(sp => new ExcludedSession(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new ListeningJournal(sp.GetRequiredService<PlayEventRepository>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<ListeningJournal>>(), sp.GetRequiredService<JournalTuning>(), sp.GetRequiredService<ExcludedSession>()));
+            sp.GetRequiredService<ILogger<ListeningJournal>>(), sp.GetRequiredService<JournalTuning>()));
         services.AddSingleton<PlayerInUse>();
         services.AddSingleton<IPlayingTracks>(sp => sp.GetRequiredService<PlayerInUse>());
         services.AddSingleton<PlaybackSources>();

@@ -219,7 +219,7 @@ public sealed class SoundViewTests
         var navigator = new Navigation();
         RecommendationSettingsGroup Group(SoundModelInstaller installer)
         {
-            var actions = new RecommendationActions(taste.Reactions, taste.Exposures, taste.Session, taste.Settings, playback, messages,
+            var actions = new RecommendationActions(taste.Reactions, taste.Exposures, taste.Settings, playback, messages,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<RecommendationActions>.Instance);
             var sound = new SoundAnalysisViewModel(installer, rig.Store, rig, rig.Library.Events, navigator, rig.Library.Time, rig.Library.Log.For<SoundAnalysisViewModel>());
             return new(new(actions, new(taste.Affinities, taste.Graph), navigator, messages, sound));

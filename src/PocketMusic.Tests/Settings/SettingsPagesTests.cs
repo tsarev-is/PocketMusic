@@ -251,7 +251,7 @@ public sealed class SettingsPagesTests
         await using var podcasts = await PodcastRig.CreateAsync();
         var playback = new CoordinatorPlayback();
         using var messages = new SnackbarQueue(playback.Clock, new DesignBehaviorTests.Timeout());
-        var actions = new RecommendationActions(taste.Reactions, taste.Exposures, taste.Session, taste.Settings, playback, messages,
+        var actions = new RecommendationActions(taste.Reactions, taste.Exposures, taste.Settings, playback, messages,
             NullLogger<RecommendationActions>.Instance);
         var recommendations = new RecommendationSettingsViewModel(actions, new TasteReset(taste.Affinities, taste.Graph),
             new ShellNavigator(new PageRegistry()), messages);

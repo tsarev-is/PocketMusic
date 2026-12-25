@@ -267,7 +267,7 @@ public sealed class WideShellTests
     }
 
     [AvaloniaTest]
-    public async Task TheBarOfAWideWindow_LikesTheTrack_AndKeepsTheAnswersBesideItsName()
+    public async Task TheBarOfAWideWindow_LikesTheTrack_AndKeepsTheHeartBesideItsName()
     {
         HostFeatures.Current = new(IsPhone: false);
         await using var shell = ShellHarness.Create(width: 1280);
@@ -277,7 +277,6 @@ public sealed class WideShellTests
         var heart = shell.Get<Button>("WideFavorite");
         var title = shell.BoundsInWindow(shell.Get<TextBlock>("MiniTitle"));
         Assert.That(shell.BoundsInWindow(heart).X, Is.GreaterThanOrEqualTo(title.Right));
-        Assert.That(shell.Get<Button>("WideLessLike").IsVisible, Is.False, "the owner chose this track");
         heart.RaiseEvent(new(Button.ClickEvent));
         ShellHarness.PumpUntil(() => shell.NowPlaying.Favorite.IsFavorite);
         Assert.That(((PmIcon)heart.Content!).IsFilled, Is.True);

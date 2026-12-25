@@ -27,6 +27,8 @@ public sealed class RecommendationViewTests
     private static T? Sheet<T>(ShellHarness h, Func<T, bool> match) where T : Control => h.View.Sheets.Children.Skip(1).Where(layer => layer.IsEnabled)
         .SelectMany(layer => layer.GetVisualDescendants()).OfType<T>().FirstOrDefault(match);
 
+    private const string Dislike = "Не рекомендовать такое";
+
     private static Button Row(ShellHarness h, string name)
     {
         Button? row = null;
@@ -34,73 +36,54 @@ public sealed class RecommendationViewTests
         return row ?? throw new AssertionException($"No row «{name}»");
     }
 
-    private static void OpenWhy(ShellHarness h)
+    private static readonly string[] Former = ["Больше такого", "Меньше такого", "Не сейчас", "Никогда", "Почему этот трек"];
+
+    private static void Answer(ShellHarness h, string row = Dislike)
     {
+        // The answers are read with the track.
+        ShellHarness.PumpUntil(() => h.NowPlaying.AnswerItems(h.View.Sheets, h.Get<Button>("NowPlayingMenuButton")).Count > 0);
         h.Click("NowPlayingMenuButton");
-        h.Click(Row(h, "Почему этот трек"));
+        h.Click(Row(h, row));
     }
 
-    private static bool Filled(ShellHarness h, string button) => ((PmIcon)h.Get<Button>(button).Content!).IsFilled;
+    private static string[] MenuRows(ShellHarness h) => h.View.Sheets.Current!.GetVisualDescendants().OfType<Button>()
+        .Select(AutomationProperties.GetName).OfType<string>().Where(name => name.Length > 0).ToArray();
 
     [AvaloniaTest]
-    public async Task TheThumbsStandAtTheOppositeEdgesOfThePlayer()
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ThePlayerHasTheHeartAlone_AndTheMenuEndsWithTheOneThumbDown(bool chosenByApp)
     {
         await using var h = await RadioAsync();
-        var down = h.BoundsInWindow(h.Get<Button>("LessLikeButton"));
-        var up = h.BoundsInWindow(h.Get<Button>("MoreLikeButton"));
-        var heart = h.BoundsInWindow(h.Get<Button>("FavoriteToggle"));
-        var player = h.BoundsInWindow(h.Get<Control>("NowPlayingLayout"));
-
-        Assert.Multiple(() =>
+        if (!chosenByApp)
         {
-            Assert.That(down.Center.X, Is.LessThan(player.Left + player.Width / 4), "«Меньше такого» at the left edge");
-            Assert.That(up.Center.X, Is.EqualTo(heart.Center.X).Within(1), "«Больше такого» under the ♥");
-            Assert.That(up.Left - down.Right, Is.GreaterThan(player.Width / 2), "far apart, not side by side");
-            Assert.That(new[] { down.Width, down.Height, up.Width, up.Height }, Is.All.GreaterThanOrEqualTo(48));
-        });
+            h.Playback.StartAlbum(4);
+            ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 5);
+        }
+
+        Assert.That(h.Get<Button>("FavoriteToggle").IsEffectivelyVisible, Is.True);
+        Assert.That(h.View.GetVisualDescendants().OfType<PmIcon>().Where(icon => icon.IsEffectivelyVisible).Select(icon => icon.Text), Has.None.EqualTo(Icons.ThumbDown));
+
+        ShellHarness.PumpUntil(() => h.NowPlaying.AnswerItems(h.View.Sheets, h.Get<Button>("NowPlayingMenuButton")).Count > 0);
+        h.Click("NowPlayingMenuButton");
+        _ = Row(h, Dislike);
+        var rows = MenuRows(h);
+        Assert.That(rows[^1], Is.EqualTo(Dislike));
+        Assert.That(rows[^2], Does.StartWith("Исключить исполнителя"));
+        Assert.That(rows.Count(name => name.StartsWith(Dislike, StringComparison.Ordinal)), Is.EqualTo(1));
+        Assert.That(rows.Intersect(Former), Is.Empty);
     }
 
     [AvaloniaTest]
-    public async Task TheThumbUpStaysFilledAndTheSameTouchTakesItBack()
+    public async Task TheThumbDownStartsTheNextTrackIsRememberedAndTakenBackByTheSameRow()
     {
         await using var h = await RadioAsync();
-        h.Click("MoreLikeButton");
-        ShellHarness.PumpUntil(() => Filled(h, "MoreLikeButton"));
-        Assert.That(h.Library.Count("SELECT count(DISTINCT action_id) FROM taste_signal WHERE kind = 'more_like'"), Is.EqualTo(1));
-        Assert.That(h.Playback.State.Queue.Current!.TrackId, Is.EqualTo(1), "the track plays on");
-        Assert.That(AutomationProperties.GetName(h.Get<Button>("MoreLikeButton")), Is.Not.EqualTo("Больше такого").And.StartWith("Больше такого"));
+        await h.Recommendations!.Reactions.ReactAsync(1, TasteReaction.MoreLike, "an earlier version");
 
-        h.Click("MoreLikeButton");
-        ShellHarness.PumpUntil(() => !Filled(h, "MoreLikeButton"));
-        Assert.That(h.Library.Count("SELECT count(*) FROM taste_signal"), Is.Zero);
-    }
-
-    [AvaloniaTest]
-    public async Task TheThumbTakesBackEveryEqualAnswerOfTheMenus()
-    {
-        await using var h = await RadioAsync();
-        // The menus of the versions before wrote an answer more with every press.
-        await h.Recommendations!.Reactions.ReactAsync(1, TasteReaction.MoreLike, "test");
-        await h.Recommendations.Reactions.ReactAsync(1, TasteReaction.MoreLike, "test");
-        ShellHarness.PumpUntil(() => Filled(h, "MoreLikeButton"));
-
-        h.Click("MoreLikeButton");
-        ShellHarness.PumpUntil(() => !Filled(h, "MoreLikeButton"));
-        Assert.That(h.Library.Count("SELECT count(*) FROM taste_signal"), Is.Zero);
-    }
-
-    [AvaloniaTest]
-    public async Task TheThumbDownReplacesTheOtherOneStartsTheNextTrackAndIsRemembered()
-    {
-        await using var h = await RadioAsync();
-        h.Click("MoreLikeButton");
-        ShellHarness.PumpUntil(() => Filled(h, "MoreLikeButton"));
-
-        h.Click("LessLikeButton");
-        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 2 && h.NowPlaying.Why is not null);
+        Answer(h);
+        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 2);
         Assert.That(h.Library.Count("SELECT count(*) FROM taste_signal WHERE kind = 'more_like'"), Is.Zero);
         Assert.That(h.Library.Count("SELECT count(DISTINCT action_id) FROM taste_signal WHERE kind = 'less_like'"), Is.EqualTo(1));
-        Assert.That(Filled(h, "LessLikeButton"), Is.False, "the next track has no answer yet");
 
         h.Playback.Catalogue.Disliked.Add(1);
         h.Playback.Engine.OnTracksAnswered();
@@ -108,11 +91,17 @@ public sealed class RecommendationViewTests
         Assert.That(h.Session.Current?.TrackId, Is.EqualTo(2), "nothing leads back to the disliked track");
 
         _ = h.Playback.JumpTo(h.Session.Queue.Entries[0].EntryId);
-        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1 && Filled(h, "LessLikeButton"));
+        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1);
+        Button Host() => h.Get<Button>("NowPlayingMenuButton");
+        ShellHarness.PumpUntil(() => h.NowPlaying.AnswerItems(h.View.Sheets, Host()) is [.., { State: not null }]);
+        Answer(h, Dislike + ", включено");
+        ShellHarness.PumpUntil(() => h.Snackbars.Current?.Text == "Возвращено");
+        Assert.That(h.Library.Count("SELECT count(*) FROM taste_signal"), Is.Zero);
+        Assert.That(h.Session.Current?.TrackId, Is.EqualTo(1), "it plays on");
     }
 
     [AvaloniaTest]
-    public async Task ATrackOfAMixHasTheThumbs()
+    public async Task ATrackOfAMixGivesWayToTheNextOne()
     {
         await using var h = ShellHarness.Create(tracks: 24, recommendations: true);
         await UiCollection.Seed(h.Library);
@@ -122,10 +111,9 @@ public sealed class RecommendationViewTests
             c.Execute("INSERT INTO generated_issue_item (issue_id, pos, track_id, reason_json) VALUES (7, 0, 1, @reason), (7, 1, 2, @reason)", ("@reason", Reason.ToJson()));
         });
         h.Playback.Engine.PlayContext(new QueueContext(new QueueSource(RecommendationSurfaces.Mix, "issue:7", "slot:1"), [1, 2], OriginSurface: PlaybackSurfaces.Playlist));
-        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1 && h.NowPlaying.Why is not null);
+        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1);
         h.OpenNowPlaying();
-        Assert.That(h.Get<Button>("MoreLikeButton").IsEffectivelyVisible && h.Get<Button>("LessLikeButton").IsEffectivelyVisible, Is.True);
-        h.Click("LessLikeButton");
+        Answer(h);
         ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 2);
         Assert.That(h.Library.Count("SELECT count(DISTINCT action_id) FROM taste_signal WHERE kind = 'less_like'"), Is.EqualTo(1));
     }
@@ -142,53 +130,16 @@ public sealed class RecommendationViewTests
         var ids = await h.Recommendations!.Exposures.QueuedAsync("radio", RecommendationSurfaces.MyRadio, 0,
             [.. new long[] { 1, 2, 3 }.Select(track => new ExposureEntry("library", 1, null, Reason, track))]);
         h.Playback.Engine.PlayContext(new QueueContext(new QueueSource(RecommendationSurfaces.MyRadio, Title: "Моё радио"), [1, 2, 3], ExposureIds: ids));
-        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1 && h.NowPlaying.Why is not null);
+        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1);
         h.OpenNowPlaying();
         return h;
-    }
-
-    [AvaloniaTest]
-    public async Task ATrackOfTheRadioHasWhyAndNotNowStartsTheNextOne()
-    {
-        await using var h = await RadioAsync();
-        Assert.That(h.Get<Button>("MoreLikeButton").IsEffectivelyVisible && h.Get<Button>("LessLikeButton").IsEffectivelyVisible, Is.True);
-
-        OpenWhy(h);
-        ShellHarness.PumpUntil(() => Sheet<TextBlock>(h, t => t.Name == "WhyReason") is not null);
-        Assert.That(Sheet<TextBlock>(h, t => t.Name == "WhyReason")!.Text, Is.EqualTo("Слушатели Земфира часто слушают и Pearl Jam (ListenBrainz)"));
-
-        h.Click(Row(h, "Не сейчас"));
-        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
-        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Не сейчас"));
-        Assert.That(h.Playback.State.Queue.Current!.TrackId, Is.EqualTo(2));
-
-        h.Snackbars.Current.Operation!.Undo();
-        ShellHarness.PumpUntil(() => h.Library.Count("SELECT count(*) FROM taste_signal") == 0);
-        Assert.That(h.Library.Count("SELECT count(*) FROM taste_signal"), Is.Zero);
-    }
-
-    [AvaloniaTest]
-    public async Task LessLikeThisDoesNotStopTheTrackAndNeverAsksWhat()
-    {
-        await using var h = await RadioAsync();
-        OpenWhy(h);
-        h.Click(Row(h, "Меньше такого"));
-        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
-        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Учтём"));
-        Assert.That(h.Playback.State.Queue.Current!.TrackId, Is.EqualTo(1));
-
-        OpenWhy(h);
-        h.Click(Row(h, "Никогда"));
-        h.Click(Row(h, "Не играть никогда исполнителя Pearl Jam"));
-        ShellHarness.PumpUntil(() => h.Library.Count("SELECT count(*) FROM feedback WHERE kind = 'never'") == 1);
-        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Исполнитель исключён"));
     }
 
     [AvaloniaTest]
     public async Task AfterAThumbDownTheMessageOffersToExcludeTheArtistBesideTheUndo()
     {
         await using var h = await RadioAsync();
-        h.Click("LessLikeButton");
+        Answer(h);
         ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
         Button Snack(string name) => h.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
         h.Pump();
@@ -211,7 +162,7 @@ public sealed class RecommendationViewTests
             INSERT INTO artist (id, name, name_norm, sort_name) VALUES (900, 'Гость', 'гость', 'Гость');
             INSERT INTO recording_artist (recording_id, artist_id, role, position) SELECT recording_id, 900, 'feat', 1 FROM track WHERE id = 1;
             """);
-        ShellHarness.PumpUntil(() => h.NowPlaying.ArtistItems(h.View.Sheets, h.Get<Button>("NowPlayingMenuButton")).Count > 0);
+        ShellHarness.PumpUntil(() => h.NowPlaying.AnswerItems(h.View.Sheets, h.Get<Button>("NowPlayingMenuButton")).Count > 0);
         h.Click("NowPlayingMenuButton");
         h.Click(Row(h, "Исключить исполнителя"));
         h.Click(Row(h, "Гость"));
@@ -220,44 +171,19 @@ public sealed class RecommendationViewTests
     }
 
     [AvaloniaTest]
-    public async Task ATrackTheOwnerChoseHasNoWhyAndNotNowDoesNotSkipIt()
+    public async Task ATrackTheOwnerChosePlaysToItsEnd()
     {
         await using var h = await RadioAsync();
         h.Playback.StartAlbum(4);
         ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 5);
-        Assert.That(h.NowPlaying.Why, Is.Null);
-        Assert.That(h.Get<Button>("MoreLikeButton").IsEffectivelyVisible, Is.False);
 
-        await h.Recommendations!.ReactAsync(5, TasteReaction.NotNow, "test");
+        await h.Recommendations!.DislikeAsync(5, "test");
+        Assert.That(h.Library.Count("SELECT count(DISTINCT action_id) FROM taste_signal WHERE kind = 'less_like'"), Is.EqualTo(1));
         Assert.That(h.Playback.State.Queue.Current!.TrackId, Is.EqualTo(5));
     }
 
     [AvaloniaTest]
-    public async Task TheSessionIsSwitchedInTheMenuAndMarkedOnTheScreen()
-    {
-        await using var h = await RadioAsync();
-        var label = h.Get<Border>("SessionExcludedLabel");
-        Assert.That(label.IsVisible, Is.False);
-
-        h.Click("NowPlayingMenuButton");
-        h.Click(Row(h, "Не учитывать эту сессию"));
-        Assert.That(label.IsVisible, Is.True);
-        Assert.That(((TextBlock)label.Child!).Text, Is.EqualTo("Сессия не учитывается"));
-
-        h.Click("NowPlayingMenuButton");
-        h.Click(Row(h, "Не учитывать эту сессию, включено"));
-        Assert.That(label.IsVisible, Is.False);
-
-        h.Recommendations!.Session.Set(true);
-        h.Pump();
-        Assert.That(label.IsVisible, Is.True);
-        h.Playback.Clock.Advance(TimeSpan.FromHours(2.1));
-        ShellHarness.PumpUntil(() => !label.IsVisible);
-        Assert.That(label.IsVisible, Is.False, "two hours without music end the mode");
-    }
-
-    [AvaloniaTest]
-    public async Task TheMenuOfHomeHasTheSliderAndTheSession()
+    public async Task TheMenuOfHomeHasTheSlider()
     {
         await using var h = ShellHarness.Create(recommendations: true);
         h.Click("HomeMenuButton");
@@ -276,18 +202,10 @@ public sealed class RecommendationViewTests
         slider!.Value = 100;
         Assert.That(Row(h, "Больше нового").IsEnabled, Is.False);
 
-        h.Click(Row(h, "Не учитывать эту сессию"));
-        Assert.That(h.Recommendations.Session.IsActive, Is.True);
-        Assert.That(h.View.Sheets.IsOpen, Is.False);
-        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Сессия не учитывается"));
-        h.Click("HomeMenuButton");
-        Assert.That(Row(h, "Не учитывать эту сессию, включено"), Is.Not.Null);
         h.Shell.HandleBack();
         h.Pump();
         Assert.That(h.View.Sheets.IsOpen, Is.False);
         Assert.That(h.Shell.SelectedTab.Stack.Top, Is.SameAs(h.Shell.SelectedTab.Stack.Root));
-        h.Snackbars.Activate(h.Snackbars.Current!);
-        Assert.That(h.Recommendations.Session.IsActive, Is.False);
     }
 
     [AvaloniaTest]

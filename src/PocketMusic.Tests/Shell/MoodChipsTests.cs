@@ -76,7 +76,7 @@ public sealed class MoodChipsTests
 
         internal MyRadioView Page()
         {
-            var recommendations = new RecommendationActions(Radio.Taste.Reactions, Radio.Taste.Exposures, Radio.Taste.Session, Radio.Taste.Settings, Radio.Playback, Messages,
+            var recommendations = new RecommendationActions(Radio.Taste.Reactions, Radio.Taste.Exposures, Radio.Taste.Settings, Radio.Playback, Messages,
                 NullLogger<RecommendationActions>.Instance);
             return Show(new MyRadioView(new MyRadioRef(), Actions, recommendations, Model()));
         }

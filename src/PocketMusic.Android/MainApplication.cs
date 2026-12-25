@@ -290,9 +290,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<PlayEventRepository>(),
             AndroidElapsedClock.Instance,
             sp.GetRequiredService<ILogger<ListeningJournal>>(),
-            sp.GetRequiredService<JournalTuning>(),
-            sp.GetRequiredService<ExcludedSession>()));
-        services.AddSingleton(_ => new ExcludedSession(AndroidElapsedClock.Instance));
+            sp.GetRequiredService<JournalTuning>()));
         services.AddSingleton<IPowerStatus, AndroidPowerStatus>();
         services.AddSingleton<PowerJobs>();
         services.AddSingleton<PocketMusic.Core.Background.IBackgroundRunner, OwnerJobs>();

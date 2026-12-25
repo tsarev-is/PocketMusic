@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Presentation;
-using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Recommendations;
@@ -15,55 +14,13 @@ using PocketMusic.Texts;
 namespace PocketMusic.Library;
 
 /// <summary>
-/// The parts of the library pages that belong to the recommendations: the reasons and the shown rows of a generated list, the switch of
+/// The parts of the library pages that belong to the recommendations: the shown rows of a generated list, the switch of
 /// a playlist, and the similar artists.
 /// </summary>
 public sealed partial class LibraryScreen
 {
-    private IReadOnlyDictionary<long, Explanation> reasons = new Dictionary<long, Explanation>();
-    private string reasonSurface = string.Empty;
     private readonly RowWatcher? rowWatcher;
     private long visibleEdition;
-
-    private async Task LoadReasonsAsync(ListRow? info)
-    {
-        model.Generated = info is { Kind: Section.Playlists, Status: "generated" };
-        if (model.Generated && actions.Recommendations is { } recommendations)
-        {
-            (reasonSurface, reasons) = await recommendations.Exposures.ReasonsAsync(info!.Id);
-        }
-    }
-
-    private void ShowReason(TrackRow track, ListRow row)
-    {
-        if (model.Generated && actions.Recommendations is { } recommendations && reasons.TryGetValue(row.Id, out var reason))
-        {
-            // On a computer the reason stands in the menu of the row.
-            if (HostFeatures.Current.IsPhone)
-            {
-                track.SetInlineAction(RecommendationTexts.WhyTitle, () =>
-                {
-                    if (actions.Sheets is { } host)
-                    {
-                        recommendations.Run(() => recommendations.ShowWhyAsync(host, row.Id, reason, reasonSurface, open: actions.Open));
-                    }
-                }, Icons.Info);
-            }
-            else
-            {
-                track.SetInlineAction(null, null);
-            }
-
-            WatchRows();
-        }
-        else
-        {
-            track.SetInlineAction(null, null);
-        }
-    }
-
-    private MenuAction? WhyItem(ListRow row, Control returnTo) =>
-        model.Generated && reasons.TryGetValue(row.Id, out var reason) ? actions.WhyItem(row.Id, reason, reasonSurface, returnTo) : null;
 
     // A row of a generated list counts as shown after a second on the screen. The timer runs only while a row is still waiting for it.
     private void WatchRows()

@@ -712,10 +712,6 @@ public sealed class QueueSheetViewTests
         var row = Row(shell, inserted.EntryId);
         Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("Подобрано приложением"));
         Assert.That(AutomationProperties.GetName(row.GetVisualDescendants().OfType<Button>().First(b => b.Name == "QueuePlay")), Does.EndWith(", Подобрано приложением"));
-        OpenMenu(shell, inserted.EntryId);
-        Assert.That(shell.View.LastQueueRowMenu!.GetLogicalDescendants().OfType<Button>().Select(AutomationProperties.GetName), Does.Contain("Почему этот трек"));
-        shell.View.CloseTopSheet();
-        shell.Pump();
 
         shell.Playback.Engine.PlayContext(new QueueContext(new QueueSource("my_radio", Title: "Моё радио"), [1, 2]));
         ShellHarness.PumpUntil(() => shell.Queue.Rows.Count(r => r.IsTrack) == 2);

@@ -62,9 +62,9 @@ public sealed class RecapStoreTests
         });
 
         // The reason of a place says how often the track was played; a recap is no recommendation and leaves nothing in the measures.
-        var exposures = new ExposureLog(_rig.Library.Writer, _rig.Library.Time, new ExcludedSession(_rig.Library.Time));
-        var (_, reasons) = await exposures.ReasonsAsync(recap.PlaylistId!.Value);
-        Assert.That(PocketMusic.Texts.RecommendationTexts.Reason(reasons[1]), Is.EqualTo("Топ: 18 прослушиваний"));
+        var exposures = new ExposureLog(_rig.Library.Writer, _rig.Library.Time);
+        var why = await exposures.WhyAsync(null, recap.PlaylistId!.Value, 1);
+        Assert.That(PocketMusic.Texts.RecommendationTexts.Reason(why!.Value.Reason), Is.EqualTo("Топ: 18 прослушиваний"));
         await exposures.ShownAsync(recap.PlaylistId.Value, [1, 2]);
         Assert.That(_rig.Library.Count("SELECT count(*) FROM exposure"), Is.Zero);
         Assert.That(await _rig.RunDueAsync(), Is.Zero, "a month is made once");

@@ -9,15 +9,13 @@ using PocketMusic.Resources;
 namespace PocketMusic.Texts;
 
 /// <summary>
-/// The texts of the recommendations: the reasons, the reactions, the session that is not counted and the settings.
+/// The texts of the recommendations: the reasons, the answers to a track and the settings.
 /// </summary>
 public static class RecommendationTexts
 {
     /// <summary>
-    /// The sheet «Почему этот трек» and the reactions.
+    /// The answers to a track.
     /// </summary>
-    internal static string WhyTitle => Strings.Recommendations_WhyTitle;
-    internal static string MoreLike => Strings.Recommendations_MoreLike;
     internal static string LessLike => Strings.Recommendations_LessLike;
     internal static string Disliked => Strings.Recommendations_Disliked;
     internal static string ExcludedMark => Strings.Recommendations_Excluded;
@@ -29,16 +27,12 @@ public static class RecommendationTexts
     internal static string ExcludeNamed(IReadOnlyList<NeverTarget> artists) =>
         artists is [var only] ? Loc.Format(Strings.Recommendations_ExcludeNamed, only.Name) : ExcludeArtist;
     internal static string ReturnArtist => Strings.Recommendations_ReturnArtist;
-    internal static string NotNow => Strings.Recommendations_NotNow;
-    internal static string Never => Strings.Recommendations_Never;
     internal static string NeverPlay => Strings.Recommendations_NeverPlay;
-    internal static string NeverTrack => Strings.Recommendations_NeverTrack;
     internal static string Noted => Strings.Recommendations_Noted;
     internal static string TrackExcluded => Strings.Recommendations_TrackExcluded;
     internal static string ArtistExcluded => Strings.Recommendations_ArtistExcluded;
     internal static string StyleExcluded => Strings.Recommendations_StyleExcluded;
     internal static string Failed => Strings.Recommendations_Failed;
-    internal static string OpenTrack => Strings.Recommendations_OpenTrack;
 
     /// <summary>
     /// The chips of the moods and the filter of the voice.
@@ -48,10 +42,8 @@ public static class RecommendationTexts
     internal static string UnknownVoiceHint => Strings.Recommendations_UnknownVoiceHint;
 
     /// <summary>
-    /// The session that is not counted and the playlist that is not counted.
+    /// The listens and the playlist that are not counted.
     /// </summary>
-    internal static string ExcludeSession => Strings.Recommendations_ExcludeSession;
-    internal static string SessionExcluded => Strings.Recommendations_SessionExcluded;
     internal static string NotCounted => Strings.Recommendations_NotCounted;
     internal static string On => Strings.Recommendations_On;
     internal static string ExcludePlaylist => Strings.Recommendations_ExcludePlaylist;
@@ -192,40 +184,6 @@ public static class RecommendationTexts
     };
 
     /// <summary>
-    /// The evidence under the reason.
-    /// </summary>
-    /// <param name="reason">
-    /// The saved reason.
-    /// </param>
-    /// <returns>
-    /// The text, or <see langword="null"/> when the reason says everything.
-    /// </returns>
-    public static string? Evidence(Explanation reason) => reason.Kind switch
-    {
-        ExplanationKind.SimilarTo when reason.Detail is { } style => Loc.Format(Strings.Recommendations_EvidenceStyle, style),
-        ExplanationKind.SameLabel when reason.Detail is { } label => Loc.Format(Strings.Recommendations_EvidenceLabel, label),
-        ExplanationKind.MemberOf or ExplanationKind.GroupWith or ExplanationKind.WorkedWith => Strings.Recommendations_EvidenceMusicBrainz,
-        ExplanationKind.Producer => Strings.Recommendations_EvidenceProducer,
-        ExplanationKind.FavoriteTrack => Strings.Recommendations_EvidenceFavoriteTrack,
-        ExplanationKind.NewRelease => reason.Subject,
-        ExplanationKind.Exploring => Strings.Recommendations_EvidenceExploring,
-        ExplanationKind.OwnCollection => Strings.Recommendations_EvidenceOwnCollection,
-        ExplanationKind.OnRepeat when Times(reason.Detail) is { } times => Loc.Format(Strings.Recommendations_EvidenceOnRepeat, times),
-        ExplanationKind.LongSilent when Times(reason.Detail) is { } times => Loc.Format(Strings.Recommendations_EvidenceLongSilent, times),
-        ExplanationKind.AddedLately => reason.Subject,
-        ExplanationKind.NewByFavorite or ExplanationKind.NewBySimilar => Strings.Recommendations_EvidenceListenBrainz,
-        ExplanationKind.NewInStyle when reason.Detail is { } style => Loc.Format(Strings.Recommendations_EvidenceNewInStyle, style),
-        ExplanationKind.SimilarSound or ExplanationKind.MoodOfWeek => Strings.Recommendations_EvidenceSound,
-        ExplanationKind.UsualNow => Strings.Recommendations_EvidenceUsualNow,
-        ExplanationKind.TasteFacet => Strings.Recommendations_EvidenceTasteFacet,
-        ExplanationKind.InCollection => Strings.Recommendations_EvidenceInCollection,
-        _ => null,
-    };
-
-    private static string? Times(string? detail) =>
-        long.TryParse(detail, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count) ? Core.Text.TextFormat.Number(count) : null;
-
-    /// <summary>
     /// Why an artist stands among the similar ones of another.
     /// </summary>
     /// <param name="artist">
@@ -245,22 +203,6 @@ public static class RecommendationTexts
         ArtistEdgeKind.Producer => Loc.Format(artist.Forward ? Strings.Recommendations_SimilarProducerOf : Strings.Recommendations_SimilarProducedBy, self),
         ArtistEdgeKind.Label => Strings.Recommendations_SimilarLabel,
         _ => Strings.Recommendations_SimilarNeighbour,
-    };
-
-    /// <summary>
-    /// The menu item that excludes a target.
-    /// </summary>
-    /// <param name="target">
-    /// The target.
-    /// </param>
-    /// <returns>
-    /// The label.
-    /// </returns>
-    public static string NeverLabel(NeverTarget target) => target.Type switch
-    {
-        FeedbackTargetType.Artist => Loc.Format(Strings.Recommendations_NeverArtist, target.Name),
-        FeedbackTargetType.Style => Loc.Format(Strings.Recommendations_NeverStyle, target.Name),
-        _ => NeverTrack,
     };
 
     /// <summary>

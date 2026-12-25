@@ -1813,11 +1813,6 @@ public sealed class ShellView : UserControl, IShellSurface
             new MenuAction(ShellTexts.Remove, Icons.Remove, () => { queue.Remove(row); return null; }),
             new MenuAction(ShellTexts.MoveUp, Icons.KeyboardArrowUp, () => { queue.MoveUp(row); return null; }, row.CanMoveUp),
             new MenuAction(ShellTexts.MoveDown, Icons.KeyboardArrowDown, () => { queue.MoveDown(row); return null; }, row.CanMoveDown),
-            new MenuAction(RecommendationTexts.WhyTitle, Icons.Info, () =>
-            {
-                nowPlaying.ShowWhy(_rowSheets, row.Entry!, source);
-                return null;
-            }, row.HasReason && nowPlaying.Recommendations is not null),
         };
         var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, [actions, .. more], _rowSheets, snackbars, row.Placeholder,
             art => Search.NetworkThumbnail.Bind(art, queue.Covers, row.Cover));

@@ -40,9 +40,6 @@ namespace PocketMusic.Desktop.Playback;
 /// <param name="ResumePoints">
 /// The positions of the lists.
 /// </param>
-/// <param name="Excluded">
-/// The session that is not counted.
-/// </param>
 /// <param name="Marker">
 /// The mark of a preview.
 /// </param>
@@ -89,7 +86,7 @@ namespace PocketMusic.Desktop.Playback;
 /// Tells when a track outside the collection has come into it.
 /// </param>
 internal sealed record PlaybackSources(LibraryEvents Library, IStorageAccess Access, IPlaybackCatalogue Catalogue, IPlaylistRepository Playlists,
-    IPlaybackSnapshotStore Snapshots, ListeningJournal Journal, ResumePointStore ResumePoints, ExcludedSession Excluded, IPreviewMarker Marker,
+    IPlaybackSnapshotStore Snapshots, ListeningJournal Journal, ResumePointStore ResumePoints, IPreviewMarker Marker,
     PlaybackFileLeases Leases, ISettingsStore Settings, IAppSettings Local, INetworkStatus Network, INetworkPlayback NetworkTracks, PodcastStore Podcasts,
     PodcastDownloads EpisodeDownloads, RadioStations Stations, RadioStreamGuard Radio, StreamingConsents Consents, IFavoritesService Favorites,
     TasteReactions Reactions, IAppDirectories Folders, DownloadJobStore Downloads);
@@ -429,7 +426,6 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         var writes = await OnThread(() =>
         {
             _requests.Dispose();
-            _sources.Excluded.Stopped();
             _fader.Drop();
             if (!_restored)
                 return null;

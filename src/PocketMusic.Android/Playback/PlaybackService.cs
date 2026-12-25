@@ -575,8 +575,6 @@ public sealed class PlaybackService : PlaybackLibraryService
         // Nothing the car still reads may change the queue or grant a picture after this.
         _requests.Dispose();
         _grants.Close();
-        // The service is gone with its music: «Не учитывать эту сессию» ends here too.
-        MainApplication.Services.GetRequiredService<ExcludedSession>().Stopped();
         _measurementLifetime.Cancel();
         _measurementLifetime.Dispose();
         _handler.RemoveCallbacks(_tick);

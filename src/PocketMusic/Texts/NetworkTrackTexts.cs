@@ -17,7 +17,6 @@ public static class NetworkTrackTexts
     internal static string SwitchedOff => Strings.NetworkTracks_SwitchedOff;
     internal static string Download => Strings.NetworkTracks_Download;
     internal static string Wish => Strings.NetworkTracks_Wish;
-    internal static string Why => Strings.NetworkTracks_Why;
     internal static string WifiAndMobile => Strings.NetworkTracks_WifiAndMobile;
     internal static string WifiOnly => Strings.NetworkTracks_WifiOnly;
     internal static string Off => Strings.NetworkTracks_Off;

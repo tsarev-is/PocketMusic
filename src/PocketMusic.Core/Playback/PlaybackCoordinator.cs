@@ -711,7 +711,7 @@ public sealed partial class PlaybackCoordinator
         if (_queue.Current?.EntryId != entryId || !IsQueueActive)
             return;
         var goesOn = (_waitsForRefill || _player.WantsPlayback) && WaitForRefillAfterReaction();
-        _journal?.Transition(null, JournalTransitionIntent.Reaction, finalPositionMs: PositionMs, goesOn: goesOn);
+        _journal?.Transition(null, JournalTransitionIntent.Reaction, finalPositionMs: PositionMs);
         _ended = true;
         _player.Pause();
         if (!goesOn)

@@ -176,7 +176,7 @@ public sealed class EditionView : UserControl
             Model = new(row.Title, row.Artist, row.Album ?? string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: row.Playable ? null : Strings.FileMissing) { Disliked = SaidOf(row), Excluded = row.Excluded },
         };
         track.PlayRequested += () => Play(row.Position, false);
-        void Menu() => _actions.ShowTrackMenu(id, surface, _actions.WhyItem(id, row.Reason, surface, track));
+        void Menu() => _actions.ShowTrackMenu(id, surface);
         track.MenuRequested += Menu;
         track.HoldRequested += Menu;
         track.QueueAtEndRequested += () => _actions.Run(() => _actions.AppendFromSwipeAsync(id));
@@ -186,16 +186,6 @@ public sealed class EditionView : UserControl
             {
                 track.SetInlineAction(EditionTexts.FindCopy, () => find.FindCopy($"{row.Artist} {row.Title}".Trim()));
             }
-        }
-        else if (HostFeatures.Current.IsPhone && row.Reason is { } reason && _actions.Recommendations is { } recommendations)
-        {
-            track.SetInlineAction(RecommendationTexts.WhyTitle, () =>
-            {
-                if (_actions.Sheets is { } host)
-                {
-                    recommendations.Run(() => recommendations.ShowWhyAsync(host, id, reason, surface, track, _actions.Open));
-                }
-            }, Icons.Info);
         }
 
         _covers.Show(track, row.Cover, image => track.ArtworkSource = image);
@@ -217,7 +207,7 @@ public sealed class EditionView : UserControl
         {
             if (_model.Network is { } network && _actions.Sheets is { } host)
             {
-                _actions.Run(() => network.ShowMenuAsync(host, id, surface, row.Reason, track));
+                _actions.Run(() => network.ShowMenuAsync(host, id, surface, track));
             }
         }
 

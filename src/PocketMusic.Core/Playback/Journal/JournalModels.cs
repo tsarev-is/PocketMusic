@@ -504,9 +504,6 @@ public sealed class JournalTuning
 /// <param name="ExposureId">
 /// Algorithmic exposure ID (M4+), or <see langword="null"/>.
 /// </param>
-/// <param name="Excluded">
-/// The listen starts in a session with «Не учитывать эту сессию».
-/// </param>
 /// <param name="ListId">
 /// The edition of the generated list the track was started from (<c>exposure.list_id</c>), or <see langword="null"/>.
 /// </param>
@@ -528,7 +525,6 @@ public sealed record NewPlayEvent(
     string? RouteName,
     long? PrevTrackId,
     long? ExposureId = null,
-    bool Excluded = false,
     string? ListId = null,
     int? ListRow = null);
 

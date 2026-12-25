@@ -102,10 +102,8 @@ public sealed class EvaluationTests
         var track = await rig.TrackAsync("Песня", "Группа");
         var id = (await rig.Exposures.QueuedAsync("r", RecommendationSurfaces.MyRadio, 0, [new("library", 1, null, null, track)])).Single();
         await rig.ListenAsync(track, exposure: id, excluded: true, surface: RecommendationSurfaces.MyRadio, automatic: true);
-        rig.Session.Set(true);
-        await rig.Exposures.QueuedAsync("r", RecommendationSurfaces.MyRadio, 1, [new("library", 1, null, null, track)]);
 
-        Assert.That(rig.Library.Count("SELECT count(*) FROM exposure WHERE excluded = 1"), Is.EqualTo(2));
+        Assert.That(rig.Library.Count("SELECT count(*) FROM exposure WHERE excluded = 1"), Is.EqualTo(1));
         rig.Library.Time.Advance(TimeSpan.FromDays(1));
         await rig.Metrics.RunAsync();
         Assert.That(await rig.Metrics.LoadAsync(), Is.Empty);
@@ -498,8 +496,7 @@ public sealed class EvaluationTests
     public async Task APublishedDownloadIsCreditedToTheRecommendationItCameFrom()
     {
         await using var h = await DownloadHarness.CreateAsync();
-        using var session = new ExcludedSession(h.Library.Time);
-        var log = new ExposureLog(h.Library.Writer, h.Library.Time, session);
+        var log = new ExposureLog(h.Library.Writer, h.Library.Time);
         var ids = await log.QueuedAsync("d", RecommendationSurfaces.WeeklyDiscoveries, 0,
         [
             new("youtube", 1, null, null, ExternalItemId: 1, Popularity: new("YouTubeMusic", 5000)),

@@ -540,8 +540,7 @@ internal sealed class ShellHarness : IAsyncDisposable
         var save = new SaveQueueViewModel(Session, new MemoryPlaylists(Playback), Navigator, Snackbars);
         if (_withRecommendations)
         {
-            var excluded = new PocketMusic.Core.Playback.Journal.ExcludedSession(Playback.Clock);
-            Recommendations = new(new(Library.Writer, Library.Time), new(Library.Writer, Library.Time, excluded), excluded, new Tests.Settings.TestSettingsStore(), Playback,
+            Recommendations = new(new(Library.Writer, Library.Time), new(Library.Writer, Library.Time), new Tests.Settings.TestSettingsStore(), Playback,
                 Snackbars, NullLogger<PocketMusic.Recommendations.RecommendationActions>.Instance,
                 new(Library.Writer, new PocketMusic.Core.Metadata.Outbound.ExternalServices(new Metadata.HookedSettings(), Library.Writer), Library.Time));
         }

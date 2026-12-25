@@ -199,7 +199,10 @@ public sealed class NowPlayingViewTests
         shell.Click("NowPlayingMenuButton");
         ShellHarness.PumpUntil(() => shell.View.Sheets.IsOpen || view.FindAncestorOfType<SheetHost>()?.IsOpen == true);
         var menu = shell.Window.GetVisualDescendants().OfType<BottomSheet>().SelectMany(s => s.GetVisualDescendants()).OfType<Button>().Select(AutomationProperties.GetName).ToArray();
-        Assert.That(menu, Is.SupersetOf(new[] { "Скачать", "В желаемое", "К альбому", "К исполнителю", "Больше такого", "Никогда" }));
+        Assert.That(menu, Is.SupersetOf(new[] { "Скачать", "В желаемое", "К альбому", "К исполнителю" }));
+        Assert.That(menu[^1], Is.EqualTo("Не рекомендовать такое"));
+        Assert.That(menu.Count(name => name?.StartsWith("Исключить исполнителя", StringComparison.Ordinal) == true), Is.EqualTo(1));
+        Assert.That(menu.Intersect(["Больше такого", "Меньше такого", "Не сейчас", "Никогда", "Почему этот трек"]), Is.Empty);
         Assert.That(shell.View.HandleBack(), Is.True);
         Settle(shell);
 
@@ -230,7 +233,7 @@ public sealed class NowPlayingViewTests
 
         shell.Click(control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueueRowMenu"));
         ShellHarness.PumpUntil(() => shell.View.IsQueueRowMenuOpen);
-        Assert.That(shell.View.LastQueueRowMenu!.GetVisualDescendants().OfType<Button>().Select(AutomationProperties.GetName), Is.SupersetOf(new[] { "Добавить в любимое", "Скачать", "В желаемое", "Не сейчас" }));
+        Assert.That(shell.View.LastQueueRowMenu!.GetVisualDescendants().OfType<Button>().Select(AutomationProperties.GetName), Is.SupersetOf(new[] { "Добавить в любимое", "Скачать", "В желаемое", "Не рекомендовать такое" }));
 
         shell.Network.Access.Set(Core.NetworkTracks.NetworkTrackRefusal.NoNetwork);
         ShellHarness.PumpUntil(() => shell.Queue.Rows.Any(r => r.Secondary == "Чужой · Нужна сеть"));

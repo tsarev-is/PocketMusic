@@ -254,21 +254,22 @@ public sealed class NetworkTrackActions : IDisposable
     /// <returns>
     /// A task that completes when the menu is open.
     /// </returns>
-    internal async Task ShowMenuAsync(SheetHost host, long trackId, string surface, Explanation? why = null, Control? returnTo = null)
+    internal async Task ShowMenuAsync(SheetHost host, long trackId, string surface, Control? returnTo = null)
     {
         if ((await _tracks.ReadAsync([trackId])).FirstOrDefault() is { } track)
         {
             Intend(track);
-            var sheet = ActionMenu.Create(track.Title, track.Artist + ", " + NetworkTrackTexts.FromNetwork, null, await MenuAsync(host, track, surface, why, returnTo), host, _messages,
+            var sheet = ActionMenu.Create(track.Title, track.Artist + ", " + NetworkTrackTexts.FromNetwork, null, await MenuAsync(host, track, surface, returnTo), host, _messages,
                 Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, null), art => NetworkThumbnail.Bind(art, _covers, NetworkCovers.KeyOf(track)));
             host.Show(sheet, returnTo);
         }
     }
 
     /// <summary>
-    /// The actions of a track for a menu that has others too; none for a track that is gone.
+    /// The actions of a track for a menu that has others too; none for a track that is gone. The player puts the answers to the track at the
+    /// end of its menu by itself.
     /// </summary>
-    internal async Task<IReadOnlyList<IEnumerable<MenuAction>>> MenuAsync(SheetHost host, long trackId, string surface, Control? returnTo = null)
+    internal async Task<IReadOnlyList<IEnumerable<MenuAction>>> MenuAsync(SheetHost host, long trackId, string surface, Control? returnTo = null, bool answers = true)
     {
         if ((await _tracks.ReadAsync([trackId])).FirstOrDefault() is not { } track)
         {
@@ -276,10 +277,10 @@ public sealed class NetworkTrackActions : IDisposable
         }
 
         Intend(track);
-        return await MenuAsync(host, track, surface, null, returnTo);
+        return await MenuAsync(host, track, surface, returnTo, answers);
     }
 
-    private async Task<IReadOnlyList<IEnumerable<MenuAction>>> MenuAsync(SheetHost host, NetworkTrack track, string surface, Explanation? why, Control? returnTo)
+    private async Task<IReadOnlyList<IEnumerable<MenuAction>>> MenuAsync(SheetHost host, NetworkTrack track, string surface, Control? returnTo, bool answers = true)
     {
         await _favorites.EnsureLoadedAsync();
         var trackId = track.TrackId;
@@ -295,11 +296,9 @@ public sealed class NetworkTrackActions : IDisposable
                 .. _share is { } share ? [await share.ItemAsync(trackId)] : Array.Empty<MenuAction>(),
             ],
         ];
-        if (_recommendations is { } recommendations)
+        if (answers && _recommendations is { } recommendations)
         {
-            var reactions = await recommendations.ReactionItemsAsync(host, trackId, surface, returnTo);
-            groups.Add(why is null ? reactions : reactions.Prepend(Item(NetworkTrackTexts.Why, Icons.Info,
-                () => recommendations.Run(() => recommendations.ShowWhyAsync(host, trackId, why, surface, returnTo, target => _navigator.Open(target))))));
+            groups.Add(await recommendations.AnswerItemsAsync(host, trackId, surface, returnTo));
         }
 
         return groups;

@@ -36,7 +36,7 @@ internal sealed class WidePlayerControls : Grid
     private readonly RepeatModeButton _repeat = new() { Name = "WideRepeat" };
     private readonly PlayPauseButton _playPause = new() { Name = "WidePlayPause" };
     private readonly DownloadButton _download = new() { Name = "WideDownload", IsVisible = false };
-    private readonly Button _previous, _next, _favorite, _lessLike, _moreLike, _menu, _lyrics, _queue, _output, _mute, _expand;
+    private readonly Button _previous, _next, _favorite, _menu, _lyrics, _queue, _output, _mute, _expand;
     private readonly Slider _level = new()
     {
         Name = "VolumeSlider", Minimum = 0, Maximum = 1, SmallChange = .05, LargeChange = .1, Width = 112, VerticalAlignment = VerticalAlignment.Center,
@@ -71,15 +71,13 @@ internal sealed class WidePlayerControls : Grid
         MinHeight = 88;
 
         _favorite = Tool("WideFavorite", Icons.Favorite, Strings.FavoriteAddAction, () => _ = player?.Favorite.ToggleAsync());
-        _lessLike = Tool("WideLessLike", Icons.ThumbDown, RecommendationTexts.LessLike, () => player?.React(TasteReaction.LessLike, Ui.Service<SheetPresenter>()?.Host));
-        _moreLike = Tool("WideMoreLike", Icons.ThumbUp, RecommendationTexts.MoreLike, () => player?.React(TasteReaction.MoreLike));
         _menu = Tool("WideMenu", Icons.MoreVert, ShellTexts.More, () => MenuRequested?.Invoke());
         _download.Click += (_, _) =>
         {
             if (player?.NetworkTrack is { } outside) player.Network?.Download(outside);
         };
         // What not every track has stands first: the row ends at one place, so the heart and the menu never move.
-        _answers.Children.AddRange([_download, _lessLike, _moreLike, _favorite, _menu]);
+        _answers.Children.AddRange([_download, _favorite, _menu]);
         _track = new TrackZone(mini, _answers);
 
         _previous = Tool("WidePrevious", Icons.SkipPrevious, ShellTexts.Previous, () => _ = session.SkipAsync(next: false));
@@ -263,9 +261,6 @@ internal sealed class WidePlayerControls : Grid
         _lyrics.IsVisible = track && (player.HasLyrics || player.IsLyricsOpen);
         Mark(_lyrics, player.IsLyricsOpen, ShellTexts.Lyrics);
         _menu.IsVisible = _full && !_session.IsPreview;
-        // Until it is known whether the app chose the next track the thumbs stay as they are, instead of going and coming back.
-        if (!track || player.IsReactKnown)
-            _lessLike.IsVisible = _moreLike.IsVisible = track && player.CanReact;
         if (_shuffle.Shuffling != player.Shuffle)
             _shuffle.Shuffling = player.Shuffle;
         var mode = player.Repeat switch { CoreRepeat.All => RepeatMode.All, CoreRepeat.One => RepeatMode.One, _ => RepeatMode.Off };
@@ -273,8 +268,6 @@ internal sealed class WidePlayerControls : Grid
             _repeat.Mode = mode;
         ToolTip.SetTip(_shuffle, AutomationProperties.GetName(_shuffle));
         ToolTip.SetTip(_repeat, AutomationProperties.GetName(_repeat));
-        Mark(_moreLike, player.Reaction == TasteReaction.MoreLike, RecommendationTexts.MoreLike);
-        Mark(_lessLike, player.Reaction == TasteReaction.LessLike, RecommendationTexts.LessLike);
         ShowOutput(player);
         _download.IsVisible = track && player.NetworkTrack is not null && player.Network is not null;
         if (_download.IsVisible)

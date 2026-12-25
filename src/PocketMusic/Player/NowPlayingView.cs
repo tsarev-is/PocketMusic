@@ -80,9 +80,6 @@ public sealed class NowPlayingView : Grid
     private readonly TextBlock _artistText = Ui.Text(string.Empty, "Body");
     private readonly TextBlock _sourceText = Ui.Text(string.Empty, "Subhead", 1);
     private readonly Button _source = new() { Name = "SourceButton" };
-    private readonly Grid _thumbs = new() { Name = "ReactionButtons", ColumnDefinitions = new("Auto,*,Auto"), IsVisible = false };
-    private readonly Button _lessLike, _moreLike;
-    private readonly Border _excluded = new() { Name = "SessionExcludedLabel", IsVisible = false, CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 2), Margin = new Thickness(24, 0, 24, 8) };
     private readonly Button _favorite = new() { Name = "FavoriteToggle" };
     private readonly PmIcon _favoriteIcon = new() { Text = Icons.Favorite };
     private readonly PmIcon _networkMark = NetworkTrackButtons.Cloud(20);
@@ -101,7 +98,6 @@ public sealed class NowPlayingView : Grid
     private readonly StackPanel _shuffleBox, _repeatBox;
     private readonly Button _previous, _next;
     private readonly Grid _titleRow;
-    private readonly StackPanel _artistRow;
     private readonly Button _collapse, _share;
     private readonly Grid _header, _transport;
     private readonly Button _speed;
@@ -240,24 +236,8 @@ public sealed class NowPlayingView : Grid
                 CorrectArtist(_heldTrack, _artist);
             }
         };
-        // A track the app chose takes an answer right here: it fits, or it does not. Why it was chosen is told in the menu.
-        _lessLike = Ui.IconButton(Icons.ThumbDown, RecommendationTexts.LessLike, () => model.React(TasteReaction.LessLike, this.FindAncestorOfType<SheetHost>()));
-        _lessLike.Name = "LessLikeButton";
-        _moreLike = Ui.IconButton(Icons.ThumbUp, RecommendationTexts.MoreLike, () => model.React(TasteReaction.MoreLike));
-        _moreLike.Name = "MoreLikeButton";
-        // «Меньше такого» at the left edge and «Больше такого» under the ♥ at the right one: side by side a thumb missed its neighbor
-        // and gave the opposite answer.
-        _thumbs.Place(_lessLike, 0);
-        _thumbs.Place(_moreLike, 2);
-        var excluded = Ui.Text(RecommendationTexts.SessionExcluded, "Caption", 2);
-        _excluded.Child = excluded;
-        _excluded.HorizontalAlignment = HorizontalAlignment.Left;
-        _excluded.Role(Border.BackgroundProperty, "Surface2");
-        // The glyph of the left thumb stands under the first letter of the title, the right thumb under the ♥.
         _artist.Margin = new Thickness(24, 0, 12, 0);
-        _thumbs.Margin = new Thickness(12, 0);
-        _artistRow = new StackPanel { Children = { _artist, _thumbs, _excluded } };
-        _layout.Place(_artistRow, 0, 3);
+        _layout.Place(_artist, 0, 3);
 
         _seek.Margin = new Thickness(24, 4);
         _seek.SeekRequested += seconds => model.SeekTo((long)Math.Round(seconds * 1000));
@@ -536,7 +516,7 @@ public sealed class NowPlayingView : Grid
         _artistText.Classes.Set("TextBody", !wide || words);
         _buttons.Margin = wide ? new Thickness(12, 8, 12, 16) : new Thickness(PageMargin, 8, PageMargin, 16);
         // With the lyrics at the right the names of the track stand under its cover, without them beside it.
-        foreach (var row in new Control[] { _titleRow, _artistRow, _onAir, _buttons })
+        foreach (var row in new Control[] { _titleRow, _artist, _onAir, _buttons })
             Grid.SetColumn(row, wide && !words ? 1 : 0);
         if (_words is null) return;
         Grid.SetColumn(_words, wide ? 1 : 0);
@@ -660,22 +640,6 @@ public sealed class NowPlayingView : Grid
             SetRound(_output, _model.OutputText, _model.OutputName, _model.OutputGlyph);
         }
 
-        if (property is null or nameof(NowPlayingViewModel.CanReact))
-        {
-            _thumbs.IsVisible = !_wide && _model.CanReact && !_model.IsRadio && _model.Session.State.Episode is null;
-        }
-
-        if (property is null or nameof(NowPlayingViewModel.Reaction))
-        {
-            ShowReaction(_moreLike, RecommendationTexts.MoreLike, _model.Reaction == TasteReaction.MoreLike);
-            ShowReaction(_lessLike, RecommendationTexts.LessLike, _model.Reaction == TasteReaction.LessLike);
-        }
-
-        if (property is null or nameof(NowPlayingViewModel.IsSessionExcluded))
-        {
-            _excluded.IsVisible = _model.IsSessionExcluded && !_model.IsRadio && _model.Session.State.Episode is null;
-        }
-
         if (property is null or nameof(NowPlayingViewModel.HasLyrics) or nameof(NowPlayingViewModel.IsRadio)
             or nameof(NowPlayingViewModel.RadioAction) or nameof(NowPlayingViewModel.CanAddRadioSong))
         {
@@ -778,8 +742,6 @@ public sealed class NowPlayingView : Grid
         // The timer belongs to the phone.
         _timer.IsVisible = HostFeatures.Current.IsPhone;
         _radioWish.IsVisible = _model.CanAddRadioSong;
-        if (on)
-            _thumbs.IsVisible = _excluded.IsVisible = false;
         _previous.IsEnabled = _model.Session.CanSkipPrevious;
         _next.IsEnabled = _model.Session.CanSkipNext;
         if (radio is null)
@@ -1156,27 +1118,6 @@ public sealed class NowPlayingView : Grid
         _model.OpenArtist();
     }
 
-    private void ShowWhy()
-    {
-        if (this.FindAncestorOfType<SheetHost>() is { } sheets)
-        {
-            _model.ShowWhy(sheets, MenuButton);
-        }
-    }
-
-    private static void ShowReaction(Button button, string label, bool given)
-    {
-        var icon = (PmIcon)button.Content!;
-        if (icon.IsFilled == given && AutomationProperties.GetName(button) is { Length: > 0 } spoken && spoken != label == given)
-        {
-            return;
-        }
-
-        icon.IsFilled = given;
-        icon.ShowOn(given);
-        AutomationProperties.SetName(button, given ? string.Format(Strings.ActionState, label, Strings.Selected) : label);
-    }
-
     internal Action? OpenCarMode { get; set; }
 
     /// <summary>
@@ -1191,7 +1132,7 @@ public sealed class NowPlayingView : Grid
 
         if (_model.NetworkTrack is { } outside && _model.Network is { } network)
         {
-            network.Try(async () => ShowMenu(sheets, snackbars, await network.MenuAsync(sheets, outside, Core.Playback.PlaybackSurfaces.NowPlaying, MenuButton)));
+            network.Try(async () => ShowMenu(sheets, snackbars, await network.MenuAsync(sheets, outside, Core.Playback.PlaybackSurfaces.NowPlaying, MenuButton, answers: false)));
             return;
         }
 
@@ -1232,8 +1173,7 @@ public sealed class NowPlayingView : Grid
         ];
         IEnumerable<IEnumerable<MenuAction>> actions = model.IsRadio || model.Session.IsPreviewPending || model.Session.State.Episode is not null ? [general] :
         [
-            .. outside ?? [own, model.ArtistItems(sheets, MenuButton)],
-            .. model.Why is not null ? [[Go(RecommendationTexts.WhyTitle, Icons.Info, ShowWhy, true)]] : Array.Empty<IEnumerable<MenuAction>>(),
+            .. outside ?? [own],
             // The bar of a wide window has the seek line in sight.
             sheets.Floats ? [] :
             [
@@ -1241,10 +1181,10 @@ public sealed class NowPlayingView : Grid
                 Go(ShellTexts.SeekForward, Icons.Forward10, () => model.SeekBy(true), true),
             ],
             [
-                .. model.Recommendations is { } recommendations ? [recommendations.SessionItem()] : Array.Empty<MenuAction>(),
                 .. OpenCarMode is { } openCar ? [Go(CarModeTexts.Title, Icons.DirectionsCar, openCar, true)] : Array.Empty<MenuAction>(),
                 .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
             ],
+            model.AnswerItems(sheets, MenuButton),
         ];
         var sheet = ActionMenu.Create(model.Session.Title, model.Session.Artist, model.Session.Cover, actions, sheets, snackbars);
         sheets.Show(sheet, MenuButton);

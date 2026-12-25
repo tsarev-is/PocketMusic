@@ -181,11 +181,6 @@ public sealed record QueueRow(QueueRowKind Kind, string Text, string? Secondary 
     /// Whether «Умное перемешивание» put the track between the tracks of the owner.
     /// </summary>
     public bool IsInserted => Entry?.EffectiveOrigin.SurfaceType == RecommendationSurfaces.SmartShuffle;
-
-    /// <summary>
-    /// Whether the app chose the track and can say why.
-    /// </summary>
-    public bool HasReason => Entry?.EffectiveOrigin.ExposureId is not null;
 }
 
 /// <summary>

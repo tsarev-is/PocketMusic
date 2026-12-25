@@ -26,7 +26,7 @@ public readonly record struct TasteEvent(long RecordingId, TasteSignalKind Kind,
 /// </summary>
 internal static class TasteEvents
 {
-    // Listens that tell nothing: marked by the journal, from a session with «Не учитывать эту сессию», or started from a playlist
+    // Listens that tell nothing: marked by an earlier version of the app, which could leave a session uncounted, or started from a playlist
     // with «Не учитывать в рекомендациях».
     internal static readonly string CountedListen = Counted("e");
 

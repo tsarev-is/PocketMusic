@@ -135,7 +135,8 @@ public sealed partial class LibraryScreen
             }
             UpdateModel();
             track.TrackId = next.Status == "visible" ? next.Id : null;
-            screen.ShowReason(track, next);
+            track.SetInlineAction(null, null);
+            screen.WatchRows();
             OfferVisibility(next);
             if (attached && next.Status == "missing") screen.actions.FindingChanged += UpdateModel;
             track.ArtworkFallback = Fallback(next);
@@ -191,7 +192,7 @@ public sealed partial class LibraryScreen
         {
             if (row is not { } current) return;
             if (current.Status == "not_in_library") screen.ShowImportedTrackMenu(current);
-            else screen.actions.Run(() => screen.actions.MenuAsync(current, screen.model, why: screen.WhyItem(current, track)));
+            else screen.actions.Run(() => screen.actions.MenuAsync(current, screen.model));
         }
 
         private void UpdateModel()

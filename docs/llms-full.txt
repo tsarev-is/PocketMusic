@@ -505,11 +505,11 @@ Radio and mixes include tracks that are not in your collection yet. They play fr
 
 ### How to steer recommendations
 
-- More like this and Less like this in the player move your lists the way you want.
+- The heart in the player tells the app what you love.
 
-- Never play removes a track, an artist or a style from everything the app picks by itself.
+- Don't recommend this, the last item in the menu of a track, stops the app from suggesting it and lowers what is like it.
 
-- Why this track explains where a song came from.
+- Exclude artist, just above it, removes the artist from everything the app picks by itself.
 
 - The Recommendations settings hold the share of familiar and new music (70 to 30 by default), languages, years, vocals and a profile reset.
 

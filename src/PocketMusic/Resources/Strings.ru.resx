@@ -1073,27 +1073,11 @@
   <data name="Recommendations.Disliked" xml:space="preserve"><value>Не нравится</value></data>
   <data name="Recommendations.EditionHint" xml:space="preserve"><value>Подборка „{0}“. {1}</value></data>
   <data name="Recommendations.EditionName" xml:space="preserve"><value>Подборка „{0}“</value></data>
-  <data name="Recommendations.EvidenceExploring" xml:space="preserve"><value>Этого исполнителя вы почти не слушали</value></data>
-  <data name="Recommendations.EvidenceFavoriteTrack" xml:space="preserve"><value>По вашим прослушиваниям и отметкам</value></data>
-  <data name="Recommendations.EvidenceInCollection" xml:space="preserve"><value>Пока прослушиваний мало, подборки собираются по составу коллекции</value></data>
-  <data name="Recommendations.EvidenceLabel" xml:space="preserve"><value>Лейбл: {0}</value></data>
-  <data name="Recommendations.EvidenceListenBrainz" xml:space="preserve"><value>По данным ListenBrainz</value></data>
-  <data name="Recommendations.EvidenceLongSilent" xml:space="preserve"><value>Прослушиваний: {0}, последнее больше двух месяцев назад</value></data>
-  <data name="Recommendations.EvidenceMusicBrainz" xml:space="preserve"><value>По данным MusicBrainz</value></data>
-  <data name="Recommendations.EvidenceNewInStyle" xml:space="preserve"><value>Стиль: {0}</value></data>
-  <data name="Recommendations.EvidenceOnRepeat" xml:space="preserve"><value>Прослушиваний за 30 дней: {0}</value></data>
-  <data name="Recommendations.EvidenceOwnCollection" xml:space="preserve"><value>Отдельной причины выбрать именно его нет</value></data>
-  <data name="Recommendations.EvidenceProducer" xml:space="preserve"><value>Продюсер, по данным MusicBrainz</value></data>
-  <data name="Recommendations.EvidenceSound" xml:space="preserve"><value>По анализу звучания на этом устройстве</value></data>
-  <data name="Recommendations.EvidenceStyle" xml:space="preserve"><value>Общий стиль: {0}</value></data>
-  <data name="Recommendations.EvidenceTasteFacet" xml:space="preserve"><value>Звучит как то, что вы часто слушаете</value></data>
-  <data name="Recommendations.EvidenceUsualNow" xml:space="preserve"><value>По вашим прослушиваниям в эти часы за восемь недель</value></data>
   <data name="Recommendations.ExcludeArtist" xml:space="preserve"><value>Исключить исполнителя</value></data>
   <data name="Recommendations.ExcludeNamed" xml:space="preserve"><value>Исключить: {0}</value></data>
   <data name="Recommendations.Excluded" xml:space="preserve"><value>Исключён</value></data>
   <data name="Recommendations.ExcludePlaylist" xml:space="preserve"><value>Не учитывать в рекомендациях</value></data>
   <data name="Recommendations.ExcludePlaylistHint" xml:space="preserve"><value>Прослушивания и порядок треков не влияют на ваш вкус</value></data>
-  <data name="Recommendations.ExcludeSession" xml:space="preserve"><value>Не учитывать эту сессию</value></data>
   <data name="Recommendations.Failed" xml:space="preserve"><value>Не удалось сохранить. Попробуйте ещё раз</value></data>
   <data name="Recommendations.InCollection" xml:space="preserve"><value>В коллекции</value></data>
   <data name="Recommendations.KindArtist" xml:space="preserve"><value>Исполнитель</value></data>
@@ -1104,23 +1088,17 @@
   <data name="Recommendations.LanguageRussian" xml:space="preserve"><value>Русский</value></data>
   <data name="Recommendations.Languages" xml:space="preserve"><value>Языки</value></data>
   <data name="Recommendations.Less" xml:space="preserve"><value>Меньше нового</value></data>
-  <data name="Recommendations.LessLike" xml:space="preserve"><value>Меньше такого</value></data>
+  <data name="Recommendations.LessLike" xml:space="preserve"><value>Не рекомендовать такое</value></data>
   <data name="Recommendations.MoodNotSelected" xml:space="preserve"><value>{0}, настроение радио, не выбрано</value></data>
   <data name="Recommendations.MoodSelected" xml:space="preserve"><value>{0}, настроение радио, выбрано</value></data>
   <data name="Recommendations.Moods" xml:space="preserve"><value>Настроение радио</value></data>
   <data name="Recommendations.More" xml:space="preserve"><value>Больше нового</value></data>
-  <data name="Recommendations.MoreLike" xml:space="preserve"><value>Больше такого</value></data>
-  <data name="Recommendations.Never" xml:space="preserve"><value>Никогда</value></data>
-  <data name="Recommendations.NeverArtist" xml:space="preserve"><value>Не играть никогда исполнителя {0}</value></data>
   <data name="Recommendations.NeverEmpty" xml:space="preserve"><value>Пока пусто</value></data>
   <data name="Recommendations.NeverEmptyHint" xml:space="preserve"><value>Здесь будут исполнители, треки и стили, которые вы исключили</value></data>
   <data name="Recommendations.NeverPlay" xml:space="preserve"><value>Не играть никогда</value></data>
-  <data name="Recommendations.NeverStyle" xml:space="preserve"><value>Не играть никогда стиль {0}</value></data>
-  <data name="Recommendations.NeverTrack" xml:space="preserve"><value>Не играть никогда этот трек</value></data>
   <data name="Recommendations.NewEdition" xml:space="preserve"><value>новый выпуск</value></data>
   <data name="Recommendations.NewEditionBadge" xml:space="preserve"><value>Новый выпуск</value></data>
   <data name="Recommendations.NotCounted" xml:space="preserve"><value>Не учитывалось</value></data>
-  <data name="Recommendations.NotNow" xml:space="preserve"><value>Не сейчас</value></data>
   <data name="Recommendations.Noted" xml:space="preserve"><value>Учтём</value></data>
   <data name="Recommendations.NothingExcluded" xml:space="preserve"><value>Предлагать все</value></data>
   <data name="Recommendations.Novelty" xml:space="preserve"><value>Знакомое {0} %, новое {1} %</value></data>
@@ -1128,7 +1106,6 @@
   <data name="Recommendations.NoveltyTitle" xml:space="preserve"><value>Знакомое и новое</value></data>
   <data name="Recommendations.On" xml:space="preserve"><value>включено</value></data>
   <data name="Recommendations.OpenMyRadio" xml:space="preserve"><value>{0}, {1}, открыть</value></data>
-  <data name="Recommendations.OpenTrack" xml:space="preserve"><value>Открыть трек</value></data>
   <data name="Recommendations.PlayMyRadio" xml:space="preserve"><value>Играть Моё радио</value></data>
   <data name="Recommendations.PlaylistCounted" xml:space="preserve"><value>Плейлист снова учитывается в рекомендациях</value></data>
   <data name="Recommendations.PlaylistExcluded" xml:space="preserve"><value>Плейлист не учитывается в рекомендациях</value></data>
@@ -1168,7 +1145,6 @@
   <data name="Recommendations.ReturnArtist" xml:space="preserve"><value>Вернуть исполнителя</value></data>
   <data name="Recommendations.Returned" xml:space="preserve"><value>Возвращено</value></data>
   <data name="Recommendations.Save" xml:space="preserve"><value>Сохранить</value></data>
-  <data name="Recommendations.SessionExcluded" xml:space="preserve"><value>Сессия не учитывается</value></data>
   <data name="Recommendations.SimilarArtists" xml:space="preserve"><value>Похожие исполнители</value></data>
   <data name="Recommendations.SimilarCollaboration" xml:space="preserve"><value>Есть совместные записи</value></data>
   <data name="Recommendations.SimilarLabel" xml:space="preserve"><value>Тот же лейбл</value></data>
@@ -1203,7 +1179,6 @@
   <data name="Recommendations.WeekThu" xml:space="preserve"><value>чт</value></data>
   <data name="Recommendations.WeekTue" xml:space="preserve"><value>вт</value></data>
   <data name="Recommendations.WeekWed" xml:space="preserve"><value>ср</value></data>
-  <data name="Recommendations.WhyTitle" xml:space="preserve"><value>Почему этот трек</value></data>
   <data name="Recommendations.YearFrom" xml:space="preserve"><value>С года</value></data>
   <data name="Recommendations.YearTo" xml:space="preserve"><value>По год</value></data>
   <data name="Recommendations.Years" xml:space="preserve"><value>Годы выпуска</value></data>
@@ -1819,7 +1794,6 @@
   <data name="NetworkTracks.SavedWithout.One" xml:space="preserve"><value>Сохранено без {0} трека из сети</value></data>
   <data name="NetworkTracks.SwitchedOff" xml:space="preserve"><value>Выключено в настройках</value></data>
   <data name="NetworkTracks.Title" xml:space="preserve"><value>Новое из сети</value></data>
-  <data name="NetworkTracks.Why" xml:space="preserve"><value>Почему этот трек</value></data>
   <data name="NetworkTracks.WifiAndMobile" xml:space="preserve"><value>Wi-Fi и мобильные</value></data>
   <data name="NetworkTracks.WifiOnly" xml:space="preserve"><value>Только Wi-Fi</value></data>
   <data name="NetworkTracks.Wish" xml:space="preserve"><value>В желаемое</value></data>
