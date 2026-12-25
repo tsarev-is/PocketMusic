@@ -108,7 +108,7 @@ internal static class Program
         finally
         {
             lifetime.Cancel();
-            Close(services, logger);
+            Close(services);
         }
     }
 
@@ -135,7 +135,7 @@ internal static class Program
     }
 
     // The window has saved the queue by now. What the background still does must not keep the process: the data are safe at any moment.
-    private static void Close(ServiceProvider services, ILogger logger)
+    private static void Close(ServiceProvider services)
     {
         var started = Stopwatch.GetTimestamp();
         try
@@ -145,7 +145,8 @@ internal static class Program
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            logger.LogWarning($"The app closed with an error after {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms ({exception.GetBaseException().GetType().Name}).");
+            // The log is closed by now.
+            Console.Error.WriteLine($"Pocket Music closed with an error after {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms: {exception.GetBaseException()}");
         }
     }
 }

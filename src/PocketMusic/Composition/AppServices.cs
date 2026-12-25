@@ -70,8 +70,12 @@ public static class AppServices
     public static void AddPocketMusic(this IServiceCollection services, AppFolders folders)
     {
         services.AddSingleton<ISecretStore>(sp => sp.GetRequiredService<SecretStore>());
-        services.AddSingleton(sp => new DiagnosticPrivacy(message => sp.GetRequiredService<SecretStore>().Redact(message),
-            folders.Files));
+        services.AddSingleton(sp =>
+        {
+            // The store writes to the log itself, so it is asked for with the first message. It is kept: the last ones come after the services are closed.
+            SecretStore? secrets = null;
+            return new DiagnosticPrivacy(message => (secrets ??= sp.GetRequiredService<SecretStore>()).Redact(message), folders.Files);
+        });
         services.AddSingleton<OutboundJournal>();
         services.AddSingleton<PocketMusic.Core.Analysis.CopyVerifier>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisStore>();
