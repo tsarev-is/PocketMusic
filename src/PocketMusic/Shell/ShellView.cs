@@ -1711,81 +1711,80 @@ public sealed class ShellView : UserControl, IShellSurface
 
         var request = ++_layerRequest;
         var before = _sheets.Current;
-        switch (layer)
+        // Another layer or sheet opened while the data was read, or the activity was recreated: this one comes too late.
+        bool Late() => request != _layerRequest || _model?.Surface != this || _sheets.Current is { } current && current != before;
+        try
         {
-            case NowPlayingLayer.Queue:
+            switch (layer)
             {
-                var list = new QueueSheetView(nowPlaying.Queue);
-                list.RowMenuRequested += (row, source) => ShowQueueRowMenu(nowPlaying, row, source);
-                _sheets.Show(PlayerSheets.Queue(nowPlaying.Queue, _sheets, list), _nowPlaying?.FindControl<Button>("QueueButton"));
-                break;
-            }
-
-            case NowPlayingLayer.Timer:
-                _sheets.Show(PlayerSheets.Timer(nowPlaying, _sheets));
-                break;
-            case NowPlayingLayer.Output when nowPlaying.Remote is { } remote:
-                var devices = await remote.DevicesAsync();
-                if (request == _layerRequest && _model?.Surface == this && (_sheets.Current is null || _sheets.Current == before))
-                    _sheets.Show(PlayerSheets.Output(nowPlaying, remote, devices, _sheets));
-                break;
-            case NowPlayingLayer.About when trackId is { } id:
-                try
-                {
+                case NowPlayingLayer.Queue:
+                    var list = new QueueSheetView(nowPlaying.Queue);
+                    list.RowMenuRequested += (row, source) => ShowQueueRowMenu(nowPlaying, row, source);
+                    _sheets.Show(PlayerSheets.Queue(nowPlaying.Queue, _sheets, list), _nowPlaying?.FindControl<Button>("QueueButton"));
+                    break;
+                case NowPlayingLayer.Timer:
+                    _sheets.Show(PlayerSheets.Timer(nowPlaying, _sheets));
+                    break;
+                case NowPlayingLayer.Output when nowPlaying.Remote is { } remote:
+                    var devices = await remote.DevicesAsync();
+                    if (!Late()) _sheets.Show(PlayerSheets.Output(nowPlaying, remote, devices, _sheets));
+                    break;
+                case NowPlayingLayer.About when trackId is { } id:
                     // The control that asked for the sheet (the format button, the button of the menu that held «Подробнее о треке»)
                     // gets the focus back when the sheet closes; it is taken before the sheet's data is read.
                     var invoker = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Avalonia.Input.InputElement
                         ?? (_model?.IsNowPlayingOpen == true ? _nowPlaying?.FindControl<Button>("FormatButton") : null);
                     var info = await nowPlaying.LoadTrackInfoAsync(id);
-
-                    // Another layer or sheet opened while the file was read, or the activity was recreated: this one comes too late.
-                    if (request != _layerRequest || _model?.Surface != this || _sheets.Current is { } current && current != before) return;
-                    var sheet = PlayerSheets.About(info, nowPlaying.SourceLauncher, nowPlaying.SheetActions, _sheets);
-                    if (Ui.Service<Core.Library.LibraryEvents>() is { } events)
-                    {
-                        // The analysis of the file may finish while the sheet is open: the sheet shows the new facts in place.
-                        int revision = 0;
-                        void Changed(IReadOnlyList<long> tracks, bool measurements)
-                        {
-                            if (!tracks.Contains(id)) return;
-                            var wanted = Interlocked.Increment(ref revision);
-                            Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
-                            {
-                                if (_sheets.Current != sheet) return;
-                                try
-                                {
-                                    var updated = await nowPlaying.LoadTrackInfoAsync(id);
-                                    if (_sheets.Current != sheet || wanted != Volatile.Read(ref revision)) return;
-                                    ((PlayerSheets.AboutBody)sheet.Body.Content!).Update(updated);
-                                }
-                                catch (Exception ex) when (ex is not OutOfMemoryException)
-                                {
-                                    Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(ex, "Track details refresh failed.");
-                                }
-                            });
-                        }
-                        void SoundChanged(IReadOnlyList<long> tracks) => Changed(tracks, false);
-                        ViewLifetime.While(sheet, () =>
-                        {
-                            events.AnalysisChanged += Changed;
-                            events.SoundChanged += SoundChanged;
-                        }, () =>
-                        {
-                            events.AnalysisChanged -= Changed;
-                            events.SoundChanged -= SoundChanged;
-                        });
-                    }
-
-                    _sheets.Show(sheet, invoker);
-                }
-                catch (Exception exception) when (exception is not OutOfMemoryException)
-                {
-                    Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(exception, "The track info sheet could not be opened.");
-                    if (request == _layerRequest) _model?.Snackbars?.Show(new(Strings.LibActionFailed));
-                }
-
-                break;
+                    if (!Late()) ShowAbout(nowPlaying, id, info, invoker);
+                    break;
+            }
         }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(exception, $"The sheet {layer} of the player could not be opened.");
+            if (request == _layerRequest) _model?.Snackbars?.Show(new(Strings.LibActionFailed));
+        }
+    }
+
+    private void ShowAbout(NowPlayingViewModel nowPlaying, long id, TrackInfo info, Avalonia.Input.InputElement? invoker)
+    {
+        var sheet = PlayerSheets.About(info, nowPlaying.SourceLauncher, nowPlaying.SheetActions, _sheets);
+        if (Ui.Service<Core.Library.LibraryEvents>() is { } events)
+        {
+            // The analysis of the file may finish while the sheet is open: the sheet shows the new facts in place.
+            int revision = 0;
+            void Changed(IReadOnlyList<long> tracks, bool measurements)
+            {
+                if (!tracks.Contains(id)) return;
+                var wanted = Interlocked.Increment(ref revision);
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    if (_sheets.Current != sheet) return;
+                    try
+                    {
+                        var updated = await nowPlaying.LoadTrackInfoAsync(id);
+                        if (_sheets.Current != sheet || wanted != Volatile.Read(ref revision)) return;
+                        ((PlayerSheets.AboutBody)sheet.Body.Content!).Update(updated);
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(ex, "Track details refresh failed.");
+                    }
+                });
+            }
+            void SoundChanged(IReadOnlyList<long> tracks) => Changed(tracks, false);
+            ViewLifetime.While(sheet, () =>
+            {
+                events.AnalysisChanged += Changed;
+                events.SoundChanged += SoundChanged;
+            }, () =>
+            {
+                events.AnalysisChanged -= Changed;
+                events.SoundChanged -= SoundChanged;
+            });
+        }
+
+        _sheets.Show(sheet, invoker);
     }
 
     private void ShowQueueRowMenu(NowPlayingViewModel nowPlaying, QueueRow row, Control source)

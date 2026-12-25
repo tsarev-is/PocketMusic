@@ -75,6 +75,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     private readonly DelayedLoading _loading;
     private readonly TimeProvider _clock;
     private bool _refreshScheduled;
+    private bool _disposed;
     private bool _loadingMore;
     private readonly ILogger<SearchViewModel> _logger;
     private CancellationTokenSource? _searchCancellation;
@@ -746,7 +747,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         SpeechOutcome outcome;
         try
         {
-            outcome = await _speech.ListenAsync(TextFormat.Current.Culture.Name, () => UiThread.Run(() => IsListening = !cancellation.IsCancellationRequested), cancellation.Token);
+            outcome = await _speech.ListenAsync(TextFormat.Current.Culture.Name, () => UiThread.Run(() => IsListening = _voiceCancellation == cancellation && !cancellation.IsCancellationRequested), cancellation.Token);
         }
         catch (OperationCanceledException)
         {
@@ -898,6 +899,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     /// <inheritdoc />
     public void Dispose()
     {
+        _disposed = true;
         _index.Changed -= OnIndexChanged;
         _history.Changed -= OnHistoryChanged;
         _host.LibraryChanged -= OnLibraryChanged;
@@ -1147,6 +1149,11 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     // Shows the current state of the library: the results of the shown query, or the recent lists and genres.
     private void Refresh()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         if (InOnline)
         {
             _ = LoadRecentAsync();

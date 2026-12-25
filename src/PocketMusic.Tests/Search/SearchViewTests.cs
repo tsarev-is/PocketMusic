@@ -820,6 +820,35 @@ public sealed class SearchViewTests
     }
 
     [AvaloniaTest]
+    public async Task Voice_ARecogniserReadyAfterTheAttemptEnded_DoesNotLeaveTheFieldListening()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        rig.Speech.Listening = false;
+        await rig.Model.ListenAsync();
+
+        rig.Speech.Ready!();
+
+        Assert.That(rig.Model.IsListening, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task AChangeOfTheLibraryJustBeforeTheEnd_ReadsNothingAfterIt()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        await rig.Model.SetQueryAsync("Земфира");
+        var read = rig.Search.Calls.Count;
+        rig.Host.RaiseLibraryChanged();
+
+        rig.Model.Dispose();
+        rig.Harness.Playback.Clock.Advance(TimeSpan.FromSeconds(1));
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
+
+        Assert.That(rig.Search.Calls, Has.Count.EqualTo(read));
+    }
+
+    [AvaloniaTest]
     public async Task NoMicrophoneButton_WithoutASpeechPort()
     {
         await using var h = new Disposer(SearchRig.Start(speech: false));

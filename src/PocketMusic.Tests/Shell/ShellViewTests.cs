@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -7,7 +8,10 @@ using Avalonia.LogicalTree;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Sync;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.DesignSystem.Motion;
 using PocketMusic.Shell;
@@ -449,6 +453,31 @@ public sealed class ShellViewTests
         Assert.That(rebuilt.GetVisualDescendants(), Does.Contain(home), "the page moved into the new shell");
         Assert.That(rebuilt.GetVisualDescendants().OfType<Control>().Any(c => c.Name == "MiniPlayer" && c.IsEffectivelyVisible), Is.True);
         window.Close();
+    }
+
+    [AvaloniaTest]
+    public async Task ADeviceListThatCannotBeRead_IsToldInsteadOfEndingTheApp()
+    {
+        var remote = new RemotePlayback(DispatchProxy.Create<ILocalPlayer, SilentPlayer>(), () => throw new IOException("test"), new(), act => act(),
+            NullLogger<RemotePlayback>.Instance);
+        await using var shell = ShellHarness.Create(remote: remote);
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+
+        shell.NowPlaying.OpenLayer(Player.NowPlayingLayer.Output);
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+
+        Assert.That(shell.Snackbars.Current?.Text, Is.EqualTo(PocketMusic.Resources.Strings.LibActionFailed));
+        Assert.That(shell.View.Sheets.IsOpen, Is.False);
+    }
+
+    /// <summary>
+    /// A player nobody listens to.
+    /// </summary>
+    public class SilentPlayer : DispatchProxy
+    {
+        /// <inheritdoc />
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => null;
     }
 
     [AvaloniaTest]

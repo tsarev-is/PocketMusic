@@ -40,7 +40,7 @@ public sealed class DownloadsViewModelTests
     {
         public string? Hash { get; set; } = "abc";
         public int Reads { get; private set; }
-        public TaskCompletionSource<Bitmap?>? Pending { get; init; }
+        public TaskCompletionSource<Bitmap?>? Pending { get; set; }
 
         public Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds)
         {
@@ -423,6 +423,50 @@ public sealed class DownloadsViewModelTests
             ShellHarness.PumpUntil(() => row.Cover is not null);
             Assert.That(model.Rows[id], Is.SameAs(row));
             Assert.That(row.Cover, Is.Not.Null);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ARowThatWasOffTheScreenWhileItsCoverChanged_ComesBackWithTheNewOne(bool leavesWhileReading)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        await h.RunAsync();
+        var track = (await h.JobAsync(id)).TrackId!.Value;
+        var covers = new Covers();
+        using var model = Model(h, new Navigator(), covers);
+        await model.RefreshAsync();
+        var row = model.Rows[id];
+        var rows = new StackPanel { Children = { new DownloadRowView(row) } };
+        var window = new Window { Content = rows };
+        window.Show();
+        try
+        {
+            ShellHarness.PumpUntil(() => row.Cover is not null);
+            var old = (CoverImage)row.Cover!;
+            var change = new LibraryChange([track], LibraryChangeKind.Updated);
+            if (leavesWhileReading)
+            {
+                covers.Pending = new();
+                h.Library.Events.Raise(change);
+                ShellHarness.PumpUntil(() => covers.Reads == 2);
+                rows.Children.Clear();
+                covers.Pending.SetResult(null);
+                covers.Pending = null;
+            }
+            else
+            {
+                rows.Children.Clear();
+                h.Library.Events.Raise(change);
+            }
+
+            rows.Children.Add(new DownloadRowView(row));
+            ShellHarness.PumpUntil(() => row.Cover is not null && row.Cover != old);
+            Assert.That(row.Cover, Is.Not.Null.And.Not.SameAs(old));
+            Assert.That(old.IsReleased, Is.True);
         }
         finally { window.Close(); }
     }

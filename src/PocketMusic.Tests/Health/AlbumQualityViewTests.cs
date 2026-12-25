@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
@@ -5,6 +6,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
@@ -125,6 +127,19 @@ public sealed class AlbumQualityViewTests
         scene.Shell.Click("ReplacedRestore." + id);
         ShellHarness.PumpUntil(() => scene.Shell.Find<Control>("AutoReplaced." + id) is null);
         Assert.That(scene.Undone, Is.EqualTo(new[] { swap }));
+    }
+
+    [AvaloniaTest]
+    public async Task AClosedPageOfDownloadsListensToNoReplacementsAnyMore()
+    {
+        await using var scene = await Scene.CreateAsync(on: true, automatic: true);
+        var replacements = scene.Quality.Replacements!;
+        Assert.That(Listens(), Is.True);
+        scene.Model.Dispose();
+        Assert.That(Listens(), Is.False);
+
+        bool Listens() => typeof(QualityReplacements).GetField(nameof(QualityReplacements.Changed), BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(replacements) is Action changed && changed.GetInvocationList().Any(listener => listener.Target == scene.Model);
     }
 
     [AvaloniaTest]

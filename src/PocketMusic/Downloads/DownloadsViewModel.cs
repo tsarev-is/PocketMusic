@@ -735,6 +735,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             _marks.Changed -= OnStoreChanged;
         if (AlbumQuality is { Offers: { } offers })
             offers.Changed -= OnStoreChanged;
+        if (AlbumQuality?.Replacements is { } replacements)
+            replacements.Changed -= OnStoreChanged;
         if (_libraryEvents is not null && _covers is not null)
             _libraryEvents.Changed -= OnLibraryChanged;
         if (_swaps is not null)
@@ -1437,10 +1439,18 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 
     internal void RequestCover(DownloadRowModel row)
     {
-        if (_disposed || !row.Observed || _rows.GetValueOrDefault(row.Id) != row) return;
+        if (_disposed || _rows.GetValueOrDefault(row.Id) != row) return;
+        if (!row.Observed)
+        {
+            // The picture that waits for the row is the one before the change.
+            ReleaseCover(row);
+            return;
+        }
+
         if ((_covers == null || row.CoverTrackId == null) && row.Job.Kind != DownloadKind.Discography) return;
 
         row.CoverLoadVersion++;
+        row.CoverIsRead = false;
         // Rows entering the window in one layout pass share a single catalogue read.
         if (_pendingCovers.Add(row) && _pendingCovers.Count == 1)
             UiThread.Post(() => _ = LoadCoversAsync());
@@ -1454,7 +1464,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 
     internal void RestCover(DownloadRowModel row)
     {
-        if (_disposed || row.Cover is null || _rows.GetValueOrDefault(row.Id) != row)
+        // A row that leaves while its new cover is read must not come back with the old one.
+        if (_disposed || row.Cover is null || !row.CoverIsRead || _rows.GetValueOrDefault(row.Id) != row)
         {
             ReleaseCover(row);
             return;
@@ -1531,6 +1542,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
                 return;
             }
             var previous = row.Cover;
+            row.CoverIsRead = true;
             row.Cover = new CoverImage(bitmap);
             (previous as CoverImage)?.Dispose();
         }
@@ -1635,6 +1647,7 @@ public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
 
     internal long? CoverTrackId { get; set; }
     internal long CoverLoadVersion { get; set; }
+    internal bool CoverIsRead { get; set; }
     private int _observers;
     internal bool Observed => _observers > 0;
 
