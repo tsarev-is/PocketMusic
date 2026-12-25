@@ -6,7 +6,7 @@
         <!-- Android 14+: the adaptive vector icon is enough, no PNG fallbacks for older launchers. Must equal minSdkVersion in the manifest (XA1036). -->
         <SupportedOSPlatformVersion>34</SupportedOSPlatformVersion>
         <ApplicationId>com.pocketmusic</ApplicationId>
-        <ApplicationDisplayVersion>0.21.0</ApplicationDisplayVersion>
+        <ApplicationDisplayVersion>0.22.0</ApplicationDisplayVersion>
         <AndroidManifest>AndroidManifest.xml</AndroidManifest>
         <!-- The packaging build resolves references without satellites; without this the ru resources of PocketMusic and Core miss the APK. -->
         <ResolveAssemblyReferencesFindRelatedSatellites>true</ResolveAssemblyReferencesFindRelatedSatellites>

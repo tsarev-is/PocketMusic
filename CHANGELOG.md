@@ -6,6 +6,8 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-25
+
 ### Added
 
 - A desktop client for Linux and Windows. It comes as an AppImage and as an installer, with the library that plays the music inside, finds a new version by itself and installs it with one button, as the app on the phone does.
