@@ -110,19 +110,18 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
     private readonly AppStreams _streams;
     private readonly PlaybackCoordinator _engine;
     private readonly SoftFader _fader;
+    private readonly PlaybackBinding _binding;
     private readonly TimeProvider _clock;
     private readonly CarRequests _requests = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Lock _gate = new();
     private Task<PlaybackSnapshot>? _snapshot;
-    private Task<RadioStation?>? _station;
     private IDisposable? _tick;
     private IDisposable? _pauseTimeout;
     private IDisposable? _fadeStep;
     private IDisposable? _crossfadeStep;
     private long _crossfadeDue = long.MaxValue;
     private TimeSpan _tickDelay;
-    private IReadOnlyList<RadioStation> _favorites = [];
     private bool _restored;
     private bool _readable;
     private bool _disposed;
@@ -205,7 +204,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         sources.Podcasts.ProgressTaken += OnProgressTaken;
         sources.Consents.InternetRadio.Changed += OnRadioConsent;
         sources.EpisodeDownloads.Changed += OnEpisodeDownloads;
-        sources.Stations.Changed += OnStations;
+        _binding = new(_engine, sources.Stations, sources.Consents, thread.Post, log);
         sources.Favorites.Changed += OnFavorites;
         sources.Reactions.Changed += OnReactions;
     }
@@ -375,7 +374,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
     });
 
     /// <inheritdoc />
-    public Task StartRadio(RadioStation station) => Select(null, engine => engine.StartRadio(station, _favorites));
+    public Task StartRadio(RadioStation station) => Select(null, engine => engine.StartRadio(station));
 
     /// <inheritdoc />
     public Task EndRadio() => Do(engine => engine.EndRadio());
@@ -463,7 +462,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         _sources.Podcasts.ProgressTaken -= OnProgressTaken;
         _sources.Consents.InternetRadio.Changed -= OnRadioConsent;
         _sources.EpisodeDownloads.Changed -= OnEpisodeDownloads;
-        _sources.Stations.Changed -= OnStations;
+        _binding.Dispose();
         _sources.Favorites.Changed -= OnFavorites;
         _sources.Reactions.Changed -= OnReactions;
         _sources.Radio.Close();
@@ -546,7 +545,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         var snapshot = await EnsureSnapshotAsync().ConfigureAwait(false);
         var episode = _restored ? null : await _sources.Podcasts.SessionAsync().ConfigureAwait(false);
         await _sources.Consents.Podcasts.Ready.ConfigureAwait(false);
-        var station = _restored ? null : await (_station ??= ReadStationAsync()).ConfigureAwait(false);
+        var station = _restored ? null : await _binding.Station.ConfigureAwait(false);
         return await OnThread(() =>
         {
             if (!_restored)
@@ -557,7 +556,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
                 if (episode is not null && MayPlay(episode))
                     _engine.StartEpisode(episode, restore: true);
                 else if (station is not null)
-                    _engine.RestoreRadio(station, _favorites);
+                    _engine.RestoreRadio(station, _binding.Favorites);
             }
 
             return command(_engine);
@@ -793,16 +792,6 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         Post(() => _engine.DownloadsChanged(paths));
     });
 
-    private void OnStations() => _ = RefreshAsync("the favourite stations", async () =>
-    {
-        var favorites = await _sources.Stations.FavoritesAsync().ConfigureAwait(false);
-        Post(() =>
-        {
-            _favorites = favorites;
-            _engine.SetRadioFavorites(favorites);
-        });
-    });
-
     private async Task RefreshAsync(string what, Func<Task> read)
     {
         try
@@ -813,20 +802,6 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         {
             _log.LogWarning($"Could not read {what} ({exception.GetType().Name}).");
         }
-    }
-
-    private async Task<RadioStation?> ReadStationAsync()
-    {
-        RadioStation? station = null;
-        await RefreshAsync("the station of the player", async () =>
-        {
-            await _sources.Consents.InternetRadio.Ready.ConfigureAwait(false);
-            if (!_sources.Consents.InternetRadio.Enabled)
-                return;
-            _favorites = await _sources.Stations.FavoritesAsync().ConfigureAwait(false);
-            station = await _sources.Stations.SessionAsync().ConfigureAwait(false);
-        }).ConfigureAwait(false);
-        return station;
     }
 
     // A read that failed (the database did not open) is tried again by the next command.

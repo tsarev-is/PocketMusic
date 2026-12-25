@@ -79,14 +79,12 @@ public sealed class PlaybackService : PlaybackLibraryService
     private IPlaybackSnapshotStore _store = null!;
     private IPreviewMarker? _previewMarker;
     private RadioStreamGuard _radioGuard = null!;
-    private RadioStations _radioStations = null!;
     private StreamingConsents _consents = null!;
     private INetworkStatus _network = null!;
     private INetworkPlayback _networkTracks = null!;
     private NetworkLoudness? _networkLoudness;
     private Core.Acquisition.DownloadJobStore _downloads = null!;
-    private Task<(RadioStation? Station, IReadOnlyList<RadioStation> Favorites)>? _radioSession;
-    private int _radioFavoritesTurn;
+    private PlaybackBinding _binding = null!;
     private ILogger _log = null!;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<PlaceholderArt, global::Android.Net.Uri> _placeholderUris = new();
     private global::Android.Net.Uri _notePlaceholder = null!;
@@ -152,11 +150,9 @@ public sealed class PlaybackService : PlaybackLibraryService
         _previewMarker = services.GetService<IPreviewMarker>();
         _podcasts = services.GetRequiredService<PodcastStore>();
         _radioGuard = services.GetRequiredService<RadioStreamGuard>();
-        _radioStations = services.GetRequiredService<RadioStations>();
         _consents = services.GetRequiredService<StreamingConsents>();
         _network = services.GetRequiredService<INetworkStatus>();
         _ = EnsureSnapshotAsync();
-        _radioSession = ReadRadioSessionAsync();
 
         var documents = services.GetRequiredService<Storage.AndroidPublishFileSystem>();
         // One audio session for the life of the service: the equalizer is an effect of this session, on both players.
@@ -244,8 +240,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _podcasts.Removed += OnPodcastRemoved;
         _podcasts.ProgressTaken += OnProgressTaken;
         _consents.InternetRadio.Changed += OnRadioConsent;
-        _radioStations.Changed += OnRadioStations;
-        _ = RefreshRadioFavoritesAsync();
+        _binding = new(_engine, services.GetRequiredService<RadioStations>(), _consents, action => _handler.Post(action), _log);
 
         _engine.SetCrossfade(settings.Get(SettingsKeys.Crossfade), settings.Get(SettingsKeys.Smooth));
         _fader = new(AndroidElapsedClock.Instance, () => Lead.IsPlaying, () => Lead.PlayWhenReady, _adapter.SetSoftGain, () => _decks.Deck.LeadEntryId)
@@ -614,7 +609,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _podcasts.Removed -= OnPodcastRemoved;
         _podcasts.ProgressTaken -= OnProgressTaken;
         _consents.InternetRadio.Changed -= OnRadioConsent;
-        _radioStations.Changed -= OnRadioStations;
+        _binding.Dispose();
         _radioGuard.Close();
         _output.OutputChanged -= OnOutput;
         _equalizer.Dispose();
@@ -1156,7 +1151,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         var snapshot = await EnsureSnapshotAsync().ConfigureAwait(false);
         var episode = _restored ? null : await _podcasts.SessionAsync().ConfigureAwait(false);
         await _consents.Podcasts.Ready.ConfigureAwait(false);
-        var radio = _restored || _radioSession is null ? default : await _radioSession.ConfigureAwait(false);
+        var station = _restored ? null : await _binding.Station.ConfigureAwait(false);
         return await OnMain(() =>
         {
             if (!_restored)
@@ -1166,8 +1161,8 @@ public sealed class PlaybackService : PlaybackLibraryService
                 // A process that ended while a station played: the station comes back paused, its stream is not opened by itself.
                 if (episode is not null && (MayStream(episode) || episode.Downloaded))
                     _engine.StartEpisode(episode, restore: true);
-                else if (radio.Station is { } station)
-                    _engine.RestoreRadio(station, radio.Favorites);
+                else if (station is not null)
+                    _engine.RestoreRadio(station, _binding.Favorites);
             }
             else if (installWindow && Lead.MediaItemCount == 0 && !_engine.Window.Items.IsEmpty)
             {
@@ -1378,22 +1373,6 @@ public sealed class PlaybackService : PlaybackLibraryService
         SchedulePauseTimeout();
     }
 
-    private async Task<(RadioStation? Station, IReadOnlyList<RadioStation> Favorites)> ReadRadioSessionAsync()
-    {
-        try
-        {
-            await _consents.InternetRadio.Ready.ConfigureAwait(false);
-            if (!_consents.InternetRadio.Enabled || await _radioStations.SessionAsync().ConfigureAwait(false) is not { } station)
-                return (null, []);
-            return (station, await _radioStations.FavoritesAsync().ConfigureAwait(false));
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _log.LogWarning("Could not read the station of the player ({ErrorType}).", exception.GetType().Name);
-            return (null, []);
-        }
-    }
-
     private void OnNetworkChanged(object? sender, EventArgs e) =>
         Post(() => _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered));
 
@@ -1459,27 +1438,6 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _fader.Drop();
                 _engine.EndRadio();
             });
-    }
-
-    private void OnRadioStations() => _ = RefreshRadioFavoritesAsync();
-
-    // «Следующий» and «предыдущий» step through the favourites as they are now; a newer read wins.
-    private async Task RefreshRadioFavoritesAsync()
-    {
-        var turn = Interlocked.Increment(ref _radioFavoritesTurn);
-        try
-        {
-            var favorites = await _radioStations.FavoritesAsync().ConfigureAwait(false);
-            Post(() =>
-            {
-                if (turn == Volatile.Read(ref _radioFavoritesTurn))
-                    _engine.SetRadioFavorites(favorites);
-            });
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _log.LogWarning("Could not read the favourite stations ({ErrorType}).", exception.GetType().Name);
-        }
     }
 
     private Task<PlaybackSnapshot> EnsureSnapshotAsync()
