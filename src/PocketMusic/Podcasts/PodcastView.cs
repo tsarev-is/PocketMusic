@@ -57,7 +57,7 @@ internal sealed class PodcastView : UserControl
         _list.ItemTemplate = new FuncDataTemplate<object>((item, _) => item switch
         {
             Podcast show => ShowRow(show),
-            PodcastHit hit => HitRow(hit),
+            HitLine line => HitRow(line),
             EpisodeLine line => EpisodeRow(line),
             OlderLine line => new OlderRow(model, line),
             Control control => control,
@@ -136,23 +136,31 @@ internal sealed class PodcastView : UserControl
                 top.AddRange([_query, _find]);
                 if (model.SearchChannels)
                     top.Add(Ui.Paragraph(Strings.Podcasts_FindChannelHint, "Subhead"));
-                rows.AddRange(model.Results);
+                rows.AddRange(model.Results.Select(hit => new HitLine(hit, model.IsSubscribed(hit))));
             }
         }
         else if (model.Show is { } id)
         {
             if (model.Current is { } show)
             {
-                rows.Add(ShowRow(show, details: true));
+                var head = ShowRow(show, details: true);
+                head.Tag = show;
+                rows.Add(head);
                 var description = show.IsVideos ? show.Description : FeedParser.PlainText(show.Description);
                 if (!show.IsVideos || description.Length > 0)
-                    rows.Add(Inset(Ui.Paragraph(description, "Subhead")));
-                // Nothing of YouTube is downloaded by itself: the owner chooses.
-                rows.Add(show.IsVideos ? new SettingsRow(Strings.Podcasts_ChooseEpisodes, Strings.SettingsOpen, Choose) { Name = "PodcastChoose" } : new SettingsRow(Strings.Podcasts_DownloadNew, Strings.SettingsSwitch,
-                    () => _ = model.RunAsync(_ => model.Store.AutomaticAsync(id, !show.Automatic), Strings.Podcasts_SettingFailed), Strings.SettingsOn, Strings.SettingsOff)
                 {
-                    IsOn = show.Automatic, Description = Strings.Podcasts_DownloadNewHint,
-                });
+                    var about = Inset(Ui.Paragraph(description, "Subhead"));
+                    about.Tag = description;
+                    rows.Add(about);
+                }
+                // Nothing of YouTube is downloaded by itself: the owner chooses.
+                rows.Add(show.IsVideos ? InsetRow(new(Strings.Podcasts_ChooseEpisodes, Strings.SettingsOpen, Choose) { Name = "PodcastChoose" })
+                    : InsetRow(new(Strings.Podcasts_DownloadNew, Strings.SettingsSwitch,
+                        () => _ = model.RunAsync(_ => model.Store.AutomaticAsync(id, model.Current is { Automatic: false }), Strings.Podcasts_SettingFailed),
+                        Strings.SettingsOn, Strings.SettingsOff)
+                    {
+                        Name = "PodcastAutomatic", IsOn = show.Automatic, Description = Strings.Podcasts_DownloadNewHint,
+                    }));
                 rows.Add(Remove(show));
                 _segment = PodcastSegment.Show;
                 rows.AddRange(EpisodeQueue.For(model.Episodes, PodcastSegment.Show, id));
@@ -193,8 +201,46 @@ internal sealed class PodcastView : UserControl
         _loading.IsVisible = model.Busy;
         top.AddRange([_message, _loading]);
         _top.SetChildren(top);
-        _list.ItemsSource = new ObservableCollection<object>(rows.Select(item => item is Episode e ? new EpisodeLine(e) : item));
+        ShowRows([.. rows.Select(item => item is Episode e ? new EpisodeLine(e) : item)]);
     }
+
+    // The page is made anew at the beginning and at the end of every action. A list that got all its rows again would guess the heights of
+    // those above the screen and move under the finger, so the rows that say the same stay.
+    private void ShowRows(List<object> rows)
+    {
+        if (_list.ItemsSource is not ObservableCollection<object> shown || shown.Count != rows.Count ||
+            !shown.Zip(rows).All(pair => IsSamePlace(pair.First, pair.Second)))
+        {
+            _list.ItemsSource = new ObservableCollection<object>(rows);
+            return;
+        }
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (!Meaning(shown[i]).Equals(Meaning(rows[i])))
+                shown[i] = rows[i];
+            else if (shown[i] is EpisodeLine line)
+            {
+                line.Value = ((EpisodeLine)rows[i]).Value;
+                line.Update?.Invoke();
+            }
+        }
+    }
+
+    private static bool IsSamePlace(object shown, object row) => (shown, row) switch
+    {
+        (EpisodeLine a, EpisodeLine b) => a.Value.Id == b.Value.Id,
+        (Podcast a, Podcast b) => a.Id == b.Id,
+        _ => shown.GetType() == row.GetType(),
+    };
+
+    // What a row says, without what an episode changes in its own row. A control that does not tell it is made anew each time.
+    private static object Meaning(object row) => row switch
+    {
+        EpisodeLine line => line.Value with { Position = 0, Played = false, Duration = 0 },
+        SettingsRow line => (line.Label, line.IsOn),
+        Control { Tag: { } said } => said,
+        _ => row,
+    };
 
     private StackPanel YouTubeOff()
     {
@@ -371,6 +417,12 @@ internal sealed class PodcastView : UserControl
         line.Update?.Invoke();
     }
 
+    private static SettingsRow InsetRow(SettingsRow row)
+    {
+        row.SetValue(SettingsRow.InsetProperty, SettingsCard.Inset);
+        return row;
+    }
+
     private static Border Inset(Control control) => new() { Padding = new Thickness(16, 8), Child = control };
 
     private Chip Segment(string label, PodcastSegment? segment)
@@ -395,9 +447,11 @@ internal sealed class PodcastView : UserControl
 
     private void Find() => _ = _model.FindAsync(_query.Box.Text ?? "");
 
-    private ItemRow HitRow(PodcastHit hit)
+    private sealed record HitLine(PodcastHit Hit, bool IsSubscribed);
+
+    private ItemRow HitRow(HitLine line)
     {
-        var subscribed = _model.IsSubscribed(hit);
+        var (hit, subscribed) = line;
         var action = subscribed ? Strings.Podcasts_Subscribed : Strings.Podcasts_Subscribe;
         var place = YouTubeFeed.Is(hit.Feed) ? Strings.Podcasts_YouTubeChannel : hit.Feed.IdnHost;
         var labels = new StackPanel
@@ -413,7 +467,7 @@ internal sealed class PodcastView : UserControl
         }, labels) { Name = "PodcastResult" };
     }
 
-    private SettingsRow Remove(Podcast show) => new(Strings.Podcasts_Unsubscribe, Strings.SettingsOpen, () =>
+    private SettingsRow Remove(Podcast show) => InsetRow(new(Strings.Podcasts_Unsubscribe, Strings.SettingsOpen, () =>
     {
         if (Host is not { } host)
             return;
@@ -427,7 +481,7 @@ internal sealed class PodcastView : UserControl
         host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_UnsubscribeQuestion),
             SettingsLayout.Text(Loc.Format(Strings.Podcasts_UnsubscribeText, show.Title)),
             new StackPanel { Children = { remove, cancel } }));
-    }) { Name = "PodcastRemove" };
+    }) { Name = "PodcastRemove" });
 
     private ItemRow ShowRow(Podcast show, bool details = false)
     {

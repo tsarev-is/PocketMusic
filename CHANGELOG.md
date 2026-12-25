@@ -32,6 +32,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 ### Fixed
 
 - The text of a short message without a button stands in the middle of its plate.
+- The list of episodes no longer moves when you start an episode or a download ends, and “Download new episodes” and “Unsubscribe” no longer stick to the edge of the screen.
 - An excluded artist no longer comes back in joint tracks, under another name, in “Similar artists”, among the artist radios on Home or in new releases.
 - A song you disliked no longer comes back as another copy of the same recording.
 - After you remove a podcast, the episode that plays goes on to its end and no further episodes of it start.

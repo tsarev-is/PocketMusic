@@ -85,7 +85,7 @@ public sealed class PodcastSearchViewTests
         Assert.That(scene.All<TextBox>(), Is.Empty);
         scene.Click(scene.All<Button>().Single(b => AutomationProperties.GetName(b) == "Найти подкаст"));
         Assert.That(scene.Get<TextBlock>("PodcastSearchConsentSheet").Text,
-            Does.Contain("Текст").And.Contains("Apple").And.Contains("адресом телефона").And.Contains("подписки и коллекция не отправляются"));
+            Does.Contain("Текст").And.Contains("Apple").And.Contains("сетевым адресом").And.Contains("подписки и коллекция не отправляются"));
         Assert.That(scene.All<TextBox>(), Is.Empty);
         scene.Click(scene.Get<Button>("PodcastSearchConsentAccept"));
         scene.Wait(() => scene.All<TextBox>().Any());
