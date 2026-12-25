@@ -1026,7 +1026,15 @@ public sealed class NowPlayingView : Grid
 
         if (_model.NetworkTrack is { } outside && _model.Network is { } network)
         {
-            network.Try(async () => ShowMenu(sheets, snackbars, await network.MenuAsync(sheets, outside, Core.Playback.PlaybackSurfaces.NowPlaying, MenuButton, answers: false)));
+            // The bar of a wide window asks for the menu while the player is closed.
+            bool IsOpen() => this.FindAncestorOfType<ShellView>()?.DataContext is ShellViewModel { IsNowPlayingOpen: true };
+            var open = IsOpen();
+            network.Try(async () =>
+            {
+                var actions = await network.MenuAsync(sheets, outside, Core.Playback.PlaybackSurfaces.NowPlaying, MenuButton, answers: false);
+                // The next track may have begun, or the player closed, while the actions were read.
+                if (_model.NetworkTrack == outside && IsOpen() == open) ShowMenu(sheets, snackbars, actions);
+            });
             return;
         }
 

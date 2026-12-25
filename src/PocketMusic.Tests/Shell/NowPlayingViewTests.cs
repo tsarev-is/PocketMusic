@@ -76,6 +76,27 @@ public sealed class NowPlayingViewTests
     }
 
     [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TheMenuOfAStream_IsDroppedWhenTheTrackOrThePlayerIsGoneBeforeItsActionsAreRead(bool nextTrack)
+    {
+        await using var shell = ShellHarness.Create(network: true);
+        shell.Network!.Add("First stream", "Artist");
+        shell.Network.Add("Second stream", "Artist");
+        await shell.Playback.PlayContext(new(new(PlaybackSurfaces.Tracks), [-1, -2]));
+        shell.OpenNowPlaying();
+        Settle(shell);
+
+        shell.Get<NowPlayingView>("NowPlaying").ShowMenu();
+        if (nextTrack) shell.Playback.Engine.Next();
+        else shell.Shell.CloseNowPlaying();
+        Assert.That((shell.NowPlaying.NetworkTrack, shell.Shell.IsNowPlayingOpen), Is.EqualTo(nextTrack ? (-2L, true) : (-1L, false)));
+        await shell.Network.Actions.Pending;
+
+        Assert.That(shell.View.Sheets.IsOpen, Is.False);
+    }
+
+    [AvaloniaTest]
     public async Task StreamUpdatesKeepBothCoversUntilTheNextCoverIsReady()
     {
         await using var shell = ShellHarness.Create(network: true);

@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Sync;
@@ -453,6 +454,48 @@ public sealed class ShellViewTests
         Assert.That(rebuilt.GetVisualDescendants(), Does.Contain(home), "the page moved into the new shell");
         Assert.That(rebuilt.GetVisualDescendants().OfType<Control>().Any(c => c.Name == "MiniPlayer" && c.IsEffectivelyVisible), Is.True);
         window.Close();
+    }
+
+    [AvaloniaTest]
+    public async Task Lyrics_TakeTheSafeAreaTheSystemCorrectedWithoutANotice()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.Facts.Lyrics[1] = new LyricsText("Строка", null);
+        shell.StartAlbum();
+        var safe = new Thickness(0, 136, 0, 63);
+        shell.View.Insets.UseSource(() => safe);
+        shell.Window.Width = 361;
+        shell.OpenNowPlaying();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.HasLyrics);
+        safe = new Thickness(0, 51.8, 0, 24);
+
+        shell.Click("LyricsButton");
+        ShellHarness.PumpUntil(() => shell.NowPlaying.IsLyricsOpen);
+        shell.View.FinishTransitions();
+        shell.Pump();
+
+        Assert.That(shell.BoundsInWindow(shell.Get<Control>("LyricsClose")).Top, Is.InRange(51.8, 80));
+    }
+
+    [AvaloniaTest]
+    public async Task ADeviceListThatFailsAfterAnotherSheetOpened_SaysNothingOverIt()
+    {
+        ShellHarness? opened = null;
+        var other = new BottomSheet(Player.PlayerSheets.Header("Другое"), new Border());
+        var remote = new RemotePlayback(DispatchProxy.Create<ILocalPlayer, SilentPlayer>(), () =>
+        {
+            opened!.View.Sheets.Show(other);
+            throw new IOException("test");
+        }, new(), act => act(), NullLogger<RemotePlayback>.Instance);
+        await using var shell = opened = ShellHarness.Create(remote: remote);
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+
+        shell.NowPlaying.OpenLayer(Player.NowPlayingLayer.Output);
+        shell.Pump();
+
+        Assert.That(shell.View.Sheets.Current, Is.SameAs(other));
+        Assert.That(shell.Snackbars.Current, Is.Null);
     }
 
     [AvaloniaTest]

@@ -856,7 +856,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     public async Task RefreshAsync()
     {
         await LoadRecentAsync();
-        if (!InOnline && Query.Length > 0 && (State == SearchScreenState.IndexingEmpty || IsPartial))
+        if (!_disposed && !InOnline && Query.Length > 0 && (State == SearchScreenState.IndexingEmpty || IsPartial))
         {
             await SearchAsync();
         }
@@ -900,7 +900,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
                 _recentAgain = false;
                 await ReadRecentAsync();
             }
-            while (_recentAgain);
+            while (_recentAgain && !_disposed);
         }
     }
 
@@ -911,18 +911,21 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
             // A scan changes the library several times a second, and a new list builds the page anew: a row under the finger would lose
             // its press. A list that reads the same keeps its rows.
             var queries = await _history.QueriesAsync();
+            if (_disposed) return;
             if (!queries.SequenceEqual(RecentQueries))
             {
                 RecentQueries = queries;
             }
 
             var objects = await _history.ObjectsAsync();
+            if (_disposed) return;
             if (!objects.SequenceEqual(RecentObjects))
             {
                 RecentObjects = objects;
             }
 
             var genres = await _history.GenresAsync();
+            if (_disposed) return;
             if (!SameGenres(genres, Genres))
             {
                 Genres = genres;

@@ -1386,8 +1386,13 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     }
 
     // The picture of a discography is one its page has already: nothing is asked for a row.
-    private string? DiscographyPicture(DownloadJob job) => DiscographyPages?.Catalog.CachedBatchPicture(job.Discography?.ArtistBrowseId,
-        _snapshot.Values.Where(child => child.ParentId == job.Id).Select(child => child.Discography?.Edition?.GroupId).OfType<string>());
+    private Func<string?> DiscographyPicture(DownloadJob job)
+    {
+        // The jobs that belong to this one: the list may be read again before the worker begins.
+        var snapshot = _snapshot;
+        return () => DiscographyPages?.Catalog.CachedBatchPicture(job.Discography?.ArtistBrowseId,
+            snapshot.Values.Where(child => child.ParentId == job.Id).Select(child => child.Discography?.Edition?.GroupId).OfType<string>());
+    }
 
     private static List<DownloadJob> Tracks(DownloadJob job, ILookup<long, DownloadJob> children)
     {

@@ -33,20 +33,23 @@ internal sealed class VoiceSession(ISpeechInput speech, Action<bool> listening)
         }
 
         using var attempt = _attempt = new CancellationTokenSource();
+        SpeechOutcome outcome;
         try
         {
-            var outcome = await speech.ListenAsync(TextFormat.Current.Culture.Name, () => UiThread.Run(Ready), attempt.Token);
-            return attempt.IsCancellationRequested ? null : outcome;
+            outcome = await speech.ListenAsync(TextFormat.Current.Culture.Name, () => UiThread.Run(Ready), attempt.Token);
         }
         catch (OperationCanceledException)
         {
-            return attempt.IsCancellationRequested ? null : new SpeechOutcome(SpeechResult.NothingHeard);
+            outcome = new SpeechOutcome(SpeechResult.NothingHeard);
         }
         finally
         {
-            _attempt = null;
+            // Whoever hears that the attempt is over may still stop it: what was said is dropped then.
             listening(false);
+            _attempt = null;
         }
+
+        return attempt.IsCancellationRequested ? null : outcome;
 
         void Ready()
         {

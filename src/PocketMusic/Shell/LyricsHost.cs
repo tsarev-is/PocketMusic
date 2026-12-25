@@ -22,9 +22,9 @@ internal sealed class LyricsHost
     private readonly NowPlayingSheet? _playerSheet;
     private readonly Canvas _covers;
     private readonly SheetHost _sheets;
+    private readonly InsetsHost _insets;
     private readonly ThemeVariantScope _scope = new() { Name = "LyricsScope", RequestedThemeVariant = ThemeVariant.Dark };
     private LyricsView? _view;
-    private Thickness _insets;
 
     // What ends the change that runs, and the timer that calls it.
     private Action? _end;
@@ -51,7 +51,11 @@ internal sealed class LyricsHost
     /// <param name="sheets">
     /// The host of the sheets the lyrics open.
     /// </param>
-    internal LyricsHost(ShellViewModel shell, NowPlayingViewModel model, NowPlayingView player, NowPlayingSheet? playerSheet, Canvas covers, SheetHost sheets)
+    /// <param name="insets">
+    /// The safe area.
+    /// </param>
+    internal LyricsHost(ShellViewModel shell, NowPlayingViewModel model, NowPlayingView player, NowPlayingSheet? playerSheet, Canvas covers, SheetHost sheets,
+        InsetsHost insets)
     {
         _shell = shell;
         _model = model;
@@ -59,6 +63,7 @@ internal sealed class LyricsHost
         _playerSheet = playerSheet;
         _covers = covers;
         _sheets = sheets;
+        _insets = insets;
         Layer = new Grid { Name = "LyricsLayer", IsVisible = false, Children = { _scope } };
     }
 
@@ -75,11 +80,7 @@ internal sealed class LyricsHost
     /// <summary>
     /// Keeps the lyrics inside the safe area.
     /// </summary>
-    internal void SetInsets(Thickness insets)
-    {
-        _insets = insets;
-        _view?.SetInsets(insets);
-    }
+    internal void SetInsets(Thickness insets) => _view?.SetInsets(insets);
 
     /// <summary>
     /// Puts lyrics into their place, instead of those that were there.
@@ -101,7 +102,8 @@ internal sealed class LyricsHost
             return;
         }
 
-        _view.SetInsets(_insets);
+        // Read anew: the system may have corrected the area without a notice.
+        _view.SetInsets(_insets.SafeArea);
         _scope.Child = _view;
         Layer.IsVisible = true;
     }

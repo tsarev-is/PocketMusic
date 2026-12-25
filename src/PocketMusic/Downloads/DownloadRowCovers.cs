@@ -19,12 +19,12 @@ internal sealed class DownloadRowCovers : IDisposable
 
     private readonly ITrackInfoSource? _source;
     private readonly IReadOnlyDictionary<long, DownloadRowModel> _rows;
-    private readonly Func<DownloadJob, string?> _discographyPicture;
+    private readonly Func<DownloadJob, Func<string?>> _discographyPicture;
     private readonly ILogger _logger;
     private readonly HashSet<DownloadRowModel> _waiting = [];
     private readonly LinkedList<DownloadRowModel> _resting = new();
 
-    // The last read of a row until its picture comes: a picture of another read is late.
+    // The last read of a row until its picture comes: a picture of another read is late, and the cover the row still shows is an old one.
     private readonly Dictionary<DownloadRowModel, long> _reads = [];
     private long _lastRead;
     private bool _disposed;
@@ -39,12 +39,12 @@ internal sealed class DownloadRowCovers : IDisposable
     /// The rows the list has now.
     /// </param>
     /// <param name="discographyPicture">
-    /// Finds the file with the picture of a discography, which has no track of its own; called on a worker.
+    /// Gives what finds the file with the picture of a discography, which has no track of its own; only the finding runs on a worker.
     /// </param>
     /// <param name="logger">
     /// Log.
     /// </param>
-    internal DownloadRowCovers(ITrackInfoSource? source, IReadOnlyDictionary<long, DownloadRowModel> rows, Func<DownloadJob, string?> discographyPicture,
+    internal DownloadRowCovers(ITrackInfoSource? source, IReadOnlyDictionary<long, DownloadRowModel> rows, Func<DownloadJob, Func<string?>> discographyPicture,
         ILogger logger)
     {
         _source = source;
@@ -58,7 +58,7 @@ internal sealed class DownloadRowCovers : IDisposable
     /// </summary>
     internal void Enter(DownloadRowModel row)
     {
-        if (!_resting.Remove(row) || row.Cover is null) Request(row);
+        if (!_resting.Remove(row) || row.Cover is null || _reads.ContainsKey(row)) Request(row);
     }
 
     /// <summary>
@@ -66,8 +66,7 @@ internal sealed class DownloadRowCovers : IDisposable
     /// </summary>
     internal void Leave(DownloadRowModel row)
     {
-        // A row that leaves while its new cover is read must not come back with the old one.
-        if (_disposed || row.Cover is null || _reads.ContainsKey(row) || !IsListed(row))
+        if (_disposed || row.Cover is null || !IsListed(row))
         {
             Release(row);
             return;
@@ -139,8 +138,8 @@ internal sealed class DownloadRowCovers : IDisposable
         if (_disposed || !IsListed(row)) return;
         if (!row.Observed)
         {
-            // The picture that waits for the row is the one before the change.
-            Release(row);
+            // The cover that waits for the row is the one before the change: the row reads the new one when it comes back.
+            if (row.Cover is not null) _reads[row] = ++_lastRead;
             return;
         }
 
@@ -182,9 +181,10 @@ internal sealed class DownloadRowCovers : IDisposable
             var bitmap = hash is null ? null : await _source!.LoadCoverAsync(hash, CoverSize);
             if (bitmap is null && IsCurrent(row, read) && row.Job is { Kind: DownloadKind.Discography } job)
             {
+                var find = _discographyPicture(job);
                 bitmap = await Task.Run(() =>
                 {
-                    if (_discographyPicture(job) is not { } path) return null;
+                    if (find() is not { } path) return null;
                     using var stream = File.OpenRead(path);
                     return Bitmap.DecodeToWidth(stream, CoverSize);
                 });

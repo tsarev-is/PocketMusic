@@ -833,6 +833,40 @@ public sealed class SearchViewTests
     }
 
     [AvaloniaTest]
+    public async Task Voice_StoppedByWhoeverHearsThatTheAttemptIsOver_DropsWhatWasSaid()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        rig.Speech.Outcome = new SpeechOutcome(SpeechResult.Recognized, "Земфира");
+        rig.Model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SearchViewModel.IsListening) && !rig.Model.IsListening) rig.Model.CancelVoice();
+        };
+
+        await rig.Model.ListenAsync();
+
+        Assert.That(rig.Model.Query, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task TheRecentListsThatWereReadAtTheEnd_ChangeNothingAfterIt()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        await rig.Model.RefreshAsync();
+        rig.Harness.Pump();
+        var changes = new List<string?>();
+        rig.Model.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        await rig.History.RecordQueryAsync("Земфира");
+
+        var reading = rig.Model.RefreshAsync();
+        rig.Model.Dispose();
+        await reading;
+
+        Assert.That(changes, Is.Empty);
+    }
+
+    [AvaloniaTest]
     public async Task AChangeOfTheLibraryJustBeforeTheEnd_ReadsNothingAfterIt()
     {
         await using var h = new Disposer(SearchRig.Start());

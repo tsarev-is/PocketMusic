@@ -421,7 +421,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 PlayerSheet = new NowPlayingSheet(model, _nowPlayingLayer, _tabBar, _mini, _nowPlaying, _coverLayer, UpdateCovered, () => _wide);
             }
             _nowPlayingLayer.Children.Add(new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Dark, Child = _nowPlaying });
-            _lyrics = new LyricsHost(model, nowPlaying, _nowPlaying, PlayerSheet, _coverLayer, _sheets);
+            _lyrics = new LyricsHost(model, nowPlaying, _nowPlaying, PlayerSheet, _coverLayer, _sheets, _insets);
         }
 
         PlacePlayer();
@@ -1641,7 +1641,7 @@ public sealed class ShellView : UserControl, IShellSurface
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(exception, $"The sheet {layer} of the player could not be opened.");
-            if (request == _layerRequest) _model?.Snackbars?.Show(new(Strings.LibActionFailed));
+            if (!Late()) _model?.Snackbars?.Show(new(Strings.LibActionFailed));
         }
     }
 
@@ -1690,7 +1690,14 @@ public sealed class ShellView : UserControl, IShellSurface
     {
         if (row is { IsNetwork: true, Entry: { } entry } && nowPlaying.Queue.Network is { } network)
         {
-            network.Try(async () => ShowQueueRowMenu(nowPlaying, row, source, await network.MenuAsync(_rowSheets, entry.TrackId, Core.Playback.PlaybackSurfaces.QueueManual, source)));
+            var host = source.FindAncestorOfType<SheetHost>();
+            var queue = host?.Current;
+            network.Try(async () =>
+            {
+                var actions = await network.MenuAsync(_rowSheets, entry.TrackId, Core.Playback.PlaybackSurfaces.QueueManual, source);
+                // The queue may have closed while the actions were read.
+                if (host?.Current == queue) ShowQueueRowMenu(nowPlaying, row, source, actions);
+            });
             return;
         }
 
