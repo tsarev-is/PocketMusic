@@ -117,8 +117,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     // Under a moving list only the number on the button changes: every read of hundreds of jobs brings the next pause for memory nearer.
     private static readonly TimeSpan ScrollingRefreshDelay = TimeSpan.FromSeconds(1);
 
-    private const int CoverSize = 96;
-
     private readonly DownloadCoordinator _coordinator;
     private readonly ArtistFollows? _follows;
     private readonly INavigator _navigator;
@@ -132,7 +130,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     private readonly ILogger<DownloadsViewModel> _logger;
     private readonly HashSet<long> _expanded = [];
     private readonly Dictionary<long, DownloadRowModel> _rows = [];
-    private readonly HashSet<DownloadRowModel> _pendingCovers = [];
     private bool _disposed;
     private Dictionary<long, DownloadJob> _snapshot = [];
     private IReadOnlyList<FileSwapReview> _reviews = [];
@@ -141,7 +138,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     private IReadOnlyList<QualityOffer> _offers = [];
     private IReadOnlyList<AutoReplaced> _replaced = [];
     private readonly ITrackDetailsPresenter? _details;
-    private readonly ITrackInfoSource? _covers;
     private readonly LibraryEvents? _libraryEvents;
     private int _refreshing;
     private long _readVersion;
@@ -236,7 +232,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         }
         _details = details;
         _swaps = swaps;
-        _covers = covers;
+        Covers = covers;
         _libraryEvents = libraryEvents;
         _coordinator = coordinator;
         _navigator = navigator;
@@ -248,11 +244,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         Wishlist = wishlist;
         Preview = preview;
         _logger = logger ?? NullLogger<DownloadsViewModel>.Instance;
+        RowCovers = new(covers, _rows, DiscographyPicture, _logger);
         _segment = settings.Get(SegmentKey) == nameof(DownloadSegment.Wishlist) ? DownloadSegment.Wishlist : DownloadSegment.Downloads;
         _wifiOnly = coordinator.WifiOnly;
         coordinator.WifiOnlyChanged += OnWifiOnlyChanged;
         coordinator.Store.Changed += OnStoreChanged;
-        if (_libraryEvents is not null && _covers is not null)
+        if (_libraryEvents is not null && Covers is not null)
             _libraryEvents.Changed += OnLibraryChanged;
         if (_swaps is not null)
         {
@@ -318,7 +315,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <summary>
     /// The covers of the library.
     /// </summary>
-    internal ITrackInfoSource? Covers => _covers;
+    internal ITrackInfoSource? Covers { get; }
+
+    /// <summary>
+    /// The covers in the rows of the list.
+    /// </summary>
+    internal DownloadRowCovers RowCovers { get; }
 
     /// <summary>
     /// Gets the coordinator.
@@ -378,23 +380,26 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <returns>
     /// A task that completes when the list shows the jobs.
     /// </returns>
-    public async Task RefreshAsync()
+    public async Task RefreshAsync() => (await ReadAsync().ConfigureAwait(true))();
+
+    // Gives back what shows the list as it was read, on the UI thread; an older reading that ends later shows nothing.
+    private async Task<Action> ReadAsync()
     {
         var version = Interlocked.Increment(ref _readVersion);
-        var jobs = await ReadJobsAsync().ConfigureAwait(true);
-        var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(true);
-        var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(true);
-        var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAllAsync().ConfigureAwait(true);
-        var replaced = AlbumQuality?.Replacements is { } replacements ? await replacements.ListAsync().ConfigureAwait(true) : [];
-        ApplySnapshot(jobs, reviews, finds, offers, replaced, version);
+        var jobs = await ReadJobsAsync().ConfigureAwait(false);
+        var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(false);
+        var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(false);
+        var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAllAsync().ConfigureAwait(false);
+        var replaced = AlbumQuality?.Replacements is { } replacements ? await replacements.ListAsync().ConfigureAwait(false) : [];
+        return () =>
+        {
+            if (version < _displayedVersion) return;
+            _displayedVersion = version;
+            (_reviews, _finds, _offers, _replaced) = (reviews, finds, offers, replaced);
+            Apply(jobs);
+        };
     }
 
-    /// <summary>
-    /// «Пауза всех» or «Продолжить все».
-    /// </summary>
-    /// <returns>
-    /// A task that completes when the jobs changed.
-    /// </returns>
     /// <summary>
     /// The screen became visible again (also on the way back from the storage page after «Освободить место» or a sign-in): waits whose
     /// cause is gone end, and the list is read again.
@@ -514,7 +519,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 
             // A touch is answered at once, also right after a fling.
             _touched = true;
-            Apply(_pendingJobs ?? _snapshot.Values.ToArray());
+            ApplyAgain();
         }
         else
         {
@@ -683,7 +688,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             TellFailure();
         }
 
-        await RefreshAfterActionAsync().ConfigureAwait(true);
+        await RefreshSafeAsync().ConfigureAwait(true);
     }
 
     /// <summary>
@@ -727,7 +732,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        foreach (var row in _rows.Values) ReleaseCover(row);
+        RowCovers.Dispose();
         if (_follows is not null) _follows.Changed -= OnStoreChanged;
         _coordinator.WifiOnlyChanged -= OnWifiOnlyChanged;
         _coordinator.Store.Changed -= OnStoreChanged;
@@ -737,7 +742,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             offers.Changed -= OnStoreChanged;
         if (AlbumQuality?.Replacements is { } replacements)
             replacements.Changed -= OnStoreChanged;
-        if (_libraryEvents is not null && _covers is not null)
+        if (_libraryEvents is not null && Covers is not null)
             _libraryEvents.Changed -= OnLibraryChanged;
         if (_swaps is not null)
         {
@@ -809,11 +814,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 
     private void OnLibraryChanged(object? sender, LibraryChange change)
     {
-        UiThread.Run(() =>
-        {
-            foreach (var row in _rows.Values.Where(row => row.CoverTrackId is { } id && change.TrackIds.Contains(id)))
-                RequestCover(row);
-        });
+        UiThread.Run(() => RowCovers.Refresh(change.TrackIds));
         OnStoreChanged();
     }
 
@@ -903,16 +904,16 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             TellFailure();
         }
 
-        await RefreshAfterActionAsync().ConfigureAwait(true);
+        await RefreshSafeAsync().ConfigureAwait(true);
         return done;
     }
 
-    // Nobody waits for a button: a list that cannot be read now keeps what it shows.
-    private async Task RefreshAfterActionAsync()
+    // Nobody waits for a button or a change of the store: a list that cannot be read now keeps what it shows.
+    private async Task RefreshSafeAsync()
     {
         try
         {
-            await RefreshAsync().ConfigureAwait(true);
+            UiThread.Run(await ReadAsync().ConfigureAwait(true));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -924,24 +925,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 
     private void OnWifiOnlyChanged() => UiThread.Run(() => WifiOnly = _coordinator.WifiOnly);
 
-    private async Task RefreshSafeAsync()
-    {
-        try
-        {
-            var version = Interlocked.Increment(ref _readVersion);
-            var jobs = await ReadJobsAsync().ConfigureAwait(false);
-            var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(false);
-            var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(false);
-            var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAllAsync().ConfigureAwait(false);
-            var replaced = AlbumQuality?.Replacements is { } replacements ? await replacements.ListAsync().ConfigureAwait(false) : [];
-            UiThread.Run(() => ApplySnapshot(jobs, reviews, finds, offers, replaced, version));
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _logger.LogWarning(exception, "The downloads could not be read.");
-        }
-    }
-
     private bool _comparing;
     internal sealed record ComparingCopy
     {
@@ -951,7 +934,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     private void OnComparing(bool comparing) => UiThread.Run(() =>
     {
         _comparing = comparing;
-        Apply(_pendingJobs ?? _snapshot.Values.ToArray());
+        ApplyAgain();
     });
 
     // The copies the owner chose «Заменить всё равно» for, while they are measured and moved: up to half a minute.
@@ -992,18 +975,22 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <returns>
     /// What the journal answered.
     /// </returns>
-    internal async Task<FileSwapResult> RestoreReplacedAsync(AutoReplaced replaced)
+    internal Task<FileSwapResult> RestoreReplacedAsync(AutoReplaced replaced) => AnswerAsync(() => AlbumQuality!.Replacements!.RestoreAsync(replaced),
+        new(replaced.SwapId, "unavailable"), "An automatic replacement could not be undone.");
+
+    // An answer of the owner to what the page offers: the list then shows what came of it.
+    private async Task<T> AnswerAsync<T>(Func<Task<T>> answer, T failed, string failure)
     {
         try
         {
-            var result = await AlbumQuality!.Replacements!.RestoreAsync(replaced).ConfigureAwait(true);
+            var result = await answer().ConfigureAwait(true);
             await RefreshAsync().ConfigureAwait(true);
             return result;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _logger.LogWarning(exception, "An automatic replacement could not be undone.");
-            return new(replaced.SwapId, "unavailable");
+            _logger.LogWarning(exception, failure);
+            return failed;
         }
     }
 
@@ -1123,7 +1110,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             // The row answers the press at once: without it nothing would change on the screen until the file is replaced.
             _replacing[review.Id] = new(review.Id, review.Title);
             _touched = true;
-            Apply(_pendingJobs ?? _snapshot.Values.ToArray());
+            ApplyAgain();
         }
 
         return ApproveAsync(review, asNew);
@@ -1191,38 +1178,14 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <summary>
     /// «Скачать и заменить» of a copy a mark for Soulseek found.
     /// </summary>
-    internal async Task<PocketMusic.Core.Library.Health.BetterCopyStart?> DownloadFindAsync(PocketMusic.Core.Upgrades.MarkFind find)
-    {
-        try
-        {
-            var start = await _marks!.ReplaceAsync(find).ConfigureAwait(true);
-            await RefreshAsync().ConfigureAwait(true);
-            return start;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _logger.LogWarning(exception, "The copy found for a mark could not be queued.");
-            return null;
-        }
-    }
+    internal Task<BetterCopyStart?> DownloadFindAsync(PocketMusic.Core.Upgrades.MarkFind find) =>
+        AnswerAsync<BetterCopyStart?>(async () => await _marks!.ReplaceAsync(find), null, "The copy found for a mark could not be queued.");
 
     /// <summary>
     /// «Не подходит» of a copy a mark for Soulseek found.
     /// </summary>
-    internal async Task<bool> RejectFindAsync(PocketMusic.Core.Upgrades.MarkFind find)
-    {
-        try
-        {
-            var refused = await _marks!.RejectAsync(find).ConfigureAwait(true);
-            await RefreshAsync().ConfigureAwait(true);
-            return refused;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _logger.LogWarning(exception, "The copy found for a mark could not be refused.");
-            return false;
-        }
-    }
+    internal Task<bool> RejectFindAsync(PocketMusic.Core.Upgrades.MarkFind find) =>
+        AnswerAsync(() => _marks!.RejectAsync(find), false, "The copy found for a mark could not be refused.");
 
     internal Task<FileSwapResult> UndoSwapAsync(long id) => RunSwapActionAsync(() => _swaps!.UndoAsync(id), id);
 
@@ -1250,24 +1213,11 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             if (replacing)
             {
                 _replacing.Remove(id);
-                Apply(_pendingJobs ?? _snapshot.Values.ToArray());
+                ApplyAgain();
             }
 
             return new(id, "unavailable");
         }
-    }
-
-    private void ApplySnapshot(IReadOnlyList<DownloadJob> jobs, IReadOnlyList<FileSwapReview> reviews,
-        IReadOnlyList<PocketMusic.Core.Upgrades.MarkFind> finds, IReadOnlyList<QualityOffer> offers, IReadOnlyList<AutoReplaced> replaced, long version)
-    {
-        if (version < _displayedVersion)
-            return;
-        _displayedVersion = version;
-        _reviews = reviews;
-        _finds = finds;
-        _offers = offers;
-        _replaced = replaced;
-        Apply(jobs);
     }
 
     // Two tabs can show the same downloads. Keep only the latest update until the finger lifts.
@@ -1279,6 +1229,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     {
         if (_pendingJobs != null) Apply(_pendingJobs);
     }
+
+    // Something beside the jobs changed: the list is built from the jobs known last.
+    private void ApplyAgain() => Apply(_pendingJobs ?? _snapshot.Values.ToArray());
 
     private void Apply(IReadOnlyList<DownloadJob> jobs, bool atRest = false)
     {
@@ -1361,7 +1314,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 
         foreach (var gone in _rows.Keys.Where(id => !seen.Contains(id)).ToList())
         {
-            ReleaseCover(_rows[gone]);
+            RowCovers.Release(_rows[gone]);
             _rows.Remove(gone);
         }
 
@@ -1396,7 +1349,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         }
 
         var due = next - now + TimeSpan.FromSeconds(1);
-        _expiry = _time.CreateTimer(_ => UiThread.Run(() => Apply(_pendingJobs ?? _snapshot.Values.ToArray())), null, due, Timeout.InfiniteTimeSpan);
+        _expiry = _time.CreateTimer(_ => UiThread.Run(ApplyAgain), null, due, Timeout.InfiniteTimeSpan);
     }
 
     private void AddRow(List<object> items, HashSet<long> seen, DownloadJob job, ILookup<long, DownloadJob> children, int depth)
@@ -1421,12 +1374,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         row.Update(job, progress, own.Count > 0, _expanded.Contains(job.Id), depth, Wishlist is not null,
             !job.IsWorkItem && DownloadAggregation.MissingOf(tracks).Count > 0);
         var track = job.TrackId ?? tracks.Select(t => t.TrackId).FirstOrDefault(t => t is not null);
-        if (row.CoverTrackId != track || coverArrived)
-        {
-            if (row.CoverTrackId != track) ReleaseCover(row);
-            row.CoverTrackId = track;
-            RequestCover(row);
-        }
+        RowCovers.Follow(row, track, coverArrived);
         items.Add(row);
         if (row.IsExpanded)
         {
@@ -1437,120 +1385,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         }
     }
 
-    internal void RequestCover(DownloadRowModel row)
-    {
-        if (_disposed || _rows.GetValueOrDefault(row.Id) != row) return;
-        if (!row.Observed)
-        {
-            // The picture that waits for the row is the one before the change.
-            ReleaseCover(row);
-            return;
-        }
-
-        if ((_covers == null || row.CoverTrackId == null) && row.Job.Kind != DownloadKind.Discography) return;
-
-        row.CoverLoadVersion++;
-        row.CoverIsRead = false;
-        // Rows entering the window in one layout pass share a single catalogue read.
-        if (_pendingCovers.Add(row) && _pendingCovers.Count == 1)
-            UiThread.Post(() => _ = LoadCoversAsync());
-    }
-
-    // The covers of the rows that left the screen last wait there: a list goes back and forth under the finger.
-    private const int MostResting = 48;
-    private readonly LinkedList<DownloadRowModel> _resting = new();
-
-    internal bool TakeRestingCover(DownloadRowModel row) => _resting.Remove(row) && row.Cover is not null;
-
-    internal void RestCover(DownloadRowModel row)
-    {
-        // A row that leaves while its new cover is read must not come back with the old one.
-        if (_disposed || row.Cover is null || !row.CoverIsRead || _rows.GetValueOrDefault(row.Id) != row)
-        {
-            ReleaseCover(row);
-            return;
-        }
-
-        _resting.AddLast(row);
-        if (_resting.Count > MostResting) ReleaseCover(_resting.First!.Value);
-    }
-
-    internal void ReleaseRestingCovers()
-    {
-        while (_resting.First is { } oldest) ReleaseCover(oldest.Value);
-    }
-
-    internal void ReleaseCover(DownloadRowModel row)
-    {
-        _resting.Remove(row);
-        _pendingCovers.Remove(row);
-        row.CoverLoadVersion++;
-        var previous = row.Cover;
-        row.Cover = null;
-        (previous as CoverImage)?.Dispose();
-    }
-
-    private async Task LoadCoversAsync()
-    {
-        var requests = _pendingCovers.Select(row => (Row: row, Version: row.CoverLoadVersion)).ToArray();
-        _pendingCovers.Clear();
-        var ids = requests.Select(r => r.Row.CoverTrackId).OfType<long>().Distinct().ToList();
-        IReadOnlyDictionary<long, PlaybackTrack>? tracks = null;
-        if (_covers != null && ids.Count > 0)
-        {
-            try { tracks = await _covers.GetTracksAsync(ids); }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                _logger.LogDebug(ex, "The covers of the visible downloads could not be read.");
-            }
-        }
-
-        foreach (var (row, version) in requests)
-        {
-            if (!Current(row, version)) continue;
-            var hash = row.CoverTrackId is long id ? tracks?.GetValueOrDefault(id)?.ArtworkHash : null;
-            _ = LoadCoverAsync(row, version, hash);
-        }
-    }
-
-    private bool Current(DownloadRowModel row, long version) =>
-        !_disposed && row.Observed && row.CoverLoadVersion == version && _rows.GetValueOrDefault(row.Id) == row;
-
-    private async Task LoadCoverAsync(DownloadRowModel row, long version, string? hash)
-    {
-        try
-        {
-            var bitmap = hash == null ? null : await _covers!.LoadCoverAsync(hash, CoverSize);
-            if (bitmap == null && Current(row, version) && row.Job is { Kind: DownloadKind.Discography } job && DiscographyPages is { } pages)
-            {
-                var snapshot = _snapshot;
-                bitmap = await Task.Run(() =>
-                {
-                    var groups = snapshot.Values.Where(child => child.ParentId == job.Id)
-                        .Select(child => child.Discography?.Edition?.GroupId).OfType<string>();
-                    if (pages.Catalog.CachedBatchPicture(job.Discography?.ArtistBrowseId, groups) is not { } path)
-                        return null;
-                    using var stream = File.OpenRead(path);
-                    return Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, CoverSize);
-                });
-            }
-
-            if (bitmap == null) return;
-            if (!Current(row, version))
-            {
-                bitmap.Dispose();
-                return;
-            }
-            var previous = row.Cover;
-            row.CoverIsRead = true;
-            row.Cover = new CoverImage(bitmap);
-            (previous as CoverImage)?.Dispose();
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _logger.LogDebug(exception, "The cover of download {Job} could not be shown.", row.Id);
-        }
-    }
+    // The picture of a discography is one its page has already: nothing is asked for a row.
+    private string? DiscographyPicture(DownloadJob job) => DiscographyPages?.Catalog.CachedBatchPicture(job.Discography?.ArtistBrowseId,
+        _snapshot.Values.Where(child => child.ParentId == job.Id).Select(child => child.Discography?.Edition?.GroupId).OfType<string>());
 
     private static List<DownloadJob> Tracks(DownloadJob job, ILookup<long, DownloadJob> children)
     {
@@ -1566,201 +1403,5 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         }
 
         return result;
-    }
-}
-
-/// <summary>
-/// One row of «Загрузки»: cover, title, source and quality, short status, progress, the actions; the bytes and the speed only
-/// when the row is open.
-/// </summary>
-public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
-{
-    private readonly DownloadsViewModel _owner;
-
-    [ObservableProperty]
-    private DownloadJob _job = new();
-
-    /// <summary>
-    /// Gets whether the row keeps the place of the bar while it shows none: a download that waits, is paused or goes on has the
-    /// same height in each of these states.
-    /// </summary>
-    public bool KeepsProgressPlace => Job.State is DownloadState.Queued or DownloadState.Resolving or DownloadState.WaitingForNetwork
-        or DownloadState.Downloading or DownloadState.Paused or DownloadState.Verifying or DownloadState.Publishing;
-
-    [ObservableProperty]
-    private string _status = "";
-
-    [ObservableProperty]
-    private string _sourceLine = "";
-
-    [ObservableProperty]
-    private string _percent = "";
-
-    [ObservableProperty]
-    private double _progress;
-
-    [ObservableProperty]
-    private bool _showProgress;
-
-    [ObservableProperty]
-    private bool _isIndeterminate;
-
-    [ObservableProperty]
-    private string _transfer = "";
-
-    [ObservableProperty]
-    private bool _isDetailOpen;
-
-    [ObservableProperty]
-    private bool _isExpandable;
-
-    [ObservableProperty]
-    private bool _isExpanded;
-
-    [ObservableProperty]
-    private int _depth;
-
-    [ObservableProperty]
-    private string _accessibleName = "";
-
-    [ObservableProperty]
-    private IReadOnlyList<DownloadAction> _actions = [];
-
-    [ObservableProperty]
-    private Avalonia.Media.IImage? _cover;
-
-    /// <summary>
-    /// Creates a row.
-    /// </summary>
-    /// <param name="owner">
-    /// The screen.
-    /// </param>
-    public DownloadRowModel(DownloadsViewModel owner)
-    {
-        _owner = owner;
-    }
-
-    /// <summary>
-    /// Gets the job ID.
-    /// </summary>
-    public long Id => Job.Id;
-
-    internal long? CoverTrackId { get; set; }
-    internal long CoverLoadVersion { get; set; }
-    internal bool CoverIsRead { get; set; }
-    private int _observers;
-    internal bool Observed => _observers > 0;
-
-    void IObservedRow.Attach()
-    {
-        if (++_observers == 1 && !_owner.TakeRestingCover(this)) _owner.RequestCover(this);
-    }
-
-    void IObservedRow.Detach()
-    {
-        if (--_observers == 0) _owner.RestCover(this);
-    }
-
-    /// <summary>
-    /// Gets the title.
-    /// </summary>
-    public string Title => DownloadTexts.RowTitle(Job);
-
-    /// <summary>
-    /// Gets the screen.
-    /// </summary>
-    public DownloadsViewModel Owner => _owner;
-
-    /// <summary>
-    /// Gets whether a reason or an error is shown (the status takes the error color).
-    /// </summary>
-    public bool IsError => Job.State == DownloadState.Failed || DownloadActions.IsLostCopy(Job);
-
-    /// <summary>
-    /// Gets the label of an action.
-    /// </summary>
-    /// <param name="action">
-    /// The action.
-    /// </param>
-    /// <returns>
-    /// The label.
-    /// </returns>
-    public static string LabelOf(DownloadAction action) => DownloadTexts.ActionLabel(action);
-
-    private (DownloadJob, string?, int?, DownloadProgress?, bool, bool, int, bool, bool, bool, string) _shown;
-
-    // A job read again holds new copies of the same lists: its plan is compared by what a row shows of it.
-    private static DownloadJob Shown(DownloadJob job) => job.Discography is not { } plan ? job : job with
-    {
-        Discography = plan with { Edition = null, Candidates = null, Track = null },
-    };
-
-    internal void Update(DownloadJob job, DownloadProgress? progress, bool hasChildren, bool expanded, int depth, bool canWishlist, bool hasRetryableTracks = false)
-    {
-        // A download in progress reads the whole list again several times a second; the rows of the others show the same.
-        var shown = (Shown(job), job.Discography?.Edition?.Id, job.Discography?.Candidates?.Count, progress, hasChildren, expanded, depth, canWishlist, hasRetryableTracks, _owner.OffersFollow(job),
-            System.Globalization.CultureInfo.CurrentUICulture.Name);
-        if (_shown.Equals(shown)) return;
-        _shown = shown;
-        // What is written below is one change for the row on the screen.
-        _updating = true;
-        try { Write(job, progress, hasChildren, expanded, depth, canWishlist, hasRetryableTracks); }
-        finally { _updating = false; }
-        OnPropertyChanged(string.Empty);
-    }
-
-    private bool _updating;
-
-    /// <inheritdoc />
-    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (!_updating) base.OnPropertyChanged(e);
-    }
-
-    private void Write(DownloadJob job, DownloadProgress? progress, bool hasChildren, bool expanded, int depth, bool canWishlist, bool hasRetryableTracks)
-    {
-        Job = job;
-        Depth = depth;
-        IsExpandable = hasChildren;
-        IsExpanded = hasChildren && expanded;
-        Status = job is { State: DownloadState.Imported, OtherRecording: true } ? PocketMusic.Resources.Strings.DownloadVerificationMismatch : DownloadTexts.Status(job, progress);
-        if (job.CoverMissing)
-            Status += " · " + PocketMusic.Resources.Strings.DownloadCoverMissing;
-        SourceLine = DownloadTexts.SourceLine(job);
-        var downloading = job.State == DownloadState.Downloading;
-        if (progress is { Total: > 0 } parent)
-        {
-            ShowProgress = job.State is not (DownloadState.Imported or DownloadState.Cancelled);
-            IsIndeterminate = false;
-            Progress = parent.Imported / (double)parent.Total;
-            Percent = "";
-            Transfer = DownloadTexts.Transfer(parent.BytesDone, parent.BytesTotal, null);
-        }
-        else
-        {
-            ShowProgress = downloading || job.State is DownloadState.Resolving or DownloadState.Verifying or DownloadState.Publishing;
-            IsIndeterminate = !downloading || job.BytesTotal is not > 0;
-            Progress = job.BytesTotal is > 0 ? Math.Clamp(job.BytesDone / (double)job.BytesTotal.Value, 0, 1) : 0;
-            Percent = downloading ? DownloadTexts.Percent(job.BytesDone, job.BytesTotal) : "";
-            Transfer = downloading || job.BytesDone > 0 ? DownloadTexts.Transfer(job.BytesDone, job.BytesTotal, job.Speed) : "";
-        }
-
-        var actions = DownloadActions.For(job, DownloadCandidates.Read(job.CandidatesJson).Count > 1, hasRetryableTracks,
-            progress is { Imported: > 0 } result && result.Imported < result.Total).ToList();
-        if (!canWishlist)
-        {
-            actions.Remove(DownloadAction.AddToWishlist);
-        }
-
-        // The summary of a finished discography offers the subscription to its artist.
-        if (_owner.OffersFollow(job))
-        {
-            actions.Insert(0, DownloadAction.Follow);
-        }
-
-        if (!actions.SequenceEqual(Actions)) Actions = actions;
-        AccessibleName = DownloadTexts.RowName(job, progress);
-        if (job.CoverMissing)
-            AccessibleName += ". " + PocketMusic.Resources.Strings.DownloadCoverMissing;
     }
 }

@@ -80,7 +80,6 @@ public sealed class ShellView : UserControl, IShellSurface
     private readonly Border _tabBar = new() { Name = "TabBar" };
     private readonly Grid _tabButtons = new() { Name = "TabButtons", Height = TabBarHeight };
     private readonly Grid _nowPlayingLayer = new() { Name = "NowPlayingLayer", IsVisible = false };
-    private readonly Grid _lyricsLayer = new() { Name = "LyricsLayer", IsVisible = false };
     private readonly Dictionary<TabViewModel, Grid> _tabPanels = [];
     private readonly Dictionary<TabViewModel, Button> _tabButtonsById = [];
     private readonly InsetsHost _insets = new();
@@ -100,18 +99,15 @@ public sealed class ShellView : UserControl, IShellSurface
     private NowPlayingView? _nowPlaying;
     private readonly Canvas _coverLayer = new() { Name = "CoverLayer", IsHitTestVisible = false };
     internal NowPlayingSheet? PlayerSheet { get; private set; }
-    private LyricsView? _lyrics;
+    private LyricsHost? _lyrics;
     private bool _fullScreen;
     private Control? _colored;
-    private IDisposable? _lyricsCover;
     private SnackbarHost? _snackbarHost;
     private BottomSheet? _importBottomSheet;
     private int _layerRequest;
     private TopLevel? _topLevel;
     private CancellationTokenSource? _transition;
     private PageTransition? _running;
-    private SharedElementTransition? _lyricsFlight;
-    private Action? _finishLyrics;
 
     /// <summary>
     /// Creates the shell; the view model comes as the data context.
@@ -263,7 +259,7 @@ public sealed class ShellView : UserControl, IShellSurface
         _running?.Finish();
         _running = null;
         PlayerSheet?.Finish();
-        _finishLyrics?.Invoke();
+        _lyrics?.Finish();
     }
 
     /// <summary>
@@ -336,6 +332,7 @@ public sealed class ShellView : UserControl, IShellSurface
         _mini = null;
         _wideControls = null;
         _nowPlaying = null;
+        _lyrics = null;
         _miniSlot.Child = null;
         _page.Children.Clear();
         _content.Children.Clear();
@@ -349,9 +346,6 @@ public sealed class ShellView : UserControl, IShellSurface
         _tabPanels.Clear();
         _tabButtonsById.Clear();
         _nowPlayingLayer.Children.Clear();
-        _lyricsLayer.Children.Clear();
-        _lyricsCover?.Dispose();
-        _lyricsCover = null;
         _aboveSheets.Children.Clear();
         if (_model is not { } model)
         {
@@ -427,12 +421,12 @@ public sealed class ShellView : UserControl, IShellSurface
                 PlayerSheet = new NowPlayingSheet(model, _nowPlayingLayer, _tabBar, _mini, _nowPlaying, _coverLayer, UpdateCovered, () => _wide);
             }
             _nowPlayingLayer.Children.Add(new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Dark, Child = _nowPlaying });
-            _lyricsLayer.Children.Add(new ThemeVariantScope { Name = "LyricsScope", RequestedThemeVariant = ThemeVariant.Dark });
+            _lyrics = new LyricsHost(model, nowPlaying, _nowPlaying, PlayerSheet, _coverLayer, _sheets);
         }
 
         PlacePlayer();
         _page.Children.Add(_nowPlayingLayer);
-        Overlay(_lyricsLayer);
+        if (_lyrics is not null) Overlay(_lyrics.Layer);
         Overlay(_coverLayer);
 
         // The first-run step «Ваша музыка» covers everything; «Дайте доступ» replaces only the content of the tabs.
@@ -517,7 +511,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 continue;
             }
 
-            if (child == _tabHost || child == _lyricsLayer)
+            if (child == _tabHost || child == _lyrics?.Layer)
             {
                 continue;
             }
@@ -715,11 +709,16 @@ public sealed class ShellView : UserControl, IShellSurface
         }
 
         if (_model?.NowPlaying is not { } nowPlaying) return;
+        _queueColumn.IsVisible = true;
+        _queueColumn.Show(PlayerSheets.Queue(nowPlaying.Queue, _queueColumn, QueueList(nowPlaying), _sheets));
+        _wideControls?.ShowQueueOpen(true);
+    }
+
+    private QueueSheetView QueueList(NowPlayingViewModel nowPlaying)
+    {
         var list = new QueueSheetView(nowPlaying.Queue);
         list.RowMenuRequested += (row, source) => ShowQueueRowMenu(nowPlaying, row, source);
-        _queueColumn.IsVisible = true;
-        _queueColumn.Show(PlayerSheets.Queue(nowPlaying.Queue, _queueColumn, list, _sheets));
-        _wideControls?.ShowQueueOpen(true);
+        return list;
     }
 
     // The words belong to the full player: the bar opens both at once.
@@ -1209,14 +1208,14 @@ public sealed class ShellView : UserControl, IShellSurface
         if (_model is not { } model) return;
         var open = model.IsNowPlayingOpen;
         // Lyrics of the visit before may still be leaving with the player.
-        if (open) _finishLyrics?.Invoke();
+        if (open) _lyrics?.Finish();
         LastNowPlayingTransition = !Ui.Animations ? TransitionKind.ReducedFade :
             open ? TransitionKind.SheetOpen : TransitionKind.SheetClose;
         if (!open)
         {
             model.NowPlaying?.CloseLyrics();
             // Beside the cover the lyrics leave with the player: without them its parts would jump while it slides away.
-            if (model.NowPlaying?.LyricsBeside != true) _finishLyrics?.Invoke();
+            if (model.NowPlaying?.LyricsBeside != true) _lyrics?.Finish();
         }
         PlayerSheet?.Settle();
         ApplySystemBars();
@@ -1524,27 +1523,23 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private void OnNowPlayingChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(NowPlayingViewModel.IsLyricsOpen) || _model?.NowPlaying is not { } nowPlaying)
+        if (e.PropertyName == nameof(NowPlayingViewModel.IsLyricsOpen) && _model?.NowPlaying is { IsLyricsOpen: false })
         {
-            return;
-        }
-
-        if (!nowPlaying.IsLyricsOpen)
-        {
-            TransitionLyrics(false);
+            _lyrics?.Change(opening: false);
         }
     }
 
     private void SyncLyrics()
     {
-        if (_lyrics is not null || _model is not { IsNowPlayingOpen: true, NowPlaying: { IsLyricsOpen: true, Lyrics: { } lyrics } } model || model.Surface != this)
+        if (_lyrics is not { IsShown: false } host || _model is not { IsNowPlayingOpen: true, NowPlaying: { IsLyricsOpen: true, Lyrics: { } lyrics } } model
+            || model.Surface != this)
         {
             return;
         }
 
-        ShowLyrics(lyrics);
-        TransitionLyrics(true);
-        _finishLyrics?.Invoke();
+        host.Show(lyrics, _wide);
+        host.Change(opening: true);
+        host.Finish();
     }
 
     private async void OnLyricsRequested()
@@ -1584,8 +1579,7 @@ public sealed class ShellView : UserControl, IShellSurface
             }
 
             ShowLyrics(lyrics);
-
-            TransitionLyrics(true);
+            _lyrics?.Change(opening: true);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -1594,104 +1588,11 @@ public sealed class ShellView : UserControl, IShellSurface
         }
     }
 
-    private void TransitionLyrics(bool opening)
-    {
-        _finishLyrics?.Invoke();
-        if (_nowPlaying is not { } player || _lyrics is not { } lyrics) return;
-        if (_model?.NowPlaying?.LyricsBeside == true)
-        {
-            if (opening) return;
-            _finishLyrics = Leave;
-            if (_model.IsNowPlayingOpen) Leave();
-            else _lyricsCover = DispatcherTimer.RunOnce(Leave, MotionTimes.Long);
-            return;
-        }
+    // The window was made wide or narrow while the lyrics are open: they move into the player, or over it. The size of the window is
+    // settled only after the layout that changed the player.
+    private void RehostLyrics() => Dispatcher.UIThread.Post(() => _lyrics?.Move(_wide));
 
-        PlayerSheet?.Finish();
-        player.IsVisible = true;
-        _lyricsLayer.IsHitTestVisible = opening;
-        _lyricsLayer.UpdateLayout();
-        var duration = Ui.Animations ? MotionTimes.Medium : MotionTimes.Reduced;
-        if (Ui.Animations && player.Cover.Bounds.Width > 0)
-        {
-            var image = _model?.NowPlaying?.Session.Cover;
-            _lyricsFlight = new SharedElementTransition(_coverLayer, lyrics.Cover, player.Cover, player.CoverHost, image, image?.Retain());
-            var spring = new SpringEasing(opening ? 1 : 0, opening ? 0 : 1, 0, duration);
-            _lyricsFlight.Animate(duration, spring.Ease);
-        }
-        MotionTimes.Animate(_lyricsLayer, "Opacity", duration, opening ? 0 : 1, opening ? 1 : 0);
-        if (!opening) (player.LyricsButton.IsVisible ? player.LyricsButton : player.MenuButton).Focus();
-        _finishLyrics = Finish;
-        _lyricsCover = DispatcherTimer.RunOnce(Finish, duration);
-
-        void Finish()
-        {
-            _lyricsCover?.Dispose();
-            _lyricsCover = null;
-            _finishLyrics = null;
-            _lyricsFlight?.Dispose();
-            _lyricsFlight = null;
-            MotionTimes.RestoreOpacity(_lyricsLayer);
-            player.IsVisible = !opening;
-            if (opening) return;
-            HideLyricsPage();
-        }
-
-        void Leave()
-        {
-            _lyricsCover?.Dispose();
-            _lyricsCover = null;
-            _finishLyrics = null;
-            player.ShowLyrics(null);
-            _lyrics = null;
-        }
-    }
-
-    private void HideLyricsPage()
-    {
-        _lyricsLayer.IsVisible = false;
-        if (_lyricsLayer.Children.FirstOrDefault() is ThemeVariantScope scope) scope.Child = null;
-        _lyrics = null;
-    }
-
-    // The window was made wide or narrow while the lyrics are open: they move into the player, or over it.
-    private void RehostLyrics() => Dispatcher.UIThread.Post(MoveLyrics);
-
-    // The size of the window is settled only after the layout that changed the player.
-    private void MoveLyrics()
-    {
-        if (_lyrics is null || _model?.NowPlaying?.LyricsBeside == _wide) return;
-        if (_model?.NowPlaying is not { IsLyricsOpen: true, Lyrics: { } lyrics }) return;
-        _finishLyrics?.Invoke();
-        _nowPlaying!.ShowLyrics(null);
-        HideLyricsPage();
-        _nowPlaying.IsVisible = true;
-        ShowLyrics(lyrics);
-        TransitionLyrics(true);
-        _finishLyrics?.Invoke();
-    }
-
-    private void ShowLyrics(LyricsViewModel lyrics)
-    {
-        if (_model?.NowPlaying is not { } nowPlaying || _lyricsLayer.Children.FirstOrDefault() is not ThemeVariantScope scope)
-        {
-            return;
-        }
-
-        _finishLyrics?.Invoke();
-        nowPlaying.LyricsBeside = _nowPlaying is not null && _wide;
-        if (nowPlaying.LyricsBeside)
-        {
-            _lyrics = new LyricsView(lyrics, nowPlaying.CloseLyrics, beside: true) { Sheets = _sheets, Snackbars = _model?.Snackbars };
-            _nowPlaying!.ShowLyrics(_lyrics);
-            return;
-        }
-
-        _lyrics = new LyricsView(lyrics, nowPlaying.CloseLyrics) { Sheets = _sheets, Snackbars = _model?.Snackbars };
-        _lyrics.SetInsets(_insets.SafeArea);
-        scope.Child = _lyrics;
-        _lyricsLayer.IsVisible = true;
-    }
+    private void ShowLyrics(LyricsViewModel lyrics) => _lyrics?.Show(lyrics, _wide);
 
     /// <summary>
     /// Opens a sheet of «Сейчас играет» or the sheet «О треке» another menu asked for.
@@ -1718,9 +1619,7 @@ public sealed class ShellView : UserControl, IShellSurface
             switch (layer)
             {
                 case NowPlayingLayer.Queue:
-                    var list = new QueueSheetView(nowPlaying.Queue);
-                    list.RowMenuRequested += (row, source) => ShowQueueRowMenu(nowPlaying, row, source);
-                    _sheets.Show(PlayerSheets.Queue(nowPlaying.Queue, _sheets, list), _nowPlaying?.FindControl<Button>("QueueButton"));
+                    _sheets.Show(PlayerSheets.Queue(nowPlaying.Queue, _sheets, QueueList(nowPlaying)), _nowPlaying?.FindControl<Button>("QueueButton"));
                     break;
                 case NowPlayingLayer.Timer:
                     _sheets.Show(PlayerSheets.Timer(nowPlaying, _sheets));

@@ -144,7 +144,7 @@ public sealed class DownloadsView : Grid
         {
             model.Interactions.Remove(interaction);
             model.ResumeUpdates();
-            model.ReleaseRestingCovers();
+            model.RowCovers.ReleaseResting();
         });
         var content = new StackPanel { Children = { _list, _empty }, Margin = new Thickness(0, 0, 0, 24) };
         // Both are the work of a night, which only the phone does.

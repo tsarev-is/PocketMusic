@@ -357,7 +357,7 @@ public sealed class DownloadsViewModelTests
             Assert.That(model.Rows[id].Cover, Is.SameAs(first));
             Assert.That(covers.Reads, Is.EqualTo(1));
             rows.Children.RemoveAt(0);
-            model.ReleaseRestingCovers();
+            model.RowCovers.ReleaseResting();
             Assert.That(first.IsReleased, Is.True);
             Assert.That(other.IsReleased, Is.False);
             model.Dispose();
