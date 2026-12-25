@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -98,6 +99,7 @@ internal static class Program
         {
             return AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont()
                 .With(new X11PlatformOptions { WmClass = "pocket-music" })
+                .With(new FontManagerOptions { FontFallbacks = SpareFonts.Missing() })
                 .AfterSetup(builder =>
                 {
                     DesktopStart.Prepare(services, logger);

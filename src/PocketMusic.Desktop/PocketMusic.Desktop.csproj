@@ -25,7 +25,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <AvaloniaResource Include="Assets/*.png" />
+        <AvaloniaResource Include="Assets/*.png;Assets/Fonts/*.ttf" />
         <InternalsVisibleTo Include="PocketMusic.Tests" />
     </ItemGroup>
 </Project>

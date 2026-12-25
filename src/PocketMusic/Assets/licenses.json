@@ -66,6 +66,12 @@
     "resource": "Licenses/Inter.txt"
   },
   {
+    "name": "Droid Sans Fallback",
+    "version": "6.0.1",
+    "spdx": "Apache-2.0",
+    "resource": "Licenses/Apache-2.0.txt"
+  },
+  {
     "name": "Material Symbols Rounded",
     "version": "400 / 24",
     "spdx": "Apache-2.0",
