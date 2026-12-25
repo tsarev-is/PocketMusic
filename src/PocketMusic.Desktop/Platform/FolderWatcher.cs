@@ -19,6 +19,7 @@ internal sealed class FolderWatcher : IDisposable
     private readonly Lock _gate = new();
     private readonly List<FileSystemWatcher> _watchers = [];
     private string? _watched;
+    private bool _disposed;
 
     /// <summary>
     /// Begins to watch as soon as the library is ready.
@@ -58,7 +59,10 @@ internal sealed class FolderWatcher : IDisposable
         _status.StatusChanged -= OnChanged;
         _storage.Changed -= OnChanged;
         lock (_gate)
+        {
+            _disposed = true;
             Stop();
+        }
     }
 
     private void Look()
@@ -82,6 +86,9 @@ internal sealed class FolderWatcher : IDisposable
     {
         lock (_gate)
         {
+            // Asked for before the end, begun after it.
+            if (_disposed)
+                return;
             var wanted = _status.Status == CollectionStatus.Ready && _storage is { HasCollectionAccess: true, IsMounted: true } ? _storage.LibraryRoot : null;
             if (wanted == _watched)
                 return;
@@ -96,9 +103,10 @@ internal sealed class FolderWatcher : IDisposable
 
     private void Watch(string root)
     {
+        FileSystemWatcher? watcher = null;
         try
         {
-            var watcher = new FileSystemWatcher(root)
+            watcher = new(root)
             {
                 IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
@@ -128,6 +136,7 @@ internal sealed class FolderWatcher : IDisposable
         }
         catch (Exception exception) when (exception is IOException or ArgumentException or UnauthorizedAccessException)
         {
+            watcher?.Dispose();
             // The limit of watched folders of the system: changes are found by the scan at the next start.
             _logger.LogWarning($"The folder cannot be watched ({exception.GetType().Name}).");
         }

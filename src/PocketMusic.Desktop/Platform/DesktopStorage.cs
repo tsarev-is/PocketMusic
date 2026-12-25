@@ -136,8 +136,9 @@ internal sealed class DesktopStorage : IStorageAccess
         lock (_gate)
         {
             var volume = _volumeOf(folder);
+            // A write that fails in between leaves no folder with the disk of another one.
+            Remember(_settings, folder);
             _settings.Set(VolumeKey, volume ?? "");
-            _settings.Set(FolderKey, folder);
             _place = PlaceOf(folder, volume, seen: true);
             _wasThere = true;
         }
@@ -180,9 +181,10 @@ internal sealed class DesktopStorage : IStorageAccess
         {
             if (_place == place)
             {
+                _place = PlaceOf(folder, known ? place.Volume : now, seen: true);
+                // The last step: a file that cannot be written does not keep the folder away, and the next start looks again.
                 if (!known)
                     _settings.Set(VolumeKey, now ?? "");
-                _place = PlaceOf(folder, known ? place.Volume : now, seen: true);
             }
         }
 

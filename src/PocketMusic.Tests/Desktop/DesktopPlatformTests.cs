@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Platform;
 using PocketMusic.Desktop;
 using PocketMusic.Desktop.Extractor;
 using PocketMusic.Desktop.Platform;
@@ -103,6 +104,14 @@ public sealed class DesktopPlatformTests
         settings.Set("a", "1");
         Assert.That(new FileSettings(path).Get("a"), Is.EqualTo("1"));
 
+        // Something stands in the way of the new file: the same value is written once the way is free.
+        Directory.CreateDirectory(path + ".tmp");
+        Assert.That(() => settings.Set("a", "2"), Throws.InstanceOf<UnauthorizedAccessException>().Or.InstanceOf<IOException>());
+        Assert.That(settings.Get("a"), Is.EqualTo("1"));
+        Directory.Delete(path + ".tmp");
+        settings.Set("a", "2");
+        Assert.That(new FileSettings(path).Get("a"), Is.EqualTo("2"));
+
         File.WriteAllText(path, "{ broken");
         Assert.That(new FileSettings(path).Get("a"), Is.Null);
         Assert.That(File.Exists(path + ".damaged"), Is.True);
@@ -138,6 +147,91 @@ public sealed class DesktopPlatformTests
         Directory.Move(music, music + "-away");
         Assert.That(again.HasCollectionAccess, Is.False);
         Assert.That(again.IsMounted, Is.False, "a disk that is not there is not an empty library");
+    }
+
+    [Test]
+    public void ASettingsFileThatCannotBeWritten_LeavesTheFolderAsItWas()
+    {
+        var path = Path.Combine(_folder, "settings.json");
+        var settings = new FileSettings(path);
+        var (first, second) = (Directory.CreateDirectory(Path.Combine(_folder, "first")).FullName, Directory.CreateDirectory(Path.Combine(_folder, "second")).FullName);
+        string VolumeOf(string folder) => folder == first ? "disk1 /" : "disk2 /";
+        DesktopStorage Storage(IAppSettings from) => new(from, Path.Combine(_folder, "own"), NullLogger<DesktopStorage>.Instance, VolumeOf);
+        Storage(settings).Choose(first);
+
+        // The disk is full after the first of the writes.
+        var full = new FullAfterOneWrite(settings);
+        Assert.That(() => Storage(full).Choose(second), Throws.InstanceOf<IOException>());
+
+        var again = Storage(new FileSettings(path));
+        Assert.That((again.Folder, again.HasCollectionAccess), Is.EqualTo((first, true)));
+
+        // A folder that is seen for the first time, and nothing can be written: it is taken at the next look.
+        settings.Set(DesktopStorage.VolumeKey, "");
+        Directory.Move(first, first + "-away");
+        var late = Storage(new FullAfterOneWrite(settings, writes: 0));
+        Directory.Move(first + "-away", first);
+        Assert.That(() => late.HasCollectionAccess, Throws.InstanceOf<IOException>());
+        Assert.That(late.HasCollectionAccess, Is.True);
+    }
+
+    private sealed class FullAfterOneWrite(IAppSettings settings, int writes = 1) : IAppSettings
+    {
+        public string? Get(string key) => settings.Get(key);
+
+        public void Set(string key, string value)
+        {
+            if (writes-- <= 0)
+                throw new IOException("No space left on device");
+            settings.Set(key, value);
+        }
+    }
+
+    [Test]
+    public async Task AWatcherThatWasClosed_DoesNotBeginAnew()
+    {
+        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
+        var storage = new DesktopStorage(new FileSettings(Path.Combine(_folder, "settings.json")), Path.Combine(_folder, "own"), NullLogger<DesktopStorage>.Instance);
+        storage.Choose(music);
+        using var hints = new CollectionChangeHints(storage, new Scanner(), new Inbox(), TimeProvider.System, NullLogger<CollectionChangeHints>.Instance);
+        var status = new LateStatus();
+        var watcher = new FolderWatcher(storage, status, hints, TimeProvider.System, NullLogger<FolderWatcher>.Instance);
+        await Until(() => status.Asked > 0);
+        var late = status.Heard!;
+        watcher.Dispose();
+        var asked = status.Asked;
+
+        // The change was on its way when the watcher was closed.
+        late(status, EventArgs.Empty);
+        await Task.Delay(300);
+
+        Assert.That(status.Asked, Is.EqualTo(asked), "it does not ask what to watch any more");
+    }
+
+    private sealed class LateStatus : ICollectionStatus
+    {
+        private int _asked;
+
+        public int Asked => Volatile.Read(ref _asked);
+
+        public EventHandler? Heard { get; private set; }
+
+        public CollectionStatus Status
+        {
+            get
+            {
+                Interlocked.Increment(ref _asked);
+                return CollectionStatus.Ready;
+            }
+        }
+
+        public event EventHandler? StatusChanged
+        {
+            add => Heard = value;
+            remove { }
+        }
+
+        public Task RetryAsync() => Task.CompletedTask;
     }
 
     [Test]
@@ -286,6 +380,8 @@ public sealed class DesktopPlatformTests
         Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n", address)!.Variant!.AbsoluteUri, Is.EqualTo("https://a.example/x/low.m3u8"));
         Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n1.ts\n", address), Is.Null);
         Assert.That(HlsPlaylist.Read("<html>", address), Is.Null);
+        Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXTINF:4,\n#EXT-X-BYTERANGE:100@0\nall.mp4\n#EXTINF:4,\n#EXT-X-BYTERANGE:100@100\nall.mp4\n", address), Is.Null, "slices of one file");
+        Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXT-X-MAP:URI=\"all.mp4\",BYTERANGE=\"100@0\"\n#EXTINF:4,\n1.m4s\n", address), Is.Null);
     }
 
     [Test]

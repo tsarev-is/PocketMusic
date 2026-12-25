@@ -212,7 +212,7 @@ internal sealed class NetworkTrackCache : INetworkTrackCache, INetworkPrefetcher
     /// <inheritdoc />
     public void Start(string id, long bytes)
     {
-        var fill = new CancellationTokenSource();
+        CancellationTokenSource fill;
         lock (_gate)
         {
             if (_disposed)
@@ -224,7 +224,7 @@ internal sealed class NetworkTrackCache : INetworkTrackCache, INetworkPrefetcher
                     Cancel(before);
             }
 
-            _fills[id] = fill;
+            _fills[id] = fill = new();
         }
 
         _ = Task.Run(async () =>
@@ -264,12 +264,13 @@ internal sealed class NetworkTrackCache : INetworkTrackCache, INetworkPrefetcher
     public async Task<bool> FillAsync(string id, CancellationToken token, Func<bool> holds)
     {
         token.ThrowIfCancellationRequested();
-        var fill = CancellationTokenSource.CreateLinkedTokenSource(token);
+        CancellationTokenSource fill;
         lock (_gate)
         {
             // What comes for the player is left alone.
-            if (_disposed || !_fills.TryAdd(id, fill))
+            if (_disposed || _fills.ContainsKey(id))
                 return Files().GetValueOrDefault(id)?.IsWhole == true;
+            _fills[id] = fill = CancellationTokenSource.CreateLinkedTokenSource(token);
         }
 
         try

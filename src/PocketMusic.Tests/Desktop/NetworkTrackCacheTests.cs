@@ -357,6 +357,25 @@ public sealed class NetworkTrackCacheTests
     }
 
     [Test]
+    public async Task AStockThatAsksForATrackOnItsWay_LeavesNothingBehind()
+    {
+        _streams.Answer = (_, rest) => new SilentStream(rest[..5000]);
+        var cache = Cache();
+        using var stop = new CancellationTokenSource();
+        var fill = cache.FillAsync(Id, stop.Token, () => true);
+        Assert.That(await cache.FillAsync(Id, stop.Token, () => true), Is.False);
+
+        // Every registration on the token that lives on would take more than a hundred bytes.
+        var before = GC.GetTotalMemory(forceFullCollection: true);
+        for (var i = 0; i < 100_000; i++)
+            _ = await cache.FillAsync(Id, stop.Token, () => true);
+        Assert.That(GC.GetTotalMemory(forceFullCollection: true) - before, Is.LessThan(5_000_000));
+
+        await stop.CancelAsync();
+        Assert.That(async () => await fill, Throws.InstanceOf<OperationCanceledException>());
+    }
+
+    [Test]
     public void TwoTracks_MayDifferOnlyInTheCaseOfALetter()
     {
         var cache = Cache();

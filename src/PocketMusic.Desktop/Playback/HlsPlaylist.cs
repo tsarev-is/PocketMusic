@@ -21,7 +21,7 @@ internal sealed record HlsPlaylist(IReadOnlyList<Uri> Parts, Uri? Variant)
     /// Where it came from: the addresses in it may be relative.
     /// </param>
     /// <returns>
-    /// The playlist, or <c>null</c> when it is not one or its parts are encrypted.
+    /// The playlist, or <c>null</c> when it is not one its parts are encrypted, or they are ranges of one file.
     /// </returns>
     public static HlsPlaylist? Read(string text, Uri address)
     {
@@ -32,7 +32,9 @@ internal sealed record HlsPlaylist(IReadOnlyList<Uri> Parts, Uri? Variant)
         var variants = false;
         foreach (var line in lines)
         {
-            if (line.StartsWith("#EXT-X-KEY:", StringComparison.Ordinal) && !line.Contains("METHOD=NONE", StringComparison.Ordinal))
+            if (line.StartsWith("#EXT-X-KEY:", StringComparison.Ordinal) && !line.Contains("METHOD=NONE", StringComparison.Ordinal)
+                || line.StartsWith("#EXT-X-BYTERANGE:", StringComparison.Ordinal)
+                || line.StartsWith("#EXT-X-MAP:", StringComparison.Ordinal) && line.Contains("BYTERANGE=", StringComparison.Ordinal))
                 return null;
             variants |= line.StartsWith("#EXT-X-STREAM-INF", StringComparison.Ordinal);
             if (line.StartsWith("#EXT-X-MAP:", StringComparison.Ordinal))

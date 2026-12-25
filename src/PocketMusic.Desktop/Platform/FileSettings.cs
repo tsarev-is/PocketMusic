@@ -11,7 +11,7 @@ internal sealed partial class FileSettings : IAppSettings
 {
     private readonly string _path;
     private readonly Lock _gate = new();
-    private readonly SortedDictionary<string, string> _values;
+    private SortedDictionary<string, string> _values;
 
     /// <summary>
     /// Reads the settings.
@@ -39,16 +39,18 @@ internal sealed partial class FileSettings : IAppSettings
         {
             if (_values.GetValueOrDefault(key) == value)
                 return;
-            _values[key] = value;
+            var values = new SortedDictionary<string, string>(_values, StringComparer.Ordinal) { [key] = value };
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var temporary = _path + ".tmp";
             using (var stream = File.Create(temporary))
             {
-                JsonSerializer.Serialize(stream, _values, SettingsJson.Default.SortedDictionaryStringString);
+                JsonSerializer.Serialize(stream, values, SettingsJson.Default.SortedDictionaryStringString);
                 stream.Flush(flushToDisk: true);
             }
 
             File.Move(temporary, _path, overwrite: true);
+            // Only what the file holds is known: a value that was not written is not taken for the saved one when it is set again.
+            _values = values;
         }
     }
 
