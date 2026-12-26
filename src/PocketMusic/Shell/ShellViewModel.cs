@@ -402,6 +402,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     internal Task OpenFindAndDownloadAsync(SearchIntent intent)
     {
         CloseNowPlaying();
+        CloseSheets();
         var root = OpenSearchRoot();
         if (root is IFindAndDownloadRoot find)
             return find.SearchFromIntentAsync(intent);
@@ -536,11 +537,20 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         return layer is not null;
     }
 
+    // A page is also opened from the menu of a row in the queue, by a message or by the notification: a sheet left open would hide it. The menu
+    // of a row may lie over another sheet.
+    private void CloseSheets()
+    {
+        for (var sheet = 0; sheet < 2 && Surface?.HasSheet == true; sheet++)
+            Surface.CloseTopSheet();
+    }
+
     /// <inheritdoc />
     public void Show(ShellPage page)
     {
         Surface?.FinishTransitions();
         CloseNowPlaying();
+        CloseSheets();
         while (SelectedTab.Stack.CanPop && SelectedTab.Stack.Top.ViewModel is IDismissOnReturn)
         {
             SelectedTab.Stack.Pop();
@@ -548,12 +558,6 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
 
         if (page.Target is DownloadsRef)
         {
-            // A message and the notification open it also over a sheet, which would hide it; the menu of a row may lie over another one.
-            for (var sheet = 0; sheet < 2 && Surface?.HasSheet == true; sheet++)
-            {
-                Surface.CloseTopSheet();
-            }
-
             // The page has one model, which already shows what was asked for: a stack holds it once, and «назад» leads to where it was
             // opened from.
             if (SelectedTab.Stack.Top.Target is DownloadsRef)

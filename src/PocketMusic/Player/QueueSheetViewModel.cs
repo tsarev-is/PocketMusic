@@ -163,7 +163,7 @@ public sealed record QueueRow(QueueRowKind Kind, string Text, string? Secondary 
     public bool IsTrack => Kind is QueueRowKind.History or QueueRowKind.Current or QueueRowKind.Manual or QueueRowKind.Source or QueueRowKind.Autoplay;
 
     /// <summary>
-    /// Gets whether the row can be dragged and has the menu «⋮».
+    /// Gets whether the row can be dragged, moved and removed.
     /// </summary>
     public bool IsUpcoming => Kind is QueueRowKind.Manual or QueueRowKind.Source or QueueRowKind.Autoplay;
 

@@ -1,5 +1,6 @@
 using Avalonia.Media.Imaging;
 using PocketMusic.Core.Playback;
+using PocketMusic.DesignSystem.Controls;
 
 namespace PocketMusic.Player;
 
@@ -39,6 +40,23 @@ public interface ITrackMenuPresenter
     /// Where it was opened from.
     /// </param>
     void Show(long trackId, TrackMenuContext context);
+
+    /// <summary>
+    /// Reads the actions of a track for the menu of its row in the queue, which has actions of its own above them.
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <param name="played">
+    /// Whether the track has played already: only then it can be put into the queue again.
+    /// </param>
+    /// <param name="host">
+    /// Where the menu stands.
+    /// </param>
+    /// <param name="show">
+    /// Takes the groups of actions; none for a track that is gone.
+    /// </param>
+    void ReadForQueue(long trackId, bool played, SheetHost host, Action<IReadOnlyList<IEnumerable<MenuAction>>> show);
 }
 
 /// <summary>

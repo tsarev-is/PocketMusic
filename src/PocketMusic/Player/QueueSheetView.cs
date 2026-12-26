@@ -20,7 +20,7 @@ using PocketMusic.Texts;
 namespace PocketMusic.Player;
 
 /// <summary>
-/// The list of the queue sheet. Rows have no swipe; a row of «Далее» has the drag handle and «⋮» with «Убрать», «Выше», «Ниже».
+/// The list of the queue sheet. Rows have no swipe; each has «⋮» with the menu of its track, a row of «Далее» also the drag handle and «Убрать», «Выше», «Ниже».
 /// </summary>
 public sealed class QueueSheetView : ItemsControl
 {
@@ -439,14 +439,12 @@ public sealed class QueueSheetView : ItemsControl
 
             var network = row is { IsNetwork: true, Entry: { } entry } && (row.IsUpcoming || row.Kind == QueueRowKind.Current) && model.Network is { } tracks
                 ? new NetworkTrackButtons(tracks, entry.TrackId, row.Text, PlaybackSurfaces.QueueManual, answers: !row.IsUpcoming) : null;
-            var actions = row.IsUpcoming || network is not null ? new StackPanel { Orientation = Orientation.Horizontal } : null;
-            if (network is not null)
-            {
-                // Beside the cover, the handle and «⋮» a second button would leave no room for the title: a row of «Далее» has the answers in its menu.
-                actions!.Children.Add(network);
-            }
-
-            if (actions is not null) actions.Margin = new Thickness(0, 0, BottomSheet.Inset, 0);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, BottomSheet.Inset, 0) };
+            // Beside the cover, the handle and «⋮» a second button would leave no room for the title: a row of «Далее» has the answers in its menu.
+            if (network is not null) actions.Children.Add(network);
+            void Menu() => owner.RowMenuRequested?.Invoke(row, this);
+            var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More + ": " + row.Text, Menu);
+            more.Name = "QueueRowMenu";
 
             // Only the rows around the screen exist, and a cover loads when its row does.
             var cover = new Artwork { Fallback = row.Placeholder };
@@ -454,7 +452,7 @@ public sealed class QueueSheetView : ItemsControl
             var face = new Grid
             {
                 ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12,
-                Margin = new Thickness(BottomSheet.Inset, 4, actions is null ? BottomSheet.Inset : 0, 4),
+                Margin = new Thickness(BottomSheet.Inset, 4, 0, 4),
             };
             face.Place(cover, 0);
             face.Place(labels, 1);
@@ -474,7 +472,16 @@ public sealed class QueueSheetView : ItemsControl
                 var info = new RowInfo { Child = face, MinHeight = 56 };
                 AutomationProperties.SetName(info, name);
                 this.Place(info, 0);
-                if (actions is not null) this.Place(actions, 1);
+                // Nothing happens on a press of what plays; the right button opens its menu, as on every other row.
+                info.Background = Brushes.Transparent;
+                info.PointerPressed += (_, e) =>
+                {
+                    if (!e.GetCurrentPoint(info).Properties.IsRightButtonPressed) return;
+                    e.Handled = true;
+                    Menu();
+                };
+                actions.Children.Add(more);
+                this.Place(actions, 1);
                 return;
             }
 
@@ -486,8 +493,13 @@ public sealed class QueueSheetView : ItemsControl
                 line.Surface.AddHandler(PointerPressedEvent, (_, _) => intents.Intend(touched.TrackId), RoutingStrategies.Tunnel, handledEventsToo: true);
             }
 
+            line.Surface.MenuRequested += Menu;
             Children.Add(line);
-            if (actions is null || !row.IsUpcoming) return;
+            if (!row.IsUpcoming)
+            {
+                actions.Children.Add(more);
+                return;
+            }
 
             var handle = new Border
             {
@@ -504,9 +516,6 @@ public sealed class QueueSheetView : ItemsControl
             handle.PointerReleased += OnHandleReleased;
             handle.PointerCaptureLost += (_, _) => owner.CancelDrag();
             actions.Children.Add(handle);
-            var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More + ": " + row.Text, () => owner.RowMenuRequested?.Invoke(row, this));
-            line.Surface.MenuRequested += () => owner.RowMenuRequested?.Invoke(row, this);
-            more.Name = "QueueRowMenu";
             actions.Children.Add(more);
         }
 

@@ -93,6 +93,26 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ARowOfTheQueueHasTheActionsOfTheLibrary_AndPutsOnlyAPlayedTrackIntoTheQueueAgain(bool played)
+    {
+        await using var h = Start(recommendations: true);
+        IReadOnlyList<IEnumerable<MenuAction>>? read = null;
+        actions.ReadForQueue(1, played, h.View.Sheets, groups => read = groups);
+        ShellHarness.PumpUntil(() => read is not null);
+
+        var labels = read!.SelectMany(group => group).Select(action => action.Label).ToList();
+        Assert.That(labels, Is.SupersetOf(new[] { LibraryLabels.Action(LibraryAction.ToPlaylist), LibraryLabels.Action(LibraryAction.Album), LibraryLabels.Action(LibraryAction.Details), "Не рекомендовать такое" }));
+        Assert.That((labels.Contains(LibraryLabels.Action(LibraryAction.Next)), labels.Contains(LibraryLabels.Action(LibraryAction.Append))), Is.EqualTo((played, played)));
+
+        read = null;
+        actions.ReadForQueue(404, played, h.View.Sheets, groups => read = groups);
+        ShellHarness.PumpUntil(() => read is not null);
+        Assert.That(read, Is.Empty, "a track that is gone");
+    }
+
+    [AvaloniaTest]
     public async Task ATrackWithNeverStillPlaysWhenTheOwnerTouchesIt()
     {
         await using var h = Start(recommendations: true);
