@@ -78,10 +78,11 @@ public static class DuplicateFinder
     /// </returns>
     public static string PairKey(DuplicateCopy a, DuplicateCopy b)
     {
-        var first = a.Sha256 ?? "file:" + a.FileId;
-        var second = b.Sha256 ?? "file:" + b.FileId;
-        return string.CompareOrdinal(first, second) <= 0 ? first + "|" + second : second + "|" + first;
+        return PairKey(a.Sha256 ?? "file:" + a.FileId, b.Sha256 ?? "file:" + b.FileId);
     }
+
+    internal static string PairKey(string first, string second) =>
+        string.CompareOrdinal(first, second) <= 0 ? first + "|" + second : second + "|" + first;
 
     /// <summary>
     /// The key of «Это разные треки» for two files by their library IDs, kept next to <see cref="PairKey"/>: it holds while a hash is not

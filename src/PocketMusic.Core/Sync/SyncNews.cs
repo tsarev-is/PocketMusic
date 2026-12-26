@@ -178,6 +178,11 @@ internal sealed record SyncNews
     /// Up to where the places in the episodes are told; the next talk goes on after it.
     /// </summary>
     public string? EpisodesTo { get; init; }
+
+    /// <summary>
+    /// The pairs of files the owner keeps as two tracks, each as its two SHA-256.
+    /// </summary>
+    public string[] Apart { get; init; } = [];
 }
 
 /// <summary>

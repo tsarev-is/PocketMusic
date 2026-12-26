@@ -22,6 +22,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 - “Library health” tells what it needs from you: what the card on Home asks about stands at the top under “Needs your decision”, with what to do in each line. Before, “Review” opened a report where the check of the names and covers turned green, and nothing said that a pair of copies or the edition of an album still waited for a choice.
 - The card on Home goes away as soon as nothing is left to decide. It could stay until the next look in the background when the songs were no longer copies of each other, and it asked about copies that the app joins by itself after the song has played.
 - “Possible duplicates” shows the copies that need a decision first. A song that is on an album and on a collection as well stands apart under “Fine to keep as they are”.
+- Two copies of a song that you keep as different tracks, or bring back with “Revert”, stay two on the paired device as well. It could make one of them again and move the copy to the trash on both.
 - The phone says that the connection was lost when Wi-Fi goes away in the middle of a sync. It said that the sync was cancelled.
 - Desktop: “Play” and “Shuffle” of an album stand side by side after a narrow window is made wide. They lay one over the other, without their labels.
 - Desktop, Windows: removing the client after an update leaves no file of the former version in its folder.
