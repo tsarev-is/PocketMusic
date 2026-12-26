@@ -180,9 +180,9 @@ internal sealed record SyncNews
     public string? EpisodesTo { get; init; }
 
     /// <summary>
-    /// The pairs of files the owner keeps as two tracks, each as its two SHA-256.
+    /// The pairs of files the owner keeps as two tracks, each as its two SHA-256; <c>null</c> from version 1.0.0, which does not tell them.
     /// </summary>
-    public string[] Apart { get; init; } = [];
+    public string[]? Apart { get; init; }
 }
 
 /// <summary>

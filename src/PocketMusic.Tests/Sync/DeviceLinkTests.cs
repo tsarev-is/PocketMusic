@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
@@ -124,6 +125,15 @@ public sealed class DeviceLinkTests
         Assert.That(Kept(Host), Is.EqualTo(new[] { DuplicateFinder.PairKey(Hash(Host, "One"), Hash(Host, "Two")) }), "an answer of this second can still be taken back");
         await TalkAsync();
         Assert.That(Kept(Host), Has.Length.EqualTo(1));
+    }
+
+    [Test]
+    public void AVersionThatDoesNotTellOfCopies_IsHeardToo()
+    {
+        var word = JsonSerializer.Deserialize("{}", SyncJson.Default.SyncNews)! with { Tracks = [], Plays = [], Mixes = [], Settings = [], Podcasts = [], Episodes = [] };
+        var greeting = new SyncGreeting(0, -1, 0, 0);
+
+        Assert.DoesNotThrowAsync(() => Host.Moments.HearAsync("phone", "computer", greeting, greeting, word, ahead: 0));
     }
 
     [Test]

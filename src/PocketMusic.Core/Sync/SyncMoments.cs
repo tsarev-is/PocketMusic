@@ -450,7 +450,7 @@ public sealed partial class SyncMoments(LibraryDbWriter writer, EditionStore edi
             waits |= await MixesAsync(peer, self, theirs.Mixes, news.Mixes, isSettled).ConfigureAwait(false);
         await SettingsAsync(peer, news.Settings, Here).ConfigureAwait(false);
         await PodcastsAsync(peer, news, Here).ConfigureAwait(false);
-        await ApartAsync(news.Apart).ConfigureAwait(false);
+        await ApartAsync(news.Apart ?? []).ConfigureAwait(false);
         if (news.Playback is not { } playback || !mine.SharesPlayback)
             return new(null, 0, waits && !isSettled);
         var queue = await writer.Database.ReadAsync(c => QueueOf(c, peer, playback)).ConfigureAwait(false);
