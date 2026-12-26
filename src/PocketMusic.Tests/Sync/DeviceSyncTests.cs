@@ -327,6 +327,21 @@ public sealed class DeviceSyncTests
     }
 
     [Test]
+    public async Task ASyncStoppedByTheSystem_SaysThatTheConnectionWasLost()
+    {
+        Host.Put("One", 1, size: 500_000);
+        await Host.Library.ScanAsync();
+        Guest.Wrap = stream => new TornStream(stream, 300_000, Guest.SystemStop.Cancel);
+
+        var (_, guest) = await _pair.SyncAsync();
+
+        Assert.That(guest.Failure, Is.EqualTo(SyncFailure.Lost), "Android stops the job when Wi-Fi is gone; nobody has cancelled the sync");
+        (Guest.Wrap, Guest.SystemStop) = (null, new());
+        await _pair.SyncedAsync();
+        AssertSame();
+    }
+
+    [Test]
     public async Task ACancelledSync_SaysSoOnBothSides()
     {
         Host.Put("One", 1, size: 500_000);
