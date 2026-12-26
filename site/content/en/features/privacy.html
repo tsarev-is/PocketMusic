@@ -1,23 +1,25 @@
 <!--
-title: Pocket Music privacy: what the app sends to the network and what stays on the phone
+title: Pocket Music privacy: what the app sends to the network and what stays with you
 nav: Privacy
 h1: Privacy
 kind: feature
-order: 5
+order: 7
 icon: shield
-eyebrow: Features
 blurb: No analytics and no ads. A journal of calls to services and a switch for each of them.
-description: What Pocket Music sends to the network and what stays on the phone: external services, the network journal, encrypted backups. No analytics, ads or account.
-lead: Your taste, history and recommendations are computed and kept on the phone only. What goes out are questions about tracks to open databases and requests to the sources you use. Calls to the services show up in the journal.
-related: guides/backups, features/recommendations
+description: What Pocket Music sends to the network and what stays on your devices: external services, the network journal, sync, encrypted backups. No analytics or account.
+lead: Your history and taste stay on your own devices. Only questions about tracks and requests to the sources you use go out, and the journal shows the services called.
+related: guides/backups, features/sync
 -->
-<h2>What never leaves the phone</h2>
+<h2 id="what-never-leaves-the-phone">What goes to nobody</h2>
 <ul>
   <li>your listening and search history;</li>
   <li>hearts, reactions and your taste profile;</li>
-  <li>sound analysis results: the analysis runs on the phone and the music is never sent anywhere.</li>
+  <li>sound analysis results: the analysis runs on the phone.</li>
 </ul>
-<p>The app has no analytics, no ads and no Pocket Music account. The project has no server of its own: there is simply nowhere to send your data.</p>
+<p>There are no analytics, no ads and no account. The project has no server, so there is nowhere to send your data.</p>
+
+<h2>Between your phone and your computer</h2>
+<p>If you <a href="@/features/sync">pair them</a>, they exchange music, hearts and history directly, only inside your own network. The connection is encrypted with TLS. No service takes part in it.</p>
 
 <h2>What goes to the network, and why</h2>
 <p>Open databases and helper services are switched on and off in <span class="ui">Settings, More, About</span>, under Privacy, in External services. Music sources are switched in <span class="ui">Settings, Sources</span>. Here is what each service receives:</p>
@@ -47,7 +49,7 @@ related: guides/backups, features/recommendations
 <p>The daily backup has two parts. The open part keeps the library, playlists, hearts and settings. The private part keeps your listening and search history, playback positions and taste profile, and it is encrypted with your password. The password can't be recovered, so write it down. <a href="@/guides/backups">How backups work</a></p>
 
 <h2>File access</h2>
-<p>Pocket Music asks for access to the <code>Music/PocketMusic</code> folder only. The "Music and audio" permission is needed just once, to find music in other folders of the phone, and you can decline it.</p>
+<p>On the phone Pocket Music asks for the <code>Music/PocketMusic</code> folder only. The "Music and audio" permission is needed just once, to find music in other folders, and you can decline it. The camera is asked for only to scan the code of your computer.</p>
 
 <h2>Open source</h2>
 <p>All the code of the app is published on <a href="https://github.com/tsarev-is/PocketMusic">GitHub</a> under the MIT license. Anyone can check what the app really does.</p>

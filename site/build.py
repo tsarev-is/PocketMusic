@@ -6,10 +6,14 @@ Usage: python3 site/build.py [--check]
 Sources: site/content/<lang>/<slug>.html, each with a header comment of "key: value" lines, and CHANGELOG.md.
 Output: docs/<slug>/index.html (Russian), docs/en/<slug>/index.html (English), the changelog pages and its Atom feed,
 sitemap.xml, llms.txt and llms-full.txt. docs/t/ (the share page), docs/404.html and docs/assets/ are left as they are.
-With --check nothing is written: the build only reports problems (broken links, forbidden characters).
+The styles (docs/assets/site.css) and the script (docs/assets/site.js) are written into every page, so a page needs no request for them.
+With --check nothing is written: the build only reports problems (broken links, forbidden characters, headings, pictures).
+
+In the texts: {{shot:name|alt|kind}} is a picture of docs/assets/shots, {{card:slug}} a card that leads to a page, or
+{{card:slug#anchor|icon|title|text}} with words of its own, {{download}} the button, @/slug in a link the address of a page.
+In guides, features and questions every h2 with what follows becomes a section by itself, and every h3 a section inside it.
 """
 import datetime as dt
-import hashlib
 import html
 import json
 import os
@@ -17,6 +21,7 @@ import re
 import subprocess
 import sys
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTENT = os.path.join(ROOT, "site", "content")
@@ -25,6 +30,8 @@ SITE = "https://tsarev-is.github.io"
 BASE = "/PocketMusic/"
 REPO = "https://github.com/tsarev-is/PocketMusic"
 RELEASES = REPO + "/releases/latest"
+LATEST_DESKTOP = REPO + "/releases/download/desktop-latest/"
+LINUX, WINDOWS = LATEST_DESKTOP + "PocketMusic-x86_64.AppImage", LATEST_DESKTOP + "PocketMusic-Setup-x64.exe"
 LANGS = ("ru", "en")
 # Marks that make a text look machine-written; the owner does not want them in the texts of the site.
 FORBIDDEN = {"—": "em dash", "–": "en dash", "→": "arrow", "←": "arrow", "✓": "check mark",
@@ -33,29 +40,33 @@ FORBIDDEN = {"—": "em dash", "–": "en dash", "→": "arrow", "←": "arrow",
 T = {
     "ru": {
         "home": "Главная", "features": "Возможности", "guides": "Руководства", "faq": "Вопросы", "changelog": "Что нового",
-        "download": "Скачать APK", "download_short": "Скачать", "skip": "Перейти к содержимому", "menu": "Меню",
-        "on_page": "На странице", "related": "Читайте также", "version": "Версия", "updated": "Обновлено",
-        "foot_about": "Бесплатный музыкальный плеер для Android с открытым кодом. Без рекламы, подписок и слежки.",
-        "foot_app": "Приложение", "foot_help": "Помощь", "foot_project": "Проект", "source": "Исходный код",
+        "download": "Скачать", "skip": "Перейти к содержимому", "menu": "Меню", "crumbs": "Вы здесь", "all": "Все",
+        "on_page": "На странице", "related": "Читайте также", "version": "Версия", "all_files": "Все файлы",
+        "foot_about": "Бесплатный музыкальный плеер с открытым кодом для Android, Linux и Windows.",
+        "foot_project": "Проект", "source": "Исходный код",
         "releases": "Все выпуски", "license": "Лицензия MIT", "issues": "Сообщить об ошибке",
         "fine": "Pocket Music не связан с YouTube, Spotify, SoundCloud, Bandcamp и Soulseek. Названия сервисов принадлежат их владельцам.",
-        "req": "Android 14 и новее, arm64", "changelog_note": "Список изменений ведётся на английском, как в репозитории.",
-        "changelog_title": "Что нового в Pocket Music", "changelog_desc": "Все выпуски Pocket Music: новые возможности, изменения и исправления по версиям.",
+        "changelog_title": "Что нового в Pocket Music", "changelog_desc": "Все выпуски Pocket Music для телефона и компьютера: версии, даты и число изменений.",
+        "changelog_note": "Подробности каждой версии написаны на английском: нажмите на её номер.",
         "feed": "Лента выпусков (Atom)", "added": "Добавлено", "changed": "Изменено", "fixed": "Исправлено", "removed": "Удалено",
+        "final": "Попробуйте Pocket Music", "final_text": "Бесплатно, без рекламы и регистрации.",
+        "preview": "Pocket Music на компьютере и на телефоне",
         "other_lang": "EN", "other_name": "English", "date_fmt": "{d} {m} {y}",
         "months": ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"],
     },
     "en": {
         "home": "Home", "features": "Features", "guides": "Guides", "faq": "FAQ", "changelog": "What's new",
-        "download": "Download APK", "download_short": "Download", "skip": "Skip to content", "menu": "Menu",
-        "on_page": "On this page", "related": "Read next", "version": "Version", "updated": "Updated",
-        "foot_about": "A free, open source music player for Android. No ads, no subscription, no tracking.",
-        "foot_app": "App", "foot_help": "Help", "foot_project": "Project", "source": "Source code",
+        "download": "Download", "skip": "Skip to content", "menu": "Menu", "crumbs": "You are here", "all": "All",
+        "on_page": "On this page", "related": "Read next", "version": "Version", "all_files": "All files",
+        "foot_about": "A free, open source music player for Android, Linux and Windows.",
+        "foot_project": "Project", "source": "Source code",
         "releases": "All releases", "license": "MIT license", "issues": "Report a problem",
         "fine": "Pocket Music is not affiliated with YouTube, Spotify, SoundCloud, Bandcamp or Soulseek. Service names belong to their owners.",
-        "req": "Android 14 or newer, arm64", "changelog_note": "",
-        "changelog_title": "What's new in Pocket Music", "changelog_desc": "Every release of Pocket Music: new features, changes and fixes by version.",
+        "changelog_title": "What's new in Pocket Music", "changelog_desc": "Every release of Pocket Music for the phone and the computer: new features, changes and fixes.",
+        "changelog_note": "",
         "feed": "Release feed (Atom)", "added": "Added", "changed": "Changed", "fixed": "Fixed", "removed": "Removed",
+        "final": "Try Pocket Music", "final_text": "Free, with no ads and no sign-up.",
+        "preview": "Pocket Music on a computer and on a phone",
         "other_lang": "RU", "other_name": "Русский", "date_fmt": "{d} {m} {y}",
         "months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
     },
@@ -75,29 +86,96 @@ ICONS = {
     "search": '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
     "sliders": '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
     "users": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
-    "github": '<path d="M9 19c-4 1.3-4-2-6-2.5M15 21v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.6 2.8 5.6 3.1 5.6 3.1a4.3 4.3 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.2 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>',
+    "computer": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    "sync": '<path d="M4 9h15M15 5l4 4-4 4M20 15H5M9 11l-4 4 4 4"/>',
+    "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
 }
 
-SHOT_SIZE = (540, 1200)
+# How wide a picture stands on the page, by its kind: with it the browser takes the smallest file that is sharp enough.
+SIZES = {
+    "phone": "250px",
+    "window": "(max-width: 860px) calc(100vw - 48px), 620px",
+    "hero-window": "(max-width: 688px) calc(100vw - 48px), 640px",
+    "hero-phone": "(max-width: 560px) 104px, 180px",
+}
+LEAST_SIDE = 720  # Search engines take a picture for a large one from this on its short side.
+LONGEST_ALT = 110
+
+problems = []
 
 
-def icon(name, cls=""):
-    return (f'<svg class="{cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
-            f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{ICONS[name]}</svg>')
+def webp_size(path):
+    with open(path, "rb") as f:
+        head = f.read(30)
+    kind = head[12:16]
+    if kind == b"VP8X":
+        return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+    if kind == b"VP8L":
+        bits = int.from_bytes(head[21:25], "little")
+        return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+    return int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
 
 
-def asset(path):
-    """Root-relative URL of an asset with ?v= of its content, so browsers take a changed file at once."""
-    with open(os.path.join(DOCS, "assets", path), "rb") as f:
-        return f"{BASE}assets/{path}?v={hashlib.sha1(f.read()).hexdigest()[:8]}"
+def img(name, alt, kind="", lead=False):
+    """A picture: src is the best file, srcset has the smaller ones that site/images.py has made. A lead one is loaded before the others."""
+    folder = os.path.join(DOCS, "assets", "shots")
+    best = os.path.join(folder, name + ".webp")
+    if not os.path.exists(best):
+        problems.append(f"no picture {name}.webp: python3 site/images.py makes it")
+        return ""
+    width, height = webp_size(best)
+    kind = kind or ("window" if width > height else "phone")
+    widths = sorted(int(m.group(1)) for m in (re.fullmatch(re.escape(name) + r"-(\d+)\.webp", file) for file in os.listdir(folder)) if m)
+    address = f"{BASE}assets/shots/{name}"
+    files = [f"{address}-{w}.webp {w}w" for w in widths] + [f"{address}.webp {width}w"]
+    return (f'<img class="{kind}" src="{address}.webp" srcset="{", ".join(files)}" sizes="{SIZES[kind]}" width="{width}" height="{height}" '
+            f'alt="{html.escape(alt)}" decoding="async"{" fetchpriority=\"high\"" if lead else ""}>')
+
+
+def icon_rules(names):
+    """The icons of a page as one strip of 40 pixel cells: a browser takes over a millisecond for every picture in the styles."""
+    # Selector, icon, colour, place in the cell, size.
+    cells = [(".button.big", "download", "#06201c", 0, 20), (".burger", "menu", "#eef2f3", 0, 20)]
+    cells += [(f".i-{name}", name, "#4fd8c4", 9, 22) for name in names]
+    drawn = "".join(f'<g stroke="{color}" transform="translate({at} {i * 40 + at}) scale({size / 24:.4g})">{ICONS[icon]}</g>'
+                    for i, (_, icon, color, at, size) in enumerate(cells))
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="{len(cells) * 40}" fill="none" stroke-width="1.8" '
+           f'stroke-linecap="round" stroke-linejoin="round">{drawn}</svg>')
+    strip = quote(svg.replace('"', "'"), safe=" =:/'<>()")
+    return (f'.button.big::before,.burger::before,.icon::before{{background-image:url("data:image/svg+xml,{strip}")}}'
+            + "".join(f"{cell[0]}::before{{background-position:0 -{i * 40}px}}" for i, cell in enumerate(cells) if i))
+
+
+def styles(page_html):
+    """The style sheet for a page: site.css without its comments and spaces, and the icons this page has."""
+    with open(os.path.join(DOCS, "assets", "site.css"), encoding="utf-8") as f:
+        css = re.sub(r"/\*.*?\*/", "", f.read(), flags=re.S)
+    css = re.sub(r"\s+", " ", css)
+    css = re.sub(r" ?([{};,]) ?", r"\1", css).replace(": ", ":").replace(";}", "}").strip()
+    return css + icon_rules(sorted(set(re.findall(r"\bi-(\w+)", page_html))))
+
+
+def script():
+    """The script for a page: site.js without its comments and indents."""
+    with open(os.path.join(DOCS, "assets", "site.js"), encoding="utf-8") as f:
+        lines = [line.strip() for line in f]
+    return "\n".join(line for line in lines if line and not line.startswith("//"))
+
+
+def desktop_version():
+    with open(os.path.join(ROOT, "src", "PocketMusic.Desktop", "PocketMusic.Desktop.csproj"), encoding="utf-8") as f:
+        return re.search(r"<Version>([^<]+)</Version>", f.read()).group(1)
 
 
 def git_date(path):
-    try:
-        out = subprocess.run(["git", "log", "-1", "--format=%cs", "--", path], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    except OSError:
-        out = ""
-    return out or dt.date.today().isoformat()
+    def git(*args):
+        try:
+            return subprocess.run(["git", *args, "--", path], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        except OSError:
+            return ""
+
+    # A text that is not committed yet has changed today.
+    return "" if git("status", "--porcelain") else git("log", "-1", "--format=%cs")
 
 
 def human_date(iso, lang):
@@ -179,148 +257,158 @@ def read_pages():
                         k, v = line.split(":", 1)
                         meta[k.strip()] = v.strip()
                 meta.update(lang=lang, slug=slug, body=text[m.end():].strip(), source=path)
-                meta["date"] = git_date(path)
+                meta["date"] = git_date(path) or dt.date.today().isoformat()
                 pages[(lang, slug)] = meta
     return pages
 
 
+def sections(body, level=2):
+    """Puts every heading with what follows it into a section, and the headings a level deeper into sections inside of it."""
+    first, *parts = re.split(rf"(?=<h{level}[ >])", body)
+    return first + "".join(f"<section>{sections(part, level + 1).strip()}</section>\n" for part in parts) if parts else body
+
+
+def card(lang, target, pages, level=3, words=None):
+    """A card that leads to a page; without words of its own it takes the name and the blurb of the page."""
+    slug, _, anchor = target.partition("#")
+    page = pages[(lang, slug)]
+    name, title, text = words or (page.get("icon", "spark"), page["nav"], page.get("blurb", page["description"]))
+    return (f'<article class="card"><h{level} class="icon i-{name}"><a href="{url(lang, slug)}{"#" + anchor if anchor else ""}">{html.escape(title)}</a></h{level}>'
+            f'<p>{html.escape(text)}</p></article>')
+
+
+def children(lang, hub, pages):
+    return sorted((p for (l, s), p in pages.items() if l == lang and s.startswith(hub + "/")), key=lambda p: int(p.get("order", 99)))
+
+
 def expand(body, page, pages, changelog):
-    lang = page["lang"]
+    lang, latest = page["lang"], latest_phone(changelog)
 
     def shot(m):
-        name, alt = (m.group(1).split("|", 1) + [""])[:2]
-        cls = ' class="' + m.group(2) + '"' if m.group(2) else ""
-        return (f'<img{cls} src="{BASE}assets/shots/{name}.webp" width="{SHOT_SIZE[0]}" height="{SHOT_SIZE[1]}" '
-                f'alt="{html.escape(alt)}" loading="lazy" decoding="async">')
+        name, alt, kind = (m.group(1).split("|") + ["", ""])[:3]
+        return img(name, alt, kind, lead=kind == "hero-window")
 
-    body = re.sub(r"\{\{shot:([^}]+?)\}\}(?:\{\.([\w-]+)\})?", shot, body)
-    body = re.sub(r"\{\{icon:(\w+)\}\}", lambda m: icon(m.group(1)), body)
-    body = body.replace('<div class="table-wrap">', '<div class="table-wrap" tabindex="0">')
-    latest = latest_phone(changelog)
-    body = body.replace("{{version}}", latest["version"])
-    body = body.replace("{{version_date}}", human_date(latest["date"], lang))
-    body = body.replace("{{download}}", download_block(lang, changelog))
-    body = re.sub(r"\{\{changes:(\d+)\}\}", lambda m: changes_teaser(lang, changelog, int(m.group(1))), body)
-    if "{{children}}" in body:
-        kids = sorted((p for (l, s), p in pages.items() if l == lang and s.startswith(page["slug"] + "/")), key=lambda p: int(p.get("order", 99)))
-        go = "Читать" if lang == "ru" else "Read"
-        cards = "".join(f'<a class="card" href="{url(lang, p["slug"])}"><span class="icon">{icon(p.get("icon", "spark"))}</span>'
-                        f'<h2>{html.escape(p["nav"])}</h2><p>{html.escape(p.get("blurb", p["description"]))}</p><span class="go">{go}</span></a>'
-                        for p in kids)
-        body = body.replace("{{children}}", f'<div class="cards">{cards}</div>')
+    def own_card(m):
+        target, *words = m.group(1).split("|")
+        return card(lang, target, pages, words=words)
+
     def local(m):
         target, _, frag = m.group(1).partition("#")
         return f'href="{url(lang, target.rstrip("/"))}{"#" + frag if frag else ""}"'
 
-    body = re.sub(r'href="@/([^"]*)"', local, body)
-    body = body.replace('href="@download"', f'href="{RELEASES}" data-download')
-    return body
+    if page.get("kind") in ("guide", "feature", "faq"):
+        body = sections(add_ids(body))
+    body = re.sub(r"\{\{shot:([^}]+)\}\}", shot, body)
+    body = re.sub(r"\{\{card:([^}]+)\}\}", own_card, body)
+    body = body.replace('<div class="table-wrap">', '<div class="table-wrap" tabindex="0">')
+    for key, value in {"version": latest["version"], "version_date": human_date(latest["date"], lang), "desktop_version": desktop_version(),
+                       "apk": RELEASES, "linux": LINUX, "windows": WINDOWS, "download": download_block(lang, changelog)}.items():
+        body = body.replace("{{" + key + "}}", value)
+    if "{{children}}" in body:
+        body = body.replace("{{children}}", f'<div class="cards">{"".join(card(lang, p["slug"], pages, 2) for p in children(lang, page["slug"], pages))}</div>')
+    return re.sub(r'href="@/([^"]*)"', local, body)
 
 
 def download_block(lang, changelog):
+    """The button leads to the page with all files; the script gives it the file for the system of the visitor."""
     t, latest = T[lang], latest_phone(changelog)
-    return (f'<div class="cta"><a class="button" href="{RELEASES}" data-download>{icon("download")}{t["download"]}</a>'
-            f'<a class="button quiet" href="{url(lang, "guides/install")}">{"Как установить" if lang == "ru" else "How to install"}</a>'
-            f'<span class="meta" data-download-meta>{t["version"]} {latest["version"]} · {human_date(latest["date"], lang)} · {t["req"]}</span></div>')
-
-
-def changes_teaser(lang, changelog, count):
-    t, out = T[lang], []
-    for r in changelog[:count]:
-        if lang == "ru":
-            # The changelog is written in English; the Russian page names what kind of changes a release brings instead.
-            lis = "".join(f'<li>{t.get(s["kind"], s["kind"])}: {len(s["items"])}</li>' for s in r["sections"] if s["items"])
-        else:
-            items = [i for s in r["sections"] if s["kind"] in ("added", "changed") for i in s["items"]][:2]
-            if not items:
-                items = [i for s in r["sections"] for i in s["items"]][:2]
-            lis = "".join(f"<li>{inline_md(first_sentence(i))}</li>" for i in items)
-        out.append(f'<a class="card" href="{url(lang, "changelog")}#{r["anchor"]}"><h3>{t["version"]} {r["version"]}</h3>'
-                   f'<p class="meta">{human_date(r["date"], lang)}</p><ul class="ticks" style="margin-top:10px">{lis}</ul></a>')
-    return '<div class="cards">' + "".join(out) + "</div>"
-
-
-def first_sentence(text):
-    m = re.match(r"(.+?[.!?])(\s|$)", text)
-    return m.group(1) if m else text
+    page = url(lang, "download")
+    return (f'<p class="cta"><a class="button big" href="{page}" data-download>{t["download"]}</a></p>'
+            f'<p class="meta">{t["version"]} {latest["version"]} · {human_date(latest["date"], lang)} · <a href="{page}">{t["all_files"]}</a></p>')
 
 
 def changelog_body(lang, changelog):
-    t = T[lang]
-    parts = []
-    if t["changelog_note"]:
-        parts.append(f'<p class="note">{t["changelog_note"]}</p>')
+    """The releases. The changelog is written in English, so the Russian page has only what is Russian on it: versions, dates and counts."""
+    t, parts = T[lang], []
     for r in changelog:
-        secs = ""
-        for s in r["sections"]:
-            label = t.get(s["kind"], s["kind"].title())
-            secs += f'<h3 class="{s["kind"]}">{label}</h3><ul>' + "".join(f"<li>{inline_md(i)}</li>" for i in s["items"]) + "</ul>"
-        en = ' lang="en"' if lang != "en" else ""
-        parts.append(f'<article class="release" id="{r["anchor"]}"{en}><h2>{t["version"]} {r["version"]} '
-                     f'<time datetime="{r["date"]}">{human_date(r["date"], lang)}</time></h2>{secs}</article>')
-    return "\n".join(parts)
+        title = f'{t["version"]} {r["version"]}'
+        if lang == "en":
+            text = "".join(f'<section><h3 class="{s["kind"]}">{t.get(s["kind"], s["kind"].title())}</h3><ul>'
+                           + "".join(f"<li>{inline_md(i)}</li>" for i in s["items"]) + "</ul></section>" for s in r["sections"])
+        else:
+            title = f'<a href="{url("en", "changelog")}#{r["anchor"]}" hreflang="en">{title}</a>'
+            text = "<p>" + ", ".join(f'{t.get(s["kind"], s["kind"])}: {len(s["items"])}' for s in r["sections"] if s["items"]).capitalize() + "</p>"
+        parts.append(f'<article class="release" id="{r["anchor"]}"><h2>{title} '
+                     f'<time datetime="{r["date"]}">{human_date(r["date"], lang)}</time></h2>{text}</article>')
+    return (f'<p class="note">{t["changelog_note"]}</p>' if t["changelog_note"] else "") + "\n".join(parts)
 
 
 # ---------- layout ----------
 
 def nav(lang, page, pages):
     t = T[lang]
-    feats = sorted((p for (l, s), p in pages.items() if l == lang and s.startswith("features/")), key=lambda p: int(p.get("order", 99)))
-    guides = sorted((p for (l, s), p in pages.items() if l == lang and s.startswith("guides/")), key=lambda p: int(p.get("order", 99)))
 
-    def menu(label, items, hub):
-        cur = ' aria-current="page"' if page["slug"].startswith(hub) else ""
-        links = "".join(f'<a href="{url(lang, p["slug"])}"{' aria-current="page"' if p["slug"] == page["slug"] else ""}>{html.escape(p["nav"])}<small>{html.escape(p.get("blurb", ""))}</small></a>' for p in items)
-        links += f'<a href="{url(lang, hub)}"><b>{"Все" if lang == "ru" else "All"} {label.lower()}</b></a>'
-        return f'<details><summary{cur}>{label}</summary><div class="menu">{links}</div></details>'
-
-    def link(slug, label):
+    def link(slug, label, note=""):
         cur = ' aria-current="page"' if page["slug"] == slug else ""
-        return f'<a href="{url(lang, slug)}"{cur}>{label}</a>'
+        return f'<a href="{url(lang, slug)}"{cur}>{label}{f"<small>{html.escape(note)}</small>" if note else ""}</a>'
 
-    return (menu(t["features"], feats, "features") + menu(t["guides"], guides, "guides")
-            + link("faq", t["faq"]) + link("changelog", t["changelog"]))
+    def menu(label, hub):
+        cur = ' aria-current="true"' if page["slug"].startswith(hub) else ""
+        links = "".join(f'<li>{link(p["slug"], html.escape(p["nav"]), p.get("blurb", ""))}</li>' for p in children(lang, hub, pages))
+        return f'<details><summary{cur}>{label}</summary><ul class="menu">{links}<li>{link(hub, f"{t["all"]} {label.lower()}")}</li></ul></details>'
+
+    return (f'<ul><li>{menu(t["features"], "features")}</li><li>{menu(t["guides"], "guides")}</li>'
+            f'<li>{link("faq", t["faq"])}</li><li>{link("changelog", t["changelog"])}</li></ul>')
 
 
-def json_ld(page, pages, changelog):
+def crumbs(page, pages):
+    """The way to a page: names and addresses, the page itself last."""
+    lang, parts = page["lang"], page["slug"].split("/")
+    way = [(T[lang]["home"], url(lang, ""))]
+    for i in range(1, len(parts)):
+        hub = "/".join(parts[:i])
+        if (lang, hub) in pages:
+            way.append((pages[(lang, hub)]["nav"], url(lang, hub)))
+    return way + [(page.get("nav", page["title"]), url(lang, page["slug"]))]
+
+
+def pictures(page_html):
+    """The pictures of a page as it shows them, for the structured data."""
+    out = []
+    for tag in re.findall(r"<img [^>]*>", page_html):
+        a = {k: html.unescape(v) for k, v in re.findall(r'(\w+)="([^"]*)"', tag)}
+        out.append({"@type": "ImageObject", "contentUrl": SITE + a["src"], "width": int(a["width"]), "height": int(a["height"]), "caption": a["alt"]})
+    return out
+
+
+def json_ld(page, pages, changelog, main):
+    """Structured data. Search engines compare it with the page: every fact here also stands in its text."""
     lang, slug = page["lang"], page["slug"]
-    full = SITE + url(lang, slug)
-    graph = []
+    full, home = SITE + url(lang, slug), SITE + url(lang, "")
+    latest, shots, graph = latest_phone(changelog), pictures(main), []
+    app = {"@type": "SoftwareApplication", "name": "Pocket Music", "applicationCategory": "MultimediaApplication", "url": home,
+           "license": "https://opensource.org/licenses/MIT", "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}
     if slug == "":
-        graph.append({
-            "@type": "SoftwareApplication", "name": "Pocket Music", "operatingSystem": "Android 14 or newer",
-            "applicationCategory": "MultimediaApplication", "applicationSubCategory": "Music player",
-            "description": page["description"], "url": full, "downloadUrl": RELEASES, "softwareVersion": latest_phone(changelog)["version"],
-            "datePublished": changelog[-1]["date"], "dateModified": changelog[0]["date"], "license": "https://opensource.org/licenses/MIT",
-            "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
-            "inLanguage": ["en", "ru"], "image": SITE + BASE + "assets/social-preview.png",
-            "screenshot": [SITE + BASE + f"assets/shots/{n}.webp" for n in ("home", "player", "search", "artist")],
-            "author": {"@type": "Person", "name": "Ivan Tsarev", "url": "https://github.com/tsarev-is"},
-        })
-        graph.append({"@type": "SoftwareSourceCode", "name": "Pocket Music", "codeRepository": REPO, "license": "https://opensource.org/licenses/MIT",
-                      "programmingLanguage": ["C#", "Rust"], "runtimePlatform": "Android"})
-        graph.append({"@type": "WebSite", "name": "Pocket Music", "url": SITE + url(lang, ""), "inLanguage": lang})
-    if slug:
-        crumbs = [(T[lang]["home"], url(lang, ""))]
-        parts = slug.split("/")
-        for i in range(1, len(parts)):
-            hub = "/".join(parts[:i])
-            if (lang, hub) in pages:
-                crumbs.append((pages[(lang, hub)]["nav"], url(lang, hub)))
-        crumbs.append((page.get("nav", page["title"]), url(lang, slug)))
+        owner = {"@id": home + "#organization"}
+        graph.append({"@type": "Organization", **owner, "name": "Pocket Music", "url": home, "logo": SITE + BASE + "assets/icon.svg", "sameAs": [REPO]})
+        graph.append({"@type": "WebSite", "name": "Pocket Music", "url": home, "inLanguage": lang, "publisher": owner})
+        graph.append({**app, "operatingSystem": "Android, Linux, Windows",
+                      "description": strip_tags(re.search(r'<p class="lead">(.*?)</p>', main, re.S).group(1)), "downloadUrl": SITE + url(lang, "download"),
+                      "softwareVersion": latest["version"], "dateModified": latest["date"], "publisher": owner, "screenshot": shots,
+                      "featureList": [strip_tags(h) for h in re.findall(r"<h3>(.*?)</h3>", main)]})
+        graph.append({"@type": "SoftwareSourceCode", "name": "Pocket Music", "codeRepository": REPO, "license": "https://opensource.org/licenses/MIT"})
+    else:
         graph.append({"@type": "BreadcrumbList", "itemListElement": [
-            {"@type": "ListItem", "position": i + 1, "name": n, "item": SITE + u} for i, (n, u) in enumerate(crumbs)]})
-    kind = page.get("kind", "page")
-    if kind == "faq" or "<details class=\"qa\"" in page["body"]:
-        qas = re.findall(r'<details class="qa"[^>]*>\s*<summary>(.*?)</summary>\s*<div class="answer">(.*?)</div>\s*</details>', page["html"], re.S)
-        if qas:
-            graph.append({"@type": "FAQPage", "mainEntity": [
-                {"@type": "Question", "name": strip_tags(q), "acceptedAnswer": {"@type": "Answer", "text": strip_tags(a)}} for q, a in qas]})
-    if kind in ("guide", "feature"):
-        graph.append({"@type": "TechArticle" if kind == "guide" else "WebPage", "headline": page["title"], "description": page["description"],
-                      "inLanguage": lang, "dateModified": page["date"], "url": full,
-                      "about": {"@type": "SoftwareApplication", "name": "Pocket Music"}})
-    return json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False)
+            {"@type": "ListItem", "position": i + 1, "name": n, "item": SITE + u} for i, (n, u) in enumerate(crumbs(page, pages))]})
+    if slug == "download":
+        for system, text in re.findall(r'<article class="system" id="(\w+)">(.*?)</article>', main, re.S):
+            need, size = (strip_tags(re.search(rf'<(\w+) class="{c}">(.*?)</\1>', text, re.S).group(2)) for c in ("need", "size"))
+            graph.append({**app, "operatingSystem": strip_tags(re.search(r"<h2.*?</h2>", text).group(0)), "softwareRequirements": need, "fileSize": size,
+                          "downloadUrl": re.search(r'class="button big" href="([^"]+)"', text).group(1),
+                          "softwareVersion": latest["version"] if system == "android" else desktop_version()})
+    qas = re.findall(r'<details class="qa">\s*<summary>(.*?)</summary>\s*<div class="answer">(.*?)</div>\s*</details>', main, re.S)
+    if qas:
+        graph.append({"@type": "FAQPage", "mainEntity": [
+            {"@type": "Question", "name": strip_tags(q), "acceptedAnswer": {"@type": "Answer", "text": strip_tags(a)}} for q, a in qas]})
+    if page.get("kind") in ("guide", "feature"):
+        about = {"@type": "TechArticle" if page["kind"] == "guide" else "WebPage", "name": page["h1"], "description": strip_tags(page["lead"]),
+                 "inLanguage": lang, "url": full, "about": {"@type": "SoftwareApplication", "name": "Pocket Music", "url": home}}
+        if page["kind"] == "guide":
+            about["headline"] = page["h1"]
+        if shots:
+            about["image"] = shots
+        graph.append(about)
+    return json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False).replace("</", "<\\/")
 
 
 def strip_tags(s):
@@ -351,21 +439,14 @@ def add_ids(body):
 
 
 def page_head(page, pages):
-    lang, slug, t = page["lang"], page["slug"], T[page["lang"]]
-    crumbs = [f'<li><a href="{url(lang, "")}">{t["home"]}</a></li>']
-    parts = slug.split("/")
-    for i in range(1, len(parts)):
-        hub = "/".join(parts[:i])
-        if (lang, hub) in pages:
-            crumbs.append(f'<li><a href="{url(lang, hub)}">{html.escape(pages[(lang, hub)]["nav"])}</a></li>')
-    crumbs.append(f'<li aria-current="page">{html.escape(page.get("nav", page["title"]))}</li>')
-    shot = page.get("shot")
-    eyebrow = f'<span class="eyebrow">{html.escape(page["eyebrow"])}</span>' if page.get("eyebrow") else ""
-    shot_html = (f'<img class="shot" src="{BASE}assets/shots/{shot}.webp" width="{SHOT_SIZE[0]}" height="{SHOT_SIZE[1]}" '
-                 f'alt="{html.escape(page.get("shot_alt", ""))}" fetchpriority="high">') if shot else ""
-    return (f'<header class="page-head{" with-shot" if shot else ""}"><div class="wrap"><div>'
-            f'<ol class="crumbs">{"".join(crumbs)}</ol>{eyebrow}<h1>{page["h1"] if page.get("h1") else html.escape(page["title"])}</h1>'
-            f'<p class="lead">{page.get("lead", html.escape(page["description"]))}</p></div>{shot_html}</div></header>')
+    t = T[page["lang"]]
+    way = crumbs(page, pages)
+    links = "".join(f'<li><a href="{u}">{html.escape(n)}</a></li>' for n, u in way[:-1]) + f'<li aria-current="page">{html.escape(way[-1][0])}</li>'
+    shot = img(page["shot"], page["shot_alt"], lead=True) if page.get("shot") else ""
+    look = " with-window" if 'class="window"' in shot else " with-phone" if shot else ""
+    return (f'<div class="page-head{look}"><div class="wrap"><div>'
+            f'<header><nav class="crumbs" aria-labelledby="crumbs"><h2 class="unseen" id="crumbs">{t["crumbs"]}</h2><ol>{links}</ol></nav></header>'
+            f'<h1>{html.escape(page.get("h1", page["title"]))}</h1><p class="lead">{page.get("lead", html.escape(page["description"]))}</p></div>{shot}</div></div>')
 
 
 def render(page, pages, changelog):
@@ -373,43 +454,57 @@ def render(page, pages, changelog):
     other = "en" if lang == "ru" else "ru"
     kind = page.get("kind", "page")
     body = page["html"]
-    if kind in ("guide", "feature", "article"):
-        body = add_ids(body)
+    if kind in ("guide", "feature"):
         items = toc(body)
-        aside = f'<nav class="toc" aria-label="{t["on_page"]}"><b>{t["on_page"]}</b><ol>{items}</ol></nav>' if items else "<div></div>"
-        rel = page.get("related", "")
-        related = ""
-        if rel:
-            cards = ""
-            for s in [x.strip() for x in rel.split(",") if x.strip()]:
-                p = pages[(lang, s)]
-                cards += f'<a class="card" href="{url(lang, s)}"><h3>{html.escape(p["nav"])}</h3><p>{html.escape(p.get("blurb", p["description"]))}</p></a>'
-            related = f'<aside class="related"><h2>{t["related"]}</h2><div class="cards two">{cards}</div></aside>'
-        main = page_head(page, pages) + f'<div class="wrap article-wrap">{aside}<article class="prose">{body}{related}</article></div>'
-    elif kind in ("hub", "faq", "changelog"):
-        main = page_head(page, pages) + f'<div class="wrap" style="padding-top:40px;padding-bottom:64px">{body}</div>'
-    else:
+        contents = f'<nav class="toc" aria-labelledby="contents"><h2 id="contents">{t["on_page"]}</h2><ol>{items}</ol></nav>'
+        related = "".join(card(lang, s.strip(), pages) for s in page["related"].split(","))
+        main = (page_head(page, pages) + f'<div class="wrap article-wrap">{contents}<div class="prose">{body}'
+                f'<aside class="related" aria-labelledby="related"><h2 id="related">{t["related"]}</h2><div class="cards two">{related}</div></aside></div></div>')
+    elif kind == "home":
         main = body
-    final = ""
-    if kind != "home":
-        final = (f'<section class="final"><div class="wrap"><h2>{"Попробуйте Pocket Music" if lang == "ru" else "Try Pocket Music"}</h2>'
-                 f'<p>{"Бесплатно, без рекламы и регистрации в облачных сервисах. Установка займёт пару минут." if lang == "ru" else "Free, with no ads and no cloud account. Installing takes a couple of minutes."}</p>'
-                 f'{download_block(lang, changelog)}</div></section>')
-    full_url = SITE + url(lang, slug)
-    alt_url = SITE + url(other, slug) if (other, slug) in pages or kind == "changelog" else None
-    alternates = f'<link rel="alternate" hreflang="{lang}" href="{full_url}">'
-    if alt_url:
-        alternates += f'\n  <link rel="alternate" hreflang="{other}" href="{alt_url}">'
-    xdefault = SITE + url("en", slug) if alt_url or lang == "en" else full_url
-    alternates += f'\n  <link rel="alternate" hreflang="x-default" href="{xdefault}">'
-    lang_link = url(other, slug) if alt_url else url(other, "")
+    else:
+        main = page_head(page, pages) + f'<div class="wrap plain">{body}</div>'
+    if kind not in ("home", "download"):
+        main += (f'<aside class="final" aria-labelledby="final"><div class="wrap"><h2 id="final">{t["final"]}</h2>'
+                 f'<p>{t["final_text"]}</p>{download_block(lang, changelog)}</div></aside>')
+    full_url, alt_url = SITE + url(lang, slug), SITE + url(other, slug)
     title = page["title"] if "Pocket Music" in page["title"] else f'{page["title"]} | Pocket Music'
-    image = SITE + BASE + "assets/social-preview.png"
-    feed = f'\n  <link rel="alternate" type="application/atom+xml" title="Pocket Music releases" href="{SITE}{BASE}en/changelog/feed.xml">'
-    foot_feats = "".join(f'<li><a href="{url(lang, p["slug"])}">{html.escape(p["nav"])}</a></li>' for p in sorted(
-        (p for (l, s), p in pages.items() if l == lang and s.startswith("features/")), key=lambda p: int(p.get("order", 99))))
-    foot_guides = "".join(f'<li><a href="{url(lang, p["slug"])}">{html.escape(p["nav"])}</a></li>' for p in sorted(
-        (p for (l, s), p in pages.items() if l == lang and s.startswith("guides/")), key=lambda p: int(p.get("order", 99))))
+
+    def foot(name, label, links):
+        items = "".join(f'<li><a href="{u}">{html.escape(n)}</a></li>' for n, u in links)
+        return f'<nav aria-labelledby="foot-{name}"><h2 id="foot-{name}">{label}</h2><ul>{items}</ul></nav>'
+
+    feet = (foot("features", t["features"], [(p["nav"], url(lang, p["slug"])) for p in children(lang, "features", pages)])
+            + foot("guides", t["guides"], [(p["nav"], url(lang, p["slug"])) for p in children(lang, "guides", pages)] + [(t["faq"], url(lang, "faq"))])
+            + foot("project", t["foot_project"], [(t["download"], url(lang, "download")), (t["changelog"], url(lang, "changelog")), (t["releases"], REPO + "/releases"),
+                                                  (t["source"], REPO), (t["issues"], REPO + "/issues"), (t["license"], REPO + "/blob/main/LICENSE")]))
+    content = f"""<body>
+  <p class="skip"><a href="#main">{t["skip"]}</a></p>
+  <header class="site-head">
+    <div class="wrap">
+      <p class="brand"><a href="{url(lang, "")}">Pocket Music</a></p>
+      <nav class="nav" id="site-nav" aria-labelledby="menu"><h2 class="unseen" id="menu">{t["menu"]}</h2>{nav(lang, page, pages)}</nav>
+      <p class="head-end"><a class="lang" href="{url(other, slug)}" hreflang="{other}" lang="{other}" title="{t["other_name"]}">{t["other_lang"]}</a>
+        <a class="button small" href="{url(lang, "download")}" data-download>{t["download"]}</a>
+        <button class="burger" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="{t["menu"]}"></button></p>
+    </div>
+  </header>
+  <main id="main">
+{main}
+  </main>
+  <footer class="site-foot">
+    <div class="wrap">
+      <div class="cols">
+        <div><p class="brand"><a href="{url(lang, "")}">Pocket Music</a></p><p>{t["foot_about"]}</p></div>
+        {feet}
+      </div>
+      <p class="fine">{t["fine"]}</p>
+    </div>
+  </footer>
+  <script>{script()}</script>
+</body>
+</html>
+"""
     return f"""<!DOCTYPE html>
 <html lang="{lang}">
 <head>
@@ -418,55 +513,28 @@ def render(page, pages, changelog):
   <title>{html.escape(title)}</title>
   <meta name="description" content="{html.escape(page["description"])}">
   <link rel="canonical" href="{full_url}">
-  {alternates}{feed}
+  <link rel="alternate" hreflang="{lang}" href="{full_url}">
+  <link rel="alternate" hreflang="{other}" href="{alt_url}">
+  <link rel="alternate" hreflang="x-default" href="{SITE + url("en", slug)}">
+  <link rel="alternate" type="application/atom+xml" title="Pocket Music releases" href="{SITE}{BASE}en/changelog/feed.xml">
   <meta property="og:type" content="{"website" if slug == "" else "article"}">
   <meta property="og:site_name" content="Pocket Music">
   <meta property="og:locale" content="{"ru_RU" if lang == "ru" else "en_US"}">
   <meta property="og:title" content="{html.escape(page["title"])}">
   <meta property="og:description" content="{html.escape(page["description"])}">
   <meta property="og:url" content="{full_url}">
-  <meta property="og:image" content="{image}">
+  <meta property="og:image" content="{SITE + BASE}assets/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
-  <meta property="og:image:alt" content="{"Pocket Music: главная, плеер и поиск на экранах телефонов" if lang == "ru" else "Pocket Music: Home, the player and search on phone screens"}">
+  <meta property="og:image:alt" content="{t["preview"]}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0a0d10">
   <link rel="icon" href="{BASE}assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="{asset("site.css")}">
-  <script type="application/ld+json">{json_ld(page, pages, changelog)}</script>
+  <style>{styles(content)}</style>
+  <noscript><style>@media(max-width:860px){{.site-head{{position:static}}.site-head .wrap{{height:auto;flex-wrap:wrap;gap:12px;padding-top:16px}}.nav{{display:block;position:static;order:1;flex-basis:100%;padding:0 0 12px}}.nav>ul{{flex-flow:row wrap}}.burger{{display:none}}}}</style></noscript>
+  <script type="application/ld+json">{json_ld(page, pages, changelog, main)}</script>
 </head>
-<body>
-  <a class="skip" href="#main">{t["skip"]}</a>
-  <header class="site-head">
-    <div class="wrap">
-      <a class="brand" href="{url(lang, "")}"><img src="{BASE}assets/icon.svg" width="34" height="34" alt="">Pocket Music</a>
-      <nav class="nav" id="site-nav" aria-label="{t["menu"]}">{nav(lang, page, pages)}</nav>
-      <div class="head-end">
-        <a class="lang" href="{lang_link}" hreflang="{other}" lang="{other}" title="{t["other_name"]}">{t["other_lang"]}</a>
-        <a class="button small" href="{RELEASES}" data-download>{t["download_short"]}</a>
-        <button class="burger" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="{t["menu"]}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      </div>
-    </div>
-  </header>
-  <main id="main">
-{main}
-{final}
-  </main>
-  <footer class="site-foot">
-    <div class="wrap">
-      <div class="cols">
-        <div><a class="brand" href="{url(lang, "")}"><img src="{BASE}assets/icon.svg" width="34" height="34" alt="">Pocket Music</a><p>{t["foot_about"]}</p></div>
-        <div><h2>{t["features"]}</h2><ul>{foot_feats}</ul></div>
-        <div><h2>{t["guides"]}</h2><ul>{foot_guides}<li><a href="{url(lang, "faq")}">{t["faq"]}</a></li></ul></div>
-        <div><h2>{t["foot_project"]}</h2><ul><li><a href="{url(lang, "changelog")}">{t["changelog"]}</a></li><li><a href="{REPO}/releases">{t["releases"]}</a></li><li><a href="{REPO}">{t["source"]}</a></li><li><a href="{REPO}/issues">{t["issues"]}</a></li><li><a href="{REPO}/blob/main/LICENSE">{t["license"]}</a></li></ul></div>
-      </div>
-      <p class="fine">{t["fine"]}</p>
-    </div>
-  </footer>
-  <script src="{asset("site.js")}" defer></script>
-</body>
-</html>
-"""
+{content}"""
 
 
 # ---------- feeds and indexes ----------
@@ -486,7 +554,7 @@ def atom(changelog):
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Pocket Music releases</title>
-  <subtitle>New versions of Pocket Music, a free music player for Android</subtitle>
+  <subtitle>New versions of Pocket Music, a free music player for Android, Linux and Windows</subtitle>
   <link href="{SITE}{BASE}en/changelog/"/>
   <link rel="self" href="{SITE}{BASE}en/changelog/feed.xml"/>
   <id>{SITE}{BASE}en/changelog/</id>
@@ -520,19 +588,21 @@ def llms(pages, changelog):
     en = sorted((p for (l, _), p in pages.items() if l == "en"), key=lambda p: (p["slug"].count("/"), int(p.get("order", 50)), p["slug"]))
     lines = [
         "# Pocket Music", "",
-        "> Pocket Music is a free, open source (MIT) music player for Android 14 and newer (arm64). It plays the music files kept on the "
-        "phone, searches and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek, and makes recommendations (My Radio, "
-        "mixes, new releases, weekly discoveries) from the listening history on the phone itself. No ads, no subscription, no server of "
-        "its own. Interface in English and Russian.", "",
-        f"Latest version: {latest_phone(changelog)['version']} ({latest_phone(changelog)['date']}). Installed from an APK on GitHub releases, not from Google Play; "
-        "it updates itself from the releases.", "",
+        "> Pocket Music is a free, open source (MIT) music player for Android 14 and newer (arm64), 64-bit Linux and 64-bit Windows. It plays your "
+        "own music files, searches and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek, and makes recommendations (My Radio, "
+        "mixes, new releases, weekly discoveries) from the listening history on your own devices. The phone and the computer sync directly in the "
+        "local network, and each can control the music on the other. No ads, no subscription, no account, no server. Interface in English and Russian.", "",
+        f"Latest version: {latest_phone(changelog)['version']} for Android ({latest_phone(changelog)['date']}), {desktop_version()} for Linux and Windows. "
+        "The files are on GitHub releases, not in Google Play; the app updates itself from there.", "",
         "## Pages", "",
     ]
     for p in en:
         lines.append(f"- [{p['title']}]({SITE}{url('en', p['slug'])}): {p['description']}")
     lines += ["", "## Optional", "",
               f"- [Full text of the site in one file]({SITE}{BASE}llms-full.txt)",
-              f"- [Download the latest APK]({RELEASES})",
+              f"- [Download the latest APK for Android]({RELEASES})",
+              f"- [Download the latest AppImage for Linux]({LINUX})",
+              f"- [Download the latest installer for Windows]({WINDOWS})",
               f"- [Source code]({REPO})",
               f"- [Russian version of the site]({SITE}{BASE})", ""]
     return "\n".join(lines)
@@ -548,7 +618,7 @@ def llms_full(pages):
         text = re.sub(r"<h[23][^>]*>(.*?)</h[23]>", lambda m: "\n### " + strip_tags(m.group(1)) + "\n", text, flags=re.S)
         text = re.sub(r"<li[^>]*>", "\n- ", text)
         text = re.sub(r"</t[hd]>\s*<t[hd][^>]*>", " | ", text)
-        text = re.sub(r"<(p|div|section|details|summary|tr|figure)[^>]*>", "\n", text)
+        text = re.sub(r"<(p|div|section|article|details|summary|tr)[^>]*>", "\n", text)
         text = re.sub(r"<img[^>]*>", "", text)
         text = html.unescape(re.sub(r"<[^>]+>", "", text))
         text = re.sub(r"[ \t]+", " ", text)
@@ -559,28 +629,86 @@ def llms_full(pages):
 
 # ---------- checks ----------
 
-class Links(HTMLParser):
-    def __init__(self):
+SECTIONING = {"article", "aside", "nav", "section"}
+CONTAINERS = SECTIONING | {"body", "div", "footer", "header", "main", "ol", "ul"}
+TEXT = {"a", "b", "code", "em", "small", "span", "strong", "time"}
+VOID = {"br", "hr", "img", "input", "link", "meta"}
+
+
+class Page(HTMLParser):
+    """Reads a page: its links and anchors, and what is wrong with its headings, pictures and paragraphs."""
+
+    def __init__(self, text):
         super().__init__()
-        self.links, self.ids = [], set()
+        self.links, self.ids, self.faults = [], set(), []
+        self._open, self._parts, self._last, self._alts, self._first = [], [], 0, set(), 0
+        self.feed(text)
+        self.close()
+        if self._open:
+            self.faults.append(f"not closed: {self._open}")
 
     def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
+        a, parent = dict(attrs), self._open[-1] if self._open else ""
         if "id" in a:
+            if a["id"] in self.ids:
+                self.faults.append(f'two elements have the id {a["id"]}')
             self.ids.add(a["id"])
-        for k in ("href", "src"):
-            if a.get(k):
-                self.links.append(a[k])
+        self.links += [a[k] for k in ("href", "src") if a.get(k)]
+        self.links += [part.split()[0] for part in a.get("srcset", "").split(",") if part.strip()]
+        if tag == "img":
+            self._picture(a)
+        if tag in TEXT and parent in CONTAINERS:
+            self.faults.append(f"<{tag}> straight in <{parent}>, without a paragraph")
+        if tag in VOID:
+            return
+        self._open.append(tag)
+        if tag == "body" or tag in SECTIONING:
+            self._parts.append([tag, 0])
+        elif re.fullmatch(r"h[1-6]", tag):
+            self._heading(int(tag[1]))
+
+    def handle_endtag(self, tag):
+        if not self._open or self._open[-1] != tag:
+            self.faults.append(f"</{tag}> closes nothing")
+            return
+        self._open.pop()
+        if tag == "body" or tag in SECTIONING:
+            name, heads = self._parts.pop()
+            if heads != 1:
+                self.faults.append(f"<{name}> has {heads} headings of its own, it needs one")
+
+    def handle_data(self, data):
+        if data.strip() and self._open and self._open[-1] in CONTAINERS:
+            self.faults.append(f"text straight in <{self._open[-1]}>, without a paragraph: {data.strip()[:40]}")
+
+    def _heading(self, level):
+        # A section one deeper has a heading one lower, so the body has the only h1.
+        self._parts[-1][1] += 1
+        if level != len(self._parts):
+            self.faults.append(f"h{level} at the depth of h{len(self._parts)}")
+        if self._last and level > self._last + 1:
+            self.faults.append(f"h{level} right after h{self._last}")
+        self._last = level
+
+    def _picture(self, a):
+        alt, name = a.get("alt", ""), a["src"].rsplit("/", 1)[-1]
+        if not alt.strip() or len(alt) > LONGEST_ALT or alt in self._alts:
+            self.faults.append(f"{name}: the alt has to be there, differ from the others and have at most {LONGEST_ALT} characters")
+        self._alts.add(alt)
+        if min(webp_size(os.path.join(DOCS, a["src"][len(BASE):]))) < LEAST_SIDE:
+            self.faults.append(f"{name}: smaller than {LEAST_SIDE} on its short side")
+        self._first += a.get("fetchpriority") == "high"
+        if self._first > 1:
+            self.faults.append("more than one picture is to be loaded first")
 
 
 def check(outputs):
-    problems = []
     ids = {}
     for path, text in outputs.items():
         if path.endswith(".html"):
-            p = Links()
-            p.feed(text)
+            p = Page(text)
             ids[path] = (p.ids, p.links)
+            problems.extend(f"{path}: {fault}" for fault in dict.fromkeys(p.faults))
     for path, (_, links) in ids.items():
         for link in links:
             if link.startswith(BASE):
@@ -593,32 +721,30 @@ def check(outputs):
                     problems.append(f"{path}: missing anchor {link}")
             elif link.startswith("#") and len(link) > 1 and link[1:] not in ids[path][0]:
                 problems.append(f"{path}: missing anchor {link}")
-    return problems
 
 
 def check_text(page):
-    problems = []
     text = re.sub(r"<script.*?</script>", "", page["body"], flags=re.S)
     for ch, name in FORBIDDEN.items():
         if ch in text or ch in page.get("title", "") or ch in page.get("description", ""):
             problems.append(f'{page["source"]}: {name} ({ch!r})')
     if len(page.get("description", "")) > 170:
         problems.append(f'{page["source"]}: description is {len(page["description"])} characters, keep it under 170')
-    return problems
 
 
 def main():
     only_check = "--check" in sys.argv
     changelog = read_changelog()
     pages = read_pages()
-    problems = []
     for p in pages.values():
-        problems += check_text(p)
+        check_text(p)
+        if (("en" if p["lang"] == "ru" else "ru"), p["slug"]) not in pages:
+            problems.append(f'{p["source"]}: no such page in the other language')
     for lang in LANGS:
         pages[(lang, "changelog")] = {
             "lang": lang, "slug": "changelog", "kind": "changelog", "title": T[lang]["changelog_title"], "nav": T[lang]["changelog"],
             "description": T[lang]["changelog_desc"], "body": "", "source": "CHANGELOG.md", "date": changelog[0]["date"],
-            "lead": T[lang]["changelog_desc"] + f' <a href="{SITE}{BASE}en/changelog/feed.xml">{T[lang]["feed"]}</a>',
+            "lead": html.escape(T[lang]["changelog_desc"]) + f' <a href="{SITE}{BASE}en/changelog/feed.xml">{T[lang]["feed"]}</a>',
         }
     for p in pages.values():
         p["html"] = changelog_body(p["lang"], changelog) if p.get("kind") == "changelog" else expand(p["body"], p, pages, changelog)
@@ -630,14 +756,17 @@ def main():
     outputs["sitemap.xml"] = sitemap(pages, changelog)
     outputs["llms.txt"] = llms(pages, changelog)
     outputs["llms-full.txt"] = llms_full(pages)
-    problems += check(outputs)
+    check(outputs)
     for rel, text in outputs.items():
         visible = html.unescape(re.sub(r"<(script|style)[^>]*>.*?</\1>", "", text, flags=re.S))
         if rel.endswith(".html") or rel.endswith(".txt"):
             for ch, name in FORBIDDEN.items():
                 if ch in visible:
                     problems.append(f"{rel}: {name} ({ch!r}) in the rendered page")
-    for msg in problems:
+    with open(os.path.join(DOCS, "assets", "site.js"), encoding="utf-8") as f:
+        code = f.read()
+    problems.extend(f"site.js: no {link}" for link in (LINUX, WINDOWS) if link not in code)
+    for msg in dict.fromkeys(problems):
         print("problem:", msg)
     if only_check or problems:
         sys.exit(1 if problems else 0)
@@ -646,8 +775,7 @@ def main():
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
-    print(f"{len(outputs)} files written to docs/, {len(problems)} problems")
-    sys.exit(1 if problems else 0)
+    print(f"{len(outputs)} files written to docs/")
 
 
 if __name__ == "__main__":

@@ -5,14 +5,13 @@ h1: Backups and a new phone
 kind: guide
 order: 4
 icon: backup
-eyebrow: Guide
 blurb: Daily backups with an encrypted private part. How to restore and move everything to a new phone.
 description: How Pocket Music backups work: what they keep, how to set a password, restore the library and move your collection and history to a new phone.
-lead: Every day Pocket Music saves a copy of your library next to your music by itself. Carry it over with your music, and a new phone gets your playlists, hearts and history back.
+lead: Every day Pocket Music saves a copy of your library. Carry it over with your music, and a new phone gets your playlists, hearts and history back.
 related: features/privacy, guides/install
 -->
 <h2>How backups work</h2>
-<p>A backup is made automatically once a day when the battery is not low, and it is kept in <code>Music/PocketMusic/.backup</code>. The last seven good backups are kept. To make one by hand, go to <span class="ui">Settings, Backups, Back up now</span>.</p>
+<p>A backup is made automatically once a day when the battery is not low, and on the phone it is kept in <code>Music/PocketMusic/.backup</code>. The last seven good backups are kept. To make one by hand, go to <span class="ui">Settings, Backups, Back up now</span>.</p>
 <div class="table-wrap">
 <table class="compare">
   <thead><tr><th scope="col">Part</th><th scope="col">What it holds</th><th scope="col">Protection</th></tr></thead>
@@ -32,7 +31,7 @@ related: features/privacy, guides/install
 </ol>
 
 <h2>Moving to a new phone</h2>
-<p>Everything Pocket Music needs lives in one folder. Move that folder as a whole.</p>
+<p>Everything Pocket Music needs lives in one folder. Move that folder as a whole. If your music is on a <a href="@/features/sync">paired computer</a>, you can pair the new phone with it instead.</p>
 <ol class="howto">
   <li><strong>Make a fresh backup.</strong> On the old phone: Settings, Backups, Back up now.</li>
   <li><strong>Copy the Music/PocketMusic folder.</strong> All of it, including the hidden <code>.backup</code> folder. A cable and a computer, a memory card or any way of moving files between phones will do.</li>

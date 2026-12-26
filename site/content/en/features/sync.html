@@ -1,0 +1,60 @@
+<!--
+title: Sync music between a phone and a computer over your own Wi-Fi
+nav: Phone and computer
+h1: Phone and computer together
+kind: feature
+order: 6
+icon: sync
+blurb: One collection on both, and each device is a remote control for the other.
+description: Pocket Music syncs music, playlists, likes and history between an Android phone and a Linux or Windows computer over your own network, with no cloud or account.
+lead: Pair the two once. After that they exchange what is new by themselves, with no cloud and no account.
+shot: sync
+shot_alt: The sync page on a phone with a paired computer and its switches
+related: features/desktop, features/privacy
+-->
+<h2>What is synced</h2>
+<ul>
+  <li>music files with their corrected names;</li>
+  <li>playlists, likes and excluded artists;</li>
+  <li>listening history and mixes;</li>
+  <li>podcasts, with the place where you stopped;</li>
+  <li>the settings of recommendations, autoplay, crossfade and volume levelling.</li>
+</ul>
+<p>The first sync only adds. After that, a track you delete on one device goes to the trash of the other, and you can restore it from there.</p>
+
+<h2>How to pair</h2>
+<ol class="howto">
+  <li><strong>Show the code.</strong> On the computer open Settings, Sync with a phone.</li>
+  <li><strong>Scan it.</strong> On the phone open Settings, Sync with a computer, and tap Scan the code. Without a camera, tap Type the code.</li>
+  <li><strong>Wait for the first sync.</strong> You need no code after that.</li>
+</ol>
+{{shot:desktop-sync|The sync page on a computer with a paired phone and its switches}}
+
+<h2>Go on from the same second</h2>
+<p>What you played on the phone waits on the computer, in the same queue and at the same second. It works the other way round too. Nothing starts by itself.</p>
+
+<h2>A remote control</h2>
+<p>Press <span class="ui">Audio output</span> in the player and choose the other device. The music moves there, and the device in your hands controls it.</p>
+<p>The computer can be chosen while Pocket Music runs on it. The phone can be chosen while the app is open on it or plays.</p>
+
+<h2>Switches for every device</h2>
+<ul>
+  <li><span class="ui">Sync automatically</span></li>
+  <li><span class="ui">Continue where you stopped</span>: turn it off to keep two separate players.</li>
+  <li><span class="ui">The same mixes</span></li>
+  <li><span class="ui">Copy music files</span>: when off, only playlists, likes, corrections and history go over.</li>
+</ul>
+
+<h2>What is needed</h2>
+<ul>
+  <li>Both devices are in the same network, the phone on Wi-Fi.</li>
+  <li>Pocket Music runs on the computer. The tray is enough.</li>
+  <li>The firewall of the computer lets in port 47816 or one of the next two, TCP and UDP.</li>
+</ul>
+<p>With the app closed, the phone looks for the computer about once an hour.</p>
+
+<h2>What stays where it is</h2>
+<p>Smart playlists, favourite radio stations, the Wishlist, search history, passwords, and the settings of sound, looks and downloads are not synced.</p>
+
+<h2>Is it safe</h2>
+<p>The devices talk to each other directly, and only inside your network. The connection is encrypted with TLS. The code you scan tells the phone which computer is yours, works once and expires in 5 minutes.</p>

@@ -1,188 +1,187 @@
 # Pocket Music: the full text of the website
 
-## Pocket Music: free music player and downloader for Android
+## Pocket Music: free music player for Android, Linux and Windows
 
 URL: https://tsarev-is.github.io/PocketMusic/en/
 
-Music player for Android
- Your music lives on your phone
+Music player for Android, Linux and Windows
+ Your music on your phone and your computer
 
-Pocket Music plays your collection, finds and downloads the songs you are missing, and makes mixes and radio to your taste by itself. No subscription, no ads and no cloud: your listening history never leaves the phone.
+Pocket Music plays your collection, downloads the songs you are missing and makes mixes to your taste. Your phone and computer stay in sync by themselves.
 
-Download APKHow to installVersion 1.0.0 · 26 December 2026 · Android 14 or newer, arm64
+Download
+Version 1.0.0 · 26 December 2026 · All files
 
 - Free
 
-- Open source, MIT
+- Open source
 
 - No ads
 
+- No account
+
 - Works offline
 
-### A player, a record shop and a radio in one app
+### A full player on the computer
 
-Pocket Music is for people who want to keep their music rather than rent it. Songs are ordinary files, and everything clever happens on the phone itself.
+Playlists stand at the side, the queue beside the album, the lyrics beside the cover. Drop files on the window, and they are in your library.
 
-### Play your own collection
+Close the window, and the music goes on from the tray.
 
-MP3, AAC, FLAC, Opus and Vorbis from the Music/PocketMusic folder. Your music plays offline and never disappears because a service lost the rights to it.
+The app for Linux and Windows
 
-- Gapless playback, crossfade and volume levelling
+### Two devices, one collection
 
-- A ten-band equalizer and synced lyrics
+Scan a code once. From then on your phone and computer share music, playlists, likes and history over your own Wi-Fi.
 
-- Sleep timer, home screen widget, Android Auto and a large car mode
+- Stop on the phone, go on at the computer from the same second
 
- More about the player
+- Each device is a remote control for the other
 
-### Find and download what is missing
+- The same mixes on both
 
-One search covers YouTube Music, SoundCloud, Bandcamp and Soulseek. Download a track, an album or a whole discography, and the app finds its tags and cover.
+How the sync works
 
-- Official tracks are marked, and you see at once what you already have
+### A player, a record shop and a radio
 
-- Links from other music services open the right track
+For people who want to keep their music, not rent it.
 
-- A better copy of a song can replace a weak one
+### Play your own files
 
- How search and downloads work
+MP3, AAC, FLAC, Opus and Vorbis. Albums play without gaps, loud and quiet songs sound alike, and the lyrics follow the singer.
 
-### Mixes and radio that know your taste
+More about the player
 
-My Radio, mixes, new releases and weekly discoveries come from what you play, like and skip. All of it is computed on the phone, without sending your history to a server.
+### Download what is missing
 
-- Several mixes for the different sides of your taste
+One search covers YouTube Music, SoundCloud, Bandcamp and Soulseek. Take a track, an album or a whole discography. Tags and covers come by themselves.
 
-- New releases from your artists and from similar ones
+How search and downloads work
 
-- Fresh tracks from the network are mixed in and downloaded in advance over Wi-Fi
+### Mixes that know your taste
 
- How recommendations work
+My Radio, mixes, new releases and weekly discoveries grow from what you play, like and skip. They are made on your device, so your history goes to no server.
 
-### Artists and discographies
+How recommendations work
 
-An artist page shows the whole discography: what is already in your collection and what is missing. Follow an artist, and new albums show up in the app by themselves.
-
-- Albums, EPs and singles with covers and years
-
-- Download every missing album with one button
-
-- Covers, tags and lyrics from the open databases MusicBrainz and LRCLIB
-
- About the library
-
-### And a lot more inside
-
-Everything you need to move from a subscription to a collection of your own, and not miss the subscription.
+### And more inside
 
 ### Move from Spotify
 
-Bring your history, liked songs and playlists from a Spotify data export, so recommendations learn your taste faster.Guide
+Bring your playlists, liked songs and history.
 
 ### Move from YouTube Music
 
-Your history from Google Takeout turns into mixes and a list of the songs you are missing.Guide
+Your history from Google Takeout turns into mixes.
 
 ### Radio and podcasts
 
-Internet radio stations and podcasts next to your music, in the same player.Learn more
+Stations and shows in the same player.
 
 ### In the car
 
-Android Auto, a large car mode and a widget on the home screen of your phone.Learn more
+Android Auto and a mode with large buttons.
 
 ### Backups
 
-A daily copy of your library, with the private part encrypted by your password. It makes moving to a new phone easy.Guide
+A daily copy of your library, the private part encrypted.
 
 ### Privacy
 
-A journal shows which services the app called. No analytics, no ads.Learn more
+A journal shows which services the app called.
 
-### Get started
-
-Pocket Music is not on Google Play: it is installed from an APK file. It takes a couple of minutes.
-
-- 
-### Download the APK
-
-On a phone with Android 14 or newer, open this page and press Download APK.
-
-- 
-### Install it
-
-Open the file. If Android asks, allow your browser to install apps.
-
-- 
-### Give it a music folder
-
-Choose Music/PocketMusic. Put your songs there or find new ones in the search.
-
-Step by step, with updates
-
-### Pocket Music and streaming services
-
-Streaming is convenient while you pay for it and while the service holds the rights to the songs. Here is how Pocket Music is different.
+### Pocket Music and streaming
 
  | Typical streaming | Pocket Music
 
 Price | A monthly subscription | Free, with no paid features
 
-Where the music is | On the service's servers, offline copies are locked | Ordinary files on your phone
+Where the music is | On the servers of the service | In ordinary files on your devices
 
 When a song is removed | It disappears from your playlists | The file stays with you
 
-Recommendations | Computed on a server from your history | Computed on the phone, history stays there
-
-Ads and tracking | Depends on the plan | No ads and no analytics
+Recommendations | Made on a server from your history | Made on your phone or computer
 
 Quality | Whatever the service decides | You choose the copy, up to FLAC
 
-### Latest releases
-
-The app is updated often and offers a new version by itself. See all changes
-
-### Version 1.0.0
-
-26 December 2026
-- A thumb down, “Don't recommend this”, stands beside “Download” of a suggested track that is not in your collection: in the player, in the bottom bar of the desktop client, in mixes and at the current track of the queue.
-- Every track of the queue has a menu, also the one that plays and those under “Played”.
-### Version 0.23.0
-
-26 December 2026
-- Two copies of one song become one by themselves when there is no doubt: the same artist, the same name and the same sound, or the same length where the sound is not analyzed.
-- An album that came to the library in parts, for example from a folder, from a download and from the phone, becomes one album in the order of its track list, when the artist and the name are the same.
-### Version 0.22.0
-
-25 December 2026
-- A desktop client for Linux and Windows.
-- The desktop client is made for a computer: a sidebar with your playlists that can be collapsed, a bar at the bottom with everything about what plays, the queue as a column beside the page, the lyrics beside the cover, menus at the pointer, and a window that stays in the tray while the music goes on.
-
 ### Frequent questions
 
-Is Pocket Music really free?
+Is it really free?
 
-Yes. It is an open source project under the MIT license, with no ads, no subscription and no paid features.
+Yes. It is an open source project under the MIT license, with no ads and no paid features.
 
-Does it need the internet?
+What does it run on?
 
-No, your collection plays offline. The internet is needed only to search, download and get new recommendations.
+Phones with Android 14 or newer, and computers with 64-bit Linux or Windows.
 
 Why is it not on Google Play?
 
-Google Play does not accept apps that download music from YouTube and similar services. So Pocket Music is distributed through GitHub, installed from an APK, and updates itself.
-
-Which phones are supported?
-
-Android 14 or newer on a 64-bit ARM processor (arm64), which covers most phones from the last few years.
+Google Play does not accept apps that download music from YouTube and similar services. You get Pocket Music from GitHub, and it updates itself.
 
 All questions and answers
 
 ### Build your music collection again
 
-Download Pocket Music, bring your history from Spotify or YouTube Music, and the app starts building mixes to your taste.
+Take the app, bring your history from Spotify or YouTube Music, and the first mixes are on their way.
 
-Download APKHow to installVersion 1.0.0 · 26 December 2026 · Android 14 or newer, arm64
+Download
+Version 1.0.0 · 26 December 2026 · All files
+
+## Download Pocket Music for Android, Linux and Windows
+
+URL: https://tsarev-is.github.io/PocketMusic/en/download/
+
+### Android
+
+Android 14 or newer, 64-bit ARM processor (arm64).
+
+Download APK
+
+Version 1.0.0 · about 60 MB
+
+- Open the file.
+
+- If Android asks, allow your browser to install apps.
+
+- Start the app and allow its music folder.
+
+Android step by step
+
+### Linux
+
+64-bit, glibc 2.35 or newer: Ubuntu 22.04, Debian 12 and later.
+
+Download AppImage
+
+Version 1.0.0 · about 140 MB
+
+- Allow the file to run, in its properties or with chmod +x.
+
+- Open it.
+
+- Choose the folder with your music.
+
+More about Linux
+
+### Windows
+
+64-bit Windows. No administrator rights are needed.
+
+Download installer
+
+Version 1.0.0 · about 75 MB
+
+- Run the file.
+
+- It is not signed, so Windows may warn you. Choose More info, then Run anyway.
+
+- Choose the folder with your music.
+
+More about Windows
+
+### Got both a phone and a computer?
+
+Pair them once, and they share music, playlists and history. See how the sync works
 
 ## Pocket Music questions and answers
 
@@ -192,11 +191,11 @@ URL: https://tsarev-is.github.io/PocketMusic/en/faq/
 
 What is Pocket Music?
 
-A music player for Android that keeps your music on the phone, searches and downloads what is missing from YouTube Music, SoundCloud, Bandcamp and Soulseek, and builds mixes and radio to your taste by itself.
+A free music player for Android, Linux and Windows. It plays your own files, downloads what is missing and makes mixes to your taste.
 
 How much does it cost?
 
-Nothing. Pocket Music is free and open source under the MIT license. It has no ads, no subscription and no paid features.
+Nothing. It is open source under the MIT license, with no ads and no paid features.
 
 Do I need to sign up?
 
@@ -206,27 +205,45 @@ Which languages does it speak?
 
 English and Russian. It follows the system language by default; change it in Settings, Appearance, Language.
 
-Is there a version for iPhone or a computer?
+Is there a version for the computer?
 
-No, Android only. But the music is stored as ordinary files, so any player on a computer opens it, and the playlists sit next to it as M3U8 files.
+Yes, for 64-bit Linux and Windows. Download it here
+
+Is there a version for macOS or iPhone?
+
+No. Pocket Music runs on Android, Linux and Windows.
 
 ### Install and updates
 
-Which phone do I need?
+What do I need?
 
-Android 14 or newer with a 64-bit ARM processor (arm64). That is nearly every phone from the last few years.
+A phone with Android 14 or newer and a 64-bit ARM processor, or a computer with 64-bit Linux or Windows. Details
 
 Why is the app not on Google Play?
 
-Google Play does not accept apps that download music from YouTube and similar services, so Pocket Music is distributed through GitHub and installed from an APK. How to install
+Google Play does not accept apps that download music from YouTube and similar services, so Pocket Music comes from GitHub. How to install
 
-Is it safe to install an APK?
+Is the file safe to install?
 
-Download the APK only from this site or the GitHub releases page. The code is open, and updates the app downloads by itself are checked against their checksum before installing.
+Take it only from this site or from GitHub. The code is open. The Windows installer is not signed, so Windows may warn about an unknown publisher.
 
 How do I update the app?
 
-It updates itself: it checks GitHub for new versions on Wi-Fi, downloads them and offers to install. To check by hand, go to Settings, More, About, App update.
+It finds new versions on GitHub by itself, and you confirm the install. To check by hand, go to Settings, More, About, App update.
+
+### Phone and computer
+
+Do I need a server or an account to sync?
+
+No. The two devices talk to each other directly in your own network. How the sync works
+
+Does the sync work away from home?
+
+Only when both devices are in the same network. Away from it each one plays what it has, and they catch up later.
+
+The phone does not find the computer
+
+Check that Pocket Music runs on the computer and that both are in the same network. A firewall has to let in port 47816 or one of the next two, TCP and UDP.
 
 ### Music and downloads
 
@@ -244,21 +261,21 @@ The best stream on offer: from YouTube Music usually Opus up to 160 kbps, from S
 
 Where are the downloaded files?
 
-In Music/PocketMusic/Library, sorted by artist and album. They are ordinary files with tags and covers, so you can copy them anywhere.
+On the phone in Music/PocketMusic/Library, on the computer in the folder you chose, sorted by artist and album. They are ordinary files with tags and covers.
 
 Can I add music I already have?
 
-Yes. Put the files into Music/PocketMusic/Library, or run Find music on this phone in the settings: the app finds folders with music and offers to copy or move them.
+Yes. On the phone run Find music on this phone in the settings, or put the files into Music/PocketMusic/Library. On the computer drop them on the window.
 
 How do I save mobile data?
 
-Turn on Wi-Fi only on the main settings page. New music for mixes is received ahead over Wi-Fi anyway, and New from the network can be limited to Wi-Fi.
+Turn on Wi-Fi only on the main settings page. New from the network can be limited to Wi-Fi too.
 
 ### Recommendations
 
 Where do recommendations come from?
 
-From your listening: the app counts plays, skips, hearts and reactions, and learns similar artists from the open databases ListenBrainz and MusicBrainz. It is all computed on the phone. How it works
+From your listening: the app counts plays, skips, hearts and reactions, and learns similar artists from the open databases ListenBrainz and MusicBrainz. It is all computed on your own device. How it works
 
 Why are there no mixes on Home yet?
 
@@ -272,7 +289,7 @@ In the menu of a track or an artist choose Never play. You can bring it back fro
 
 What does the app send to the network?
 
-Search queries to the sources you use, questions about tracks to open databases such as MusicBrainz and LRCLIB, and, with Soulseek sharing on, the files others download from you. Listening history, hearts and search history are never sent anywhere. Calls to the services show up in the network journal. More
+Search queries to the sources you use, questions about tracks to open databases such as MusicBrainz and LRCLIB, and, with Soulseek sharing on, the files others download from you. Listening history, hearts and search history go to no service. Only your own paired devices exchange history and hearts. Calls to the services show up in the network journal. More
 
 Are there analytics or ads?
 
@@ -286,15 +303,15 @@ Copy the whole Music/PocketMusic folder to the new phone and install the app: it
 
 The app doesn't see my music
 
-Pocket Music sees only the Music/PocketMusic folder. Move your files there or use Find music on this phone in the settings.
+The app sees only its music folder. On the phone that is Music/PocketMusic: move your files there or use Find music on this phone. On the computer choose another folder in the settings.
 
 Online search finds nothing
 
-Check the connection and that the sources are on in Settings, Sources. In Collection mode search looks only through your files: switch to Find and download.
+Check the connection and that the sources are on in Settings, Sources. Switch the search from Collection to Find and download. On the computer YouTube and SoundCloud need yt-dlp.
 
 The music plays on the wrong device
 
-The Audio output button in the player shows where the sound goes right now: speaker, headphones or the car. If the problem stays, describe it on GitHub.
+The Audio output button in the player shows where the sound goes right now: speaker, headphones, the car or a paired device. If the problem stays, describe it on GitHub.
 
 ## Pocket Music features
 
@@ -302,23 +319,31 @@ URL: https://tsarev-is.github.io/PocketMusic/en/features/
 
 ### Search and downloads
 
-One search across YouTube Music, SoundCloud, Bandcamp and Soulseek. Tracks, albums and whole discographies.Read
+One search across YouTube Music, SoundCloud, Bandcamp and Soulseek. Tracks, albums and whole discographies.
 
 ### Recommendations and mixes
 
-My Radio, mixes, New Releases and Weekly Discoveries. Made on the phone from your listening.Read
+My Radio, mixes, New Releases and Weekly Discoveries, made on your device from your listening.
 
 ### Player and sound
 
-Gapless playback, crossfade, equalizer, lyrics, sleep timer, Android Auto, radio and podcasts.Read
+Gapless playback, crossfade, equalizer, lyrics, sleep timer, Android Auto, radio and podcasts.
 
 ### Library
 
-Artists, albums, folders, smart playlists, a search that forgives typos and a health check for your collection.Read
+Artists, albums, folders, smart playlists, a search that forgives typos and a health check for your collection.
+
+### On the computer
+
+The library, search, mixes and lyrics in a window for Linux and Windows.
+
+### Phone and computer
+
+One collection on both, and each device is a remote control for the other.
 
 ### Privacy
 
-No analytics and no ads. A journal of calls to services and a switch for each of them.Read
+No analytics and no ads. A journal of calls to services and a switch for each of them.
 
 ## Pocket Music guides
 
@@ -326,25 +351,25 @@ URL: https://tsarev-is.github.io/PocketMusic/en/guides/
 
 ### Install and update
 
-Download the APK, allow the install, give the app a music folder and get new versions.Read
+Android, Linux and Windows step by step, the first start and new versions.
 
 ### Move from Spotify
 
-Playlists, saved tracks and listening history from your Spotify data export.Read
+Playlists, saved tracks and listening history from your Spotify data export.
 
 ### Move from YouTube Music
 
-History, playlists, library and subscriptions from Google Takeout. Plus M3U, CSV and text files.Read
+History, playlists, library and subscriptions from Google Takeout. Plus M3U, CSV and text files.
 
 ### Backups and a new phone
 
-Daily backups with an encrypted private part. How to restore and move everything to a new phone.Read
+Daily backups with an encrypted private part. How to restore and move everything to a new phone.
 
 ### Soulseek
 
-An account, sharing your collection, and finding FLAC and rare editions on the Soulseek network.Read
+An account, sharing your collection, and finding FLAC and rare editions on the Soulseek network.
 
-## Download music on Android from YouTube Music, SoundCloud, Bandcamp and Soulseek
+## Download music from YouTube Music, SoundCloud, Bandcamp and Soulseek
 
 URL: https://tsarev-is.github.io/PocketMusic/en/features/downloads/
 
@@ -374,11 +399,11 @@ In the source settings you can choose what matters more for albums: Official rel
 
 ### Where the files go
 
-Everything you download lands in Music/PocketMusic/Library in a clear order:
+On the phone everything lands in Music/PocketMusic/Library, on the computer in your music folder:
 
 Artist/Year - Album/01 - Title.flac
 
-Tracks without an album go to the artist's Singles folder. After a download the app checks the tags against MusicBrainz, adds a cover from Cover Art Archive and lyrics from LRCLIB or YouTube Music, when those services are on and have the data. These are ordinary files: copy them to a computer or another player any time.
+Tracks without an album go to the artist's Singles folder. After a download the app checks the tags against MusicBrainz, adds a cover from Cover Art Archive and lyrics from LRCLIB or YouTube Music, when those services are on and have the data.
 
 ### Albums and discographies
 
@@ -402,61 +427,79 @@ If a song is a weak copy, open Track info and press Find a better copy. For down
 
 Share a link from Spotify, Apple Music, Deezer, Yandex Music or Shazam to Pocket Music, and it opens a search for the track, the album or the discography. YouTube, SoundCloud and Bandcamp links open the track itself for download. Playlists from other services can't be moved by link: use the export import for that.
 
-## How to install Pocket Music from an APK and keep it updated
+## How to install and update Pocket Music on Android, Linux and Windows
 
 URL: https://tsarev-is.github.io/PocketMusic/en/guides/install/
 
 ### What you need
 
-- A phone with Android 14 or newer.
+- Android 14 or newer on a 64-bit ARM processor (arm64). That is nearly every phone from the last few years.
 
-- A 64-bit ARM processor (arm64). That is nearly every phone from the last few years.
+- Or a computer with 64-bit Linux or Windows.
 
-- About 65 MB to download the APK, a bit more once installed, plus room for your music.
+- Room for your music.
 
-Pocket Music is distributed through GitHub, not Google Play: the store does not accept apps that download music from YouTube and similar services. Download the APK only from the official releases page or from this site.
+Pocket Music is not on Google Play: the store does not accept apps that download music from YouTube and similar services. Take the files only from the download page or from GitHub.
 
-### Install
+### Android
 
-- Download the APK. Open this site on your phone and press Download APK. You get a file like PocketMusic-1.0.0.apk.
+- Download the APK. Open the download page on your phone and press Download APK.
 
 - Open the file. Tap the download notification, or find the file in the Files app, in Downloads.
 
 - Allow the install. Android asks whether your browser or Files may install apps. Tap Settings, turn the permission on and go back.
 
-- Tap Install. If Play Protect offers to scan the app, you can agree: it takes a few seconds.
+- Tap Install. If Play Protect offers to scan the app, you can agree.
 
-### First start
+### First start on the phone
 
-- Allow the folder. On the Your music screen, tap Allow folder and confirm the Music/PocketMusic folder. The app sees that folder only.
+- Allow the folder. On the Your music screen, tap Allow folder and confirm Music/PocketMusic. The app sees that folder only.
 
-- Restore a backup, if there is one. If a backup is found in the folder, the app offers Restore?. That is how moving to a new phone works.
+- Restore a backup, if there is one. The app offers Restore? when it finds one in the folder. That is how moving to a new phone works.
 
-- Find music on the phone. If your songs are in other folders already, on the Where the music is step choose Copy to collection, Move to collection or Leave as is for each folder. You can skip it and come back later in Settings, More, Find music on this phone.
+- Find music on the phone. For other folders with songs choose Copy to collection, Move to collection or Leave as is. You can come back to it in Settings, More, Find music on this phone.
 
-Then open the Search tab, switch to Find and download and find your first song. Coming from another service? Bring your history from Spotify or YouTube Music right away.
+Then open Search, switch to Find and download and find your first song.
+
+### Linux
+
+- Download the AppImage. It runs on systems with glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12.
+
+- Allow it to run. Do it in the properties of the file or in a terminal: chmod +x PocketMusic-x86_64.AppImage.
+
+- Open it and choose your music folder. There is nothing to install.
+
+### Windows
+
+- Run the installer. It installs the app for you alone and needs no administrator.
+
+- Pass the warning. The file is not signed, so Windows may warn about an unknown publisher. Choose More info, then Run anyway.
+
+- Choose your music folder.
+
+### YouTube and SoundCloud on the computer
+
+For them the computer needs yt-dlp, a free program. Install it so that it is in PATH. On Windows you can also put yt-dlp.exe into the folder of Pocket Music. Then start the app again. On the phone it is built in.
 
 ### Updates
 
-The app checks GitHub for new versions by itself when the phone is on unmetered Wi-Fi, and downloads them ahead. You only confirm the install in Android's dialog. An update downloaded this way is checked against its SHA-256 checksum before it is installed.
+The app looks for new versions on GitHub by itself and you confirm the install. On the phone it downloads them ahead on unmetered Wi-Fi, on the computer a card on Home tells you.
 
 - Open the update screen. Settings, More, About, App update.
 
-- Tap Check. If there is a new version, the button turns into Download, and after the download into Install.
+- Tap Check. If there is a new version, tap Download, then Install.
 
-- Confirm the install. The new version goes over the old one; your collection, playlists and settings stay.
-
-You can turn automatic downloads off with Download updates automatically. A new version can also be installed by hand: download the APK from the site and open it, as on the first install.
+Your collection, playlists and settings stay. A new version can also be installed by hand over the old one.
 
 ### If something goes wrong
 
-- "App not installed". Check the Android version (14 or newer) and that the file downloaded completely. If a build signed with another key is installed, remove it first.
+- "App not installed". Check that Android is 14 or newer and that the file downloaded completely. A build signed with another key has to be removed first.
 
-- No Install button. Go back to the permission step: your browser or Files needs permission to install apps.
+- No Install button. Your browser or Files needs the permission to install apps.
 
-- The app doesn't see your music. Make sure the files are in Music/PocketMusic/Library, or run Find music on this phone.
+- The app doesn't see your music. On the phone, check that the files are in Music/PocketMusic/Library, or run Find music on this phone.
 
-Still stuck? Report the problem on GitHub.
+Still stuck? Tell us on GitHub.
 
 ## Music mixes and recommendations without the cloud: how Pocket Music works
 
@@ -464,7 +507,7 @@ URL: https://tsarev-is.github.io/PocketMusic/en/features/recommendations/
 
 ### What you find on Home
 
-Home gathers lists for every day. Here is what is there and when it refreshes (by the phone's clock):
+Home gathers lists for every day. Here is what is there and when it refreshes (by the clock of the device):
 
 List | Refreshes | What is inside
 
@@ -486,7 +529,7 @@ Liked mix | Wednesdays | Your liked songs in a fresh order
 
 Forgotten favorites | Sundays | What you loved but have not played for a while
 
-Lists are built at night, after 3 am, if the phone is charging, or has more than 30% battery with battery saver off and Work on battery on. A mix needs a few dozen tracks by similar artists, or tracks that sound alike.
+The phone builds its lists at night, after 3 am, if it is charging, or has more than 30% battery with battery saver off and Work on battery on. A mix needs a few dozen tracks by similar artists, or tracks that sound alike. A paired computer can show the same mixes.
 
 ### How the app learns your taste
 
@@ -496,7 +539,7 @@ Coming from another service? Import your Spotify history or YouTube Music histor
 
 ### New music from the network
 
-Radio and mixes include tracks that are not in your collection yet. They play from YouTube Music, and only the track ID leaves the phone. To cut the waiting, the app downloads a stock of new tracks in advance over Wi-Fi while you are not using the phone, if it is charging, or has more than 30% battery with battery saver off and Work on battery on.
+Radio and mixes include tracks that are not in your collection yet. They play from YouTube Music, and only the track ID goes out. To cut the waiting, the phone downloads a stock of new tracks in advance over Wi-Fi while you are not using it, if it is charging, or has more than 30% battery with battery saver off and Work on battery on.
 
 - New from the network: Wi-Fi and mobile, Wi-Fi only, or off.
 
@@ -518,7 +561,7 @@ Smart shuffle adds fitting recommendations between the tracks of any list, and A
 
 ### Statistics
 
-The chart icon on Home opens Statistics: what you played this week, this year and all time, and how this week compares with the last. This data stays on the phone too.
+The chart icon on Home opens Statistics: what you played this week, this year and all time, and how this week compares with the last. This data stays with you too.
 
 ## How to move playlists, liked songs and history from Spotify to Pocket Music
 
@@ -534,7 +577,7 @@ URL: https://tsarev-is.github.io/PocketMusic/en/guides/spotify/
 
 - Listening history: mixes, On Repeat and My Radio are built from it.
 
-The archive is read on the phone only. Pocket Music does not sign in to your Spotify account and never asks for a password.
+The archive stays with you. Pocket Music does not sign in to your Spotify account and never asks for a password.
 
 ### Step 1. Request your data from Spotify
 
@@ -544,7 +587,7 @@ The archive is read on the phone only. Pocket Music does not sign in to your Spo
 
 - Confirm by email. Spotify sends a message with a confirmation link.
 
-- Wait for the archive. Account data is usually ready in a few days; extended history can take up to a month. When the email arrives, download the ZIP archive to your phone.
+- Wait for the archive. Account data is usually ready in a few days; extended history can take up to a month. When the email arrives, download the ZIP archive.
 
 If the request page does not open, Spotify suggests writing to privacy@spotify.com.
 
@@ -576,7 +619,7 @@ Saved albums and artists come over with Transfer library at the top of the same 
 
 - A Spotify playlist can't be moved by its link; that is what the archive is for.
 
-## Android music player with equalizer, crossfade, lyrics and Android Auto
+## Music player with equalizer, crossfade, lyrics and Android Auto
 
 URL: https://tsarev-is.github.io/PocketMusic/en/features/player/
 
@@ -596,7 +639,7 @@ Pocket Music plays MP3, AAC (M4A), FLAC, Opus and Vorbis. The format and bitrate
 
 ### Equalizer
 
-Ten bands from 31 Hz to 16 kHz, 12 dB up and down. Presets: Flat, Bass boost, Bass cut, Voice, Treble boost and Custom.
+On the phone: ten bands from 31 Hz to 16 kHz, 12 dB up and down. Presets: Flat, Bass boost, Bass cut, Voice, Treble boost and Custom.
 
 The equalizer is kept separately for the speaker, headphones, Bluetooth and the car. Plug in headphones, and their setting comes back. If you don't want that, choose One setting for all. It is all in Settings, Sound.
 
@@ -642,7 +685,7 @@ URL: https://tsarev-is.github.io/PocketMusic/en/guides/youtube-music/
 
 - Choose JSON for history. In the format options set history to JSON instead of HTML. The app does not read history in HTML.
 
-- Create the export and download the ZIP. Google emails you when the archive is ready. Download it to your phone.
+- Create the export and download the ZIP. Google emails you when the archive is ready.
 
 ### Step 2. Import it
 
@@ -670,13 +713,13 @@ The same page also takes plain song lists:
 
 You can share such files to Pocket Music straight from another app, such as your mail or a messenger.
 
-## Music library on your phone: playlists, smart playlists, tags and search
+## Music library with playlists, smart playlists, tags and offline search
 
 URL: https://tsarev-is.github.io/PocketMusic/en/features/library/
 
 ### Where the music lives
 
-Your collection lives in Music/PocketMusic/Library. The app gets access to the Music/PocketMusic folder only and does not see any other files on the phone. If your music is somewhere else already, Find music on this phone finds those folders and offers to copy or move them into the collection.
+On the phone your collection lives in Music/PocketMusic/Library, and the app sees no other files. On the computer you choose the folder. If the music on your phone is somewhere else already, Find music on this phone finds those folders and offers to copy or move them into the collection.
 
 Files you want to add can go into Music/PocketMusic/Inbox, or you can simply share them to Pocket Music from another app.
 
@@ -686,7 +729,7 @@ At the top of Library there are chips for playlists, artists, albums, tracks, fo
 
 ### Playlists and smart playlists
 
-Ordinary playlists are made by hand. Pocket Music also saves them as M3U8 files in Music/PocketMusic/Playlists, so you can open them on a computer.
+Ordinary playlists are made by hand. Pocket Music also saves them as M3U8 files in Music/PocketMusic/Playlists, so other players can open them.
 
 A smart playlist fills itself by rules: artist, album, genre, year, format, bitrate, tempo, duration, date added, last played, play count and whether it has a heart. Ready templates:
 
@@ -732,7 +775,7 @@ URL: https://tsarev-is.github.io/PocketMusic/en/guides/backups/
 
 ### How backups work
 
-A backup is made automatically once a day when the battery is not low, and it is kept in Music/PocketMusic/.backup. The last seven good backups are kept. To make one by hand, go to Settings, Backups, Back up now.
+A backup is made automatically once a day when the battery is not low, and on the phone it is kept in Music/PocketMusic/.backup. The last seven good backups are kept. To make one by hand, go to Settings, Backups, Back up now.
 
 Part | What it holds | Protection
 
@@ -752,7 +795,7 @@ The music files are not in the backup: they already sit in Music/PocketMusic/Lib
 
 ### Moving to a new phone
 
-Everything Pocket Music needs lives in one folder. Move that folder as a whole.
+Everything Pocket Music needs lives in one folder. Move that folder as a whole. If your music is on a paired computer, you can pair the new phone with it instead.
 
 - Make a fresh backup. On the old phone: Settings, Backups, Back up now.
 
@@ -770,19 +813,187 @@ In Settings, Backups, Restore pick a backup by date. The library on the phone is
 
 Backups live on the same phone as the music. A factory reset wipes them together with the folder. Before a reset or a repair, copy the whole Music/PocketMusic folder to a computer or a memory card. The private part of a backup is encrypted, so it is safe to keep anywhere.
 
-## Pocket Music privacy: what the app sends to the network and what stays on the phone
+## Music player for Linux and Windows: the desktop client of Pocket Music
+
+URL: https://tsarev-is.github.io/PocketMusic/en/features/desktop/
+
+### Room for everything
+
+- Your playlists stay in the sidebar.
+
+- The bar at the bottom has everything about the track that plays.
+
+- The queue opens as a column beside the page.
+
+- Synced lyrics stand beside the cover.
+
+- The right mouse button opens the menu of a track.
+
+### Your music folder
+
+Choose any folder, and Pocket Music plays what is in it. The app keeps its own data elsewhere.
+
+To add music, press Add music in the library or drop files and folders on the window. The app copies them into your folder, sorted by artist and album.
+
+### Search, downloads and mixes
+
+They work as on the phone. For YouTube and SoundCloud, and for new tracks in mixes, the computer needs the free program yt-dlp. How to add it
+
+### Music from the tray
+
+Close the window, and the music goes on. In Settings, More you can change what happens When the window is closed and turn on Start with the system.
+
+### Dark or light
+
+The look follows your system. You can choose the other one in Settings, Appearance.
+
+### Keys
+
+Key | What it does
+
+Space | Play or pause
+
+Left Right | Back or on by 5 seconds
+
+Ctrl+Left Ctrl+Right | Previous or next track
+
+Ctrl+Up Ctrl+Down | Volume
+
+Ctrl+F Ctrl+K / | Search
+
+Ctrl+1 Ctrl+2 Ctrl+3 | Home, search, library
+
+Esc Alt+Left | Back
+
+### Only on the phone
+
+The equalizer, the sleep timer, Android Auto, the car mode and the home screen widget are in the Android app only.
+
+## Soulseek in Pocket Music: sign in, share and download FLAC
+
+URL: https://tsarev-is.github.io/PocketMusic/en/guides/soulseek/
+
+### Sign in and account
+
+- Open the Soulseek settings. Settings, Sources, Soulseek.
+
+- Choose a name and a password. If the name is free, Soulseek creates a new account. If you have one already, enter its details.
+
+- Tap Sign in. The app connects to the network when you search and does not stay connected without need.
+
+The Soulseek password stays on the device. It is not in backups and is not synced.
+
+### Sharing your collection
+
+Soulseek runs on give and take: many users don't send files to those who share nothing. So sharing is worth turning on.
+
+- Turn on Share collection. The app shows exactly what will be visible: the Library folder, the number of files and the size.
+
+- Confirm. Other users see folder and file names. Nothing else on the phone is shared.
+
+- Set the load. From 1 to 5 simultaneous uploads, 2 by default. Upload speed can be limited.
+
+Sharing works on Wi-Fi only and only while the Soulseek client is connected. It never uses mobile data.
+
+### Search and download
+
+While Soulseek is connected, its results show up in the ordinary search in Find and download mode, next to YouTube Music and the other sources. The Format filter can keep only FLAC, and Full album only drops incomplete shares.
+
+To replace a weak copy of a song, open Track info and tap Find better on Soulseek. The app searches for marked tracks the next time Soulseek is connected anyway, and what it finds goes to Needs review. It never connects to Soulseek just for that.
+
+### Share a track over Soulseek
+
+For a track with no public page, such as a rare recording, a Share link lets a friend download it from you over Soulseek. Sharing must be on, and Pocket Music must be open on your phone and connected to Wi-Fi.
+
+### Good to know
+
+- Soulseek receives your search queries and, for marks, the artist and title of a track.
+
+- Download speed depends on who shares the file: sometimes you wait in a queue.
+
+- Download what you have the right to, and respect the laws of your country.
+
+## Sync music between a phone and a computer over your own Wi-Fi
+
+URL: https://tsarev-is.github.io/PocketMusic/en/features/sync/
+
+### What is synced
+
+- music files with their corrected names;
+
+- playlists, likes and excluded artists;
+
+- listening history and mixes;
+
+- podcasts, with the place where you stopped;
+
+- the settings of recommendations, autoplay, crossfade and volume levelling.
+
+The first sync only adds. After that, a track you delete on one device goes to the trash of the other, and you can restore it from there.
+
+### How to pair
+
+- Show the code. On the computer open Settings, Sync with a phone.
+
+- Scan it. On the phone open Settings, Sync with a computer, and tap Scan the code. Without a camera, tap Type the code.
+
+- Wait for the first sync. You need no code after that.
+
+### Go on from the same second
+
+What you played on the phone waits on the computer, in the same queue and at the same second. It works the other way round too. Nothing starts by itself.
+
+### A remote control
+
+Press Audio output in the player and choose the other device. The music moves there, and the device in your hands controls it.
+
+The computer can be chosen while Pocket Music runs on it. The phone can be chosen while the app is open on it or plays.
+
+### Switches for every device
+
+- Sync automatically
+
+- Continue where you stopped: turn it off to keep two separate players.
+
+- The same mixes
+
+- Copy music files: when off, only playlists, likes, corrections and history go over.
+
+### What is needed
+
+- Both devices are in the same network, the phone on Wi-Fi.
+
+- Pocket Music runs on the computer. The tray is enough.
+
+- The firewall of the computer lets in port 47816 or one of the next two, TCP and UDP.
+
+With the app closed, the phone looks for the computer about once an hour.
+
+### What stays where it is
+
+Smart playlists, favourite radio stations, the Wishlist, search history, passwords, and the settings of sound, looks and downloads are not synced.
+
+### Is it safe
+
+The devices talk to each other directly, and only inside your network. The connection is encrypted with TLS. The code you scan tells the phone which computer is yours, works once and expires in 5 minutes.
+
+## Pocket Music privacy: what the app sends to the network and what stays with you
 
 URL: https://tsarev-is.github.io/PocketMusic/en/features/privacy/
 
-### What never leaves the phone
+### What goes to nobody
 
 - your listening and search history;
 
 - hearts, reactions and your taste profile;
 
-- sound analysis results: the analysis runs on the phone and the music is never sent anywhere.
+- sound analysis results: the analysis runs on the phone.
 
-The app has no analytics, no ads and no Pocket Music account. The project has no server of its own: there is simply nowhere to send your data.
+There are no analytics, no ads and no account. The project has no server, so there is nowhere to send your data.
+
+### Between your phone and your computer
+
+If you pair them, they exchange music, hearts and history directly, only inside your own network. The connection is encrypted with TLS. No service takes part in it.
 
 ### What goes to the network, and why
 
@@ -822,52 +1033,8 @@ The daily backup has two parts. The open part keeps the library, playlists, hear
 
 ### File access
 
-Pocket Music asks for access to the Music/PocketMusic folder only. The "Music and audio" permission is needed just once, to find music in other folders of the phone, and you can decline it.
+On the phone Pocket Music asks for the Music/PocketMusic folder only. The "Music and audio" permission is needed just once, to find music in other folders, and you can decline it. The camera is asked for only to scan the code of your computer.
 
 ### Open source
 
 All the code of the app is published on GitHub under the MIT license. Anyone can check what the app really does.
-
-## Soulseek in Pocket Music: sign in, share and download FLAC on Android
-
-URL: https://tsarev-is.github.io/PocketMusic/en/guides/soulseek/
-
-### Sign in and account
-
-- Open the Soulseek settings. Settings, Sources, Soulseek.
-
-- Choose a name and a password. If the name is free, Soulseek creates a new account. If you have one already, enter its details.
-
-- Tap Sign in. The app connects to the network when you search and does not stay connected without need.
-
-The Soulseek password is kept on the phone only and is not included in backups.
-
-### Sharing your collection
-
-Soulseek runs on give and take: many users don't send files to those who share nothing. So sharing is worth turning on.
-
-- Turn on Share collection. The app shows exactly what will be visible: the Library folder, the number of files and the size.
-
-- Confirm. Other users see folder and file names. Nothing else on the phone is shared.
-
-- Set the load. From 1 to 5 simultaneous uploads, 2 by default. Upload speed can be limited.
-
-Sharing works on Wi-Fi only and only while the Soulseek client is connected. It never uses mobile data.
-
-### Search and download
-
-While Soulseek is connected, its results show up in the ordinary search in Find and download mode, next to YouTube Music and the other sources. The Format filter can keep only FLAC, and Full album only drops incomplete shares.
-
-To replace a weak copy of a song, open Track info and tap Find better on Soulseek. The app searches for marked tracks the next time Soulseek is connected anyway, and what it finds goes to Needs review. It never connects to Soulseek just for that.
-
-### Share a track over Soulseek
-
-For a track with no public page, such as a rare recording, a Share link lets a friend download it from you over Soulseek. Sharing must be on, and Pocket Music must be open on your phone and connected to Wi-Fi.
-
-### Good to know
-
-- Soulseek receives your search queries and, for marks, the artist and title of a track.
-
-- Download speed depends on who shares the file: sometimes you wait in a queue.
-
-- Download what you have the right to, and respect the laws of your country.
