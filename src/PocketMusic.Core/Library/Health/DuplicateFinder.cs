@@ -118,11 +118,25 @@ public static class DuplicateFinder
     /// <returns>
     /// The groups and the sure pairs; every track is in one pair at most.
     /// </returns>
-    internal static (IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure) FindAll(SqliteConnection c)
+    internal static (IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure) FindAll(SqliteConnection c) => FindAmong(c, "");
+
+    /// <summary>
+    /// Finds the groups among the tracks the owner was asked about: only these are compared, so it is cheap enough for Home.
+    /// </summary>
+    /// <param name="c">
+    /// The connection.
+    /// </param>
+    /// <returns>
+    /// The groups that are still a question.
+    /// </returns>
+    internal static IReadOnlyList<DuplicateGroup> FindOffered(SqliteConnection c) => c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM duplicate_offer)") == 0 ? []
+        : [.. FindAmong(c, " WHERE t.id IN (SELECT track_id FROM duplicate_offer)").Groups.Where(group => group.IsQuestion)];
+
+    private static (IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure) FindAmong(SqliteConnection c, string condition)
     {
         var credits = c.Query("SELECT ra.recording_id, a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE a.kind <> 'unknown' ORDER BY ra.position",
             r => (Recording: r.GetInt64(0), Name: r.GetString(1))).ToLookup(r => r.Recording, r => r.Name);
-        var rows = c.Query(CandidateSql, r => new Candidate(
+        var rows = c.Query(CandidateSql + condition, r => new Candidate(
             new DuplicateCopy(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5),
                 r.GetInt32OrNull(6), r.GetString(7), r.GetString(8)) { Sha256 = r.GetStringOrNull(9) },
             r.GetInt64OrNull(10) ?? 0, r.GetStringOrNull(11), r.GetStringOrNull(12))

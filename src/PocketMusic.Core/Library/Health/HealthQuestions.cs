@@ -15,10 +15,16 @@ namespace PocketMusic.Core.Library.Health;
 /// <param name="Title">
 /// The song or the album.
 /// </param>
-public sealed record HealthQuestion(HealthCategory Category, string Key, string Title);
+public sealed record HealthQuestion(HealthCategory Category, string Key, string Title)
+{
+    /// <summary>
+    /// The categories that may ask, in the order they are shown.
+    /// </summary>
+    public static IReadOnlyList<HealthCategory> Order { get; } = [HealthCategory.Duplicates, HealthCategory.ScatteredAlbums, HealthCategory.UntidyNames];
+}
 
 /// <summary>
-/// Collects what waits for a decision of the owner. The work in the background has found it already: nothing is compared or recognized here.
+/// Collects what waits for a decision of the owner. The work in the background has found it already.
 /// </summary>
 internal static class HealthQuestions
 {
@@ -33,26 +39,9 @@ internal static class HealthQuestions
     /// </returns>
     public static IReadOnlyList<HealthQuestion> Read(SqliteConnection c)
     {
-        var dismissed = c.Query("SELECT subject_key FROM health_dismissal WHERE kind = 'duplicate_pair'", r => r.GetString(0)).ToHashSet(StringComparer.Ordinal);
-        var copies = c.Query(
-            """
-            SELECT o.group_id, t.id, coalesce(t.title_override, rec.title), f.id, f.sha256
-            FROM duplicate_offer o JOIN v_track_visible t ON t.id = o.track_id JOIN recording rec ON rec.id = t.recording_id
-            JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1 JOIN file f ON f.id = tf.file_id
-            ORDER BY o.group_id, t.id
-            """, r => (Group: r.GetInt64(0), Copy: DuplicateCopy.OfFile(r.GetInt64(1), r.GetInt64(3), r.GetString(2), r.GetStringOrNull(4))));
-        var questions = new List<HealthQuestion>();
-        foreach (var group in copies.GroupBy(row => row.Group, row => row.Copy))
-        {
-            // One of them may be gone since, or the owner said that they are different songs.
-            var members = group.ToList();
-            if (members.Where((_, i) => members.Skip(i + 1).Any(other => !dismissed.Contains(DuplicateFinder.PairKey(members[i], other))
-                && !dismissed.Contains(DuplicateFinder.FilePairKey(members[i], other)))).Any())
-            {
-                questions.Add(new(HealthCategory.Duplicates, $"copies:{group.Key}", members[0].Title));
-            }
-        }
-
+        // Compared anew, but only what was offered: a name, an album or an answer may have changed since, and the list would show nothing to decide.
+        var questions = DuplicateFinder.FindOffered(c).Select(group => group.Copies.MinBy(copy => copy.TrackId)!).OrderBy(copy => copy.TrackId)
+            .Select(copy => new HealthQuestion(HealthCategory.Duplicates, $"copies:{copy.TrackId}", copy.Title)).ToList();
         questions.AddRange(c.Query("SELECT coalesce(cohort, id), coalesce(title, '') FROM album_change WHERE state = 'offer' ORDER BY id",
             r => new HealthQuestion(HealthCategory.ScatteredAlbums, "album:" + r.GetString(0), r.GetString(1))));
         if (c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM tidy_name WHERE state = 'offer')") == 1)

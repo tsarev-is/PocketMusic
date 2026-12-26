@@ -3222,6 +3222,12 @@
   <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Приложение делает это и само, в фоне, по мере анализа библиотеки</value></data>
   <data name="Health.TidyOk" xml:space="preserve"><value>Названия, обложки и папки альбомов в порядке, можно отдавать в Soulseek</value></data>
   <data name="Health.TidyStart" xml:space="preserve"><value>Разобрать</value></data>
+  <data name="Health.Asked" xml:space="preserve"><value>Нужно ваше решение</value></data>
+  <data name="Health.Ask.Duplicates" xml:space="preserve"><value>Послушайте копии и выберите, какую оставить</value></data>
+  <data name="Health.Ask.ScatteredAlbums" xml:space="preserve"><value>Выберите издание, и приложение соберёт альбом</value></data>
+  <data name="Health.Ask.UntidyNames" xml:space="preserve"><value>Проверьте названия, которые предлагает приложение</value></data>
+  <data name="Health.KeepAsTheyAre" xml:space="preserve"><value>Можно оставить как есть</value></data>
+  <data name="Health.TidyAsks" xml:space="preserve"><value>Приложение исправило всё, что могло само. Остальное ждёт вашего решения</value></data>
   <data name="Podcasts.YouTubeChannel" xml:space="preserve"><value>Канал YouTube</value></data>
   <data name="Podcasts.YouTubePlaylist" xml:space="preserve"><value>Плейлист YouTube</value></data>
   <data name="Podcasts.NewVideos.Few" xml:space="preserve"><value>новых видео</value></data>

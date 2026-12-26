@@ -58,6 +58,7 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         return new HealthReport(counts, Tracks(c), Analysis(c))
         {
             TidyDue = names.Any(name => name.Due) || TidyCovers.Candidates(c).Count > 0 || AlbumRegroups.HasChanged(c),
+            Questions = HealthQuestions.Read(c).CountBy(question => question.Category).ToDictionary(),
         };
     }, token);
 

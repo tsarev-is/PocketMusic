@@ -48,7 +48,6 @@ public sealed class LibraryQuestionsViewModel(HealthQueries queries, LibraryDbWr
     /// </summary>
     public const string LaterKey = "home.questions.later";
 
-    private static readonly HealthCategory[] Order = [HealthCategory.Duplicates, HealthCategory.ScatteredAlbums, HealthCategory.UntidyNames];
     private readonly SettingsRefreshDelay _refresh = new(clock);
     private IReadOnlyList<HealthQuestion> _questions = [];
     private int _request;
@@ -78,8 +77,8 @@ public sealed class LibraryQuestionsViewModel(HealthQueries queries, LibraryDbWr
             HealthCategory.ScatteredAlbums => Strings.HomeQuestions_Album,
             _ => Strings.HomeQuestions_Name,
         }, one.Title)
-        : string.Join(" · ", _questions.GroupBy(question => question.Category).OrderBy(group => Array.IndexOf(Order, group.Key))
-            .Select(group => Loc.Format(Strings.HomeQuestions_Part, HealthTexts.Name(group.Key), TextFormat.Number(group.Count()))));
+        : string.Join(" · ", HealthQuestion.Order.Select(category => (Category: category, Count: _questions.Count(question => question.Category == category)))
+            .Where(kind => kind.Count > 0).Select(kind => Loc.Format(Strings.HomeQuestions_Part, HealthTexts.Name(kind.Category), TextFormat.Number(kind.Count))));
 
     /// <summary>
     /// Opens the list of the questions, or the report when they are of several kinds.

@@ -88,12 +88,14 @@ public sealed class DuplicateCopies
                 var stamp = await _writer.Database.ReadAsync(StampOf, token).ConfigureAwait(false);
                 var (groups, sure) = await _writer.Database.ReadAsync(DuplicateFinder.FindAll, token).ConfigureAwait(false);
                 var before = merged;
+                var waiting = new HashSet<long>();
                 foreach (var pair in sure)
                 {
                     token.ThrowIfCancellationRequested();
                     if (!mayGoOn() || _playing.IsInUse(pair.Kept.TrackId) || _playing.IsInUse(pair.Dropped.TrackId))
                     {
                         complete = false;
+                        waiting.Add(pair.Dropped.TrackId);
                         continue;
                     }
 
@@ -110,7 +112,8 @@ public sealed class DuplicateCopies
                     continue;
                 }
 
-                await OfferAsync(groups, token).ConfigureAwait(false);
+                // What only waits for the player to let go of a song joins by itself a little later: nobody is asked about it.
+                await OfferAsync([.. groups.Where(group => !group.Copies.Any(copy => waiting.Contains(copy.TrackId)))], token).ConfigureAwait(false);
                 _looked = complete ? stamp : null;
                 break;
             }

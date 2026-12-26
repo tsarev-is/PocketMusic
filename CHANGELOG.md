@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 Names of screens and buttons are quoted as they read in the English interface.
 
+## [Unreleased]
+
+### Fixed
+
+- “Library health” tells what it needs from you: what the card on Home asks about stands at the top under “Needs your decision”, with what to do in each line. Before, “Review” opened a report where the check of the names and covers turned green, and nothing said that a pair of copies or the edition of an album still waited for a choice.
+- The card on Home goes away as soon as nothing is left to decide. It could stay until the next look in the background when the songs were no longer copies of each other, and it asked about copies that the app joins by itself after the song has played.
+- “Possible duplicates” shows the copies that need a decision first. A song that is on an album and on a collection as well stands apart under “Fine to keep as they are”.
+
 ## [1.0.0] - 2026-12-26
 
 ### Added
