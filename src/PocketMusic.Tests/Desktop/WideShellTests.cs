@@ -56,6 +56,35 @@ public sealed class WideShellTests
     }
 
     [AvaloniaTest]
+    public async Task ThePressFillOfWhatPlays_IsACardInsideTheBar_AndTheWholeBarOnThePhone()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280);
+        shell.Playback.StartAlbum(2);
+        shell.Pump();
+
+        var open = shell.Get<Button>("MiniOpen");
+        var fill = shell.BoundsInWindow(open);
+        var bar = shell.BoundsInWindow(shell.Get<Border>("MiniSlot"));
+        var title = shell.BoundsInWindow(shell.Get<TextBlock>("MiniTitle"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(fill.X - bar.X, Is.EqualTo(8).Within(.5));
+            Assert.That(fill.Y - bar.Y, Is.GreaterThanOrEqualTo(8));
+            Assert.That(bar.Bottom - fill.Bottom, Is.GreaterThanOrEqualTo(8));
+            Assert.That(fill.Right - title.Right, Is.EqualTo(12).Within(.5));
+            Assert.That(open.CornerRadius.TopLeft, Is.GreaterThan(0));
+            Assert.That(shell.BoundsInWindow(open.GetVisualDescendants().OfType<Artwork>().Single()).X, Is.EqualTo(16).Within(.5));
+        });
+
+        shell.Window.Width = 400;
+        shell.Pump();
+        Assert.That(open.CornerRadius, Is.EqualTo(default(CornerRadius)));
+        Assert.That(shell.BoundsInWindow(open).X, Is.Zero);
+        Assert.That(shell.BoundsInWindow(open.GetVisualDescendants().OfType<Artwork>().Single()).X, Is.EqualTo(16).Within(.5));
+    }
+
+    [AvaloniaTest]
     public async Task TheSidebar_CollapsesToIconsAndBack()
     {
         HostFeatures.Current = new(IsPhone: false);

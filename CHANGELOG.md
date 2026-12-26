@@ -9,6 +9,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 ### Fixed
 
 - The card on Home that asks for a decision about your library also appears right after the first start of a new version. It waited for the next change in the library.
+- Desktop: in the bottom bar the cover and the name of the track light up as one rounded card under the pointer. The fill used to touch the edges of the window and end right behind the last letter.
 
 ## [0.23.0] - 2026-12-26
 
