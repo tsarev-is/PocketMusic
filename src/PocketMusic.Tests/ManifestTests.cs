@@ -143,6 +143,24 @@ public sealed class ManifestTests
     }
 
     [Test]
+    public void TheWorker_HasAProcessOfItsOwn_AndStartsNothingOfTheApp()
+    {
+        var root = RepositoryPaths.File("src", "PocketMusic.Android");
+        var service = File.ReadAllText(Path.Combine(root, "Worker", "WorkerService.cs"));
+        var application = File.ReadAllText(Path.Combine(root, "MainApplication.cs"));
+        var onCreate = application[application.IndexOf("public override void OnCreate()", StringComparison.Ordinal)..];
+        var beforeTheWorkerLeaves = onCreate[..onCreate.IndexOf("return;", StringComparison.Ordinal)];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(service, Does.Contain("ProcessSuffix = \":worker\"").And.Contain("Process = ProcessSuffix, Exported = false"));
+            Assert.That(beforeTheWorkerLeaves, Does.Contain("if (IsWorker)").And.Not.Contain("App.").And.Not.Contain("Services").And.Not.Contain("base."));
+            Assert.That(File.ReadAllText(Path.Combine(root, "Diagnostics", "AndroidProcessExits.cs")), Does.Contain("WorkerService.ProcessSuffix"),
+                "the end of the worker is no end of the app");
+        });
+    }
+
+    [Test]
     public void Manifest_OffersTheMusicToAndroidAuto()
     {
         var entry = Application().Elements("meta-data").Single(e => e.Attribute(Android + "name")?.Value == "com.google.android.gms.car.application");

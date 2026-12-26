@@ -61,10 +61,12 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     }
 
     /// <summary>
-    /// The container shared by every Android component of the app: they all run in this process.
+    /// The container shared by the Android components of the app: all but the worker run in this process.
     /// </summary>
     public static IServiceProvider Services => App.Services
         ?? throw new InvalidOperationException("MainApplication has not been created yet.");
+
+    private static bool IsWorker => ProcessName?.EndsWith(Worker.WorkerService.ProcessSuffix, StringComparison.Ordinal) == true;
 
     private readonly TaskCompletionSource _libraryRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -84,6 +86,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     public override void OnTrimMemory(TrimMemory level)
     {
         base.OnTrimMemory(level);
+        if (IsWorker)
+            return;
         // The resident extractor keeps a Python with yt-dlp imported: a system short of memory gets it back, and so does a hidden
         // interface (from Android 14 on, UiHidden and Background are the only levels delivered). The process ends off the main looper.
         if (level != TrimMemory.RunningModerate && App.Services?.GetService<PocketMusic.Core.Extractor.ExtractorRuntime>() is { } extractor)
@@ -94,10 +98,14 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     {
         // The interface language first: every text read from here on (services, notifications, Avalonia) is in it.
         Shell.AndroidLanguage.Apply(this);
-        // Library reads start below, before Avalonia claims the UI thread. Hold their updates until it has.
-        App.HoldInterfaceUpdates();
         // Thread.Priority of .NET does nothing on Android.
         QuietThreads.Use(() => global::Android.OS.Process.SetThreadPriority(global::Android.OS.ThreadPriority.Background));
+        // Android makes the application in each process. The worker has nothing of it: no container, database, jobs, widget or interface,
+        // which the base class would start.
+        if (IsWorker)
+            return;
+        // Library reads start below, before Avalonia claims the UI thread. Hold their updates until it has.
+        App.HoldInterfaceUpdates();
         App.Services ??= BuildServices(this);
         Shell.AndroidLanguage.Changed += (_, _) => OnLanguageChanged(this, Services);
         // First, so that a crash anywhere below still reaches the diagnostic log.
@@ -248,6 +256,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Sync.RemoteOffers>();
         services.AddSingleton<AndroidPublishFileSystem>();
         services.AddSingleton<IPublishFileSystem>(sp => sp.GetRequiredService<AndroidPublishFileSystem>());
+        // The switch of the worker: without this registration the app reads the files in its own process, as the desktop client does.
+        services.AddSingleton<PocketMusic.Core.Worker.IFileFacts>(sp => new PocketMusic.Core.Worker.RemoteFileFacts(
+            new Worker.AndroidWorkerLauncher(context, sp.GetRequiredService<ILogger<Worker.AndroidWorkerLauncher>>()),
+            sp.GetRequiredService<IPublishFileSystem>(), sp.GetRequiredService<ILoggerFactory>(), sp.GetRequiredService<TimeProvider>()));
 #if DEBUG
         services.AddSingleton<ICrashPoint, AndroidCrashPoint>();
 #else

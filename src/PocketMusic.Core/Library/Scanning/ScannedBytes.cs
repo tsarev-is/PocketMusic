@@ -57,7 +57,7 @@ internal static class ScannedBytes
         }
 
         // The same bytes before and after the tags were read: the tags are theirs.
-        var found = files.ComputeSha256(path);
+        var found = reader.Hash(files, path, token);
         var sniff = reader.Sniff(path);
         if (sniff.Status != SniffStatus.Supported)
         {
@@ -65,7 +65,7 @@ internal static class ScannedBytes
         }
 
         var tags = reader.Read(path, sniff);
-        if (tags.ReadInterrupted || files.GetStamp(path) != known || files.ComputeSha256(path) != found)
+        if (tags.ReadInterrupted || files.GetStamp(path) != known || reader.Hash(files, path, token) != found)
         {
             return null;
         }

@@ -27,7 +27,9 @@ internal sealed class AndroidProcessExits(Context context, ProcessExitLog log, I
             var sources = new Dictionary<ProcessExit, ApplicationExitInfo>(ReferenceEqualityComparer.Instance);
             foreach (var info in infos)
             {
-                sources[Read(info)] = info;
+                // The worker ends after every work: that is no end of the app.
+                if (info.ProcessName?.EndsWith(Worker.WorkerService.ProcessSuffix, StringComparison.Ordinal) == true) info.Dispose();
+                else sources[Read(info)] = info;
             }
             try
             {

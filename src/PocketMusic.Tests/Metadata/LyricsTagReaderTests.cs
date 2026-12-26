@@ -1,7 +1,9 @@
 using ATL;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Worker;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Worker;
 
 namespace PocketMusic.Tests.Metadata;
 
@@ -9,19 +11,37 @@ namespace PocketMusic.Tests.Metadata;
 /// Lyrics embedded in the tags of every container the app plays: unsynchronized and synchronized fields, LRC kept in a plain field,
 /// and an LRC that cannot be read.
 /// </summary>
-public sealed class LyricsTagReaderTests
+/// <param name="worker">
+/// Whether another process reads the files, as on Android.
+/// </param>
+[TestFixture(false)]
+[TestFixture(true)]
+public sealed class LyricsTagReaderTests(bool worker)
 {
     private const string Lrc = "[00:01.00]Раз\n[00:03.50]Два\n[01:02.25]Три";
 
     private string _folder = null!;
     private LyricsTagReader _reader = null!;
+    private readonly WorkerProcess _process = new();
+    private RemoteFileFacts? _facts;
+
+    [OneTimeSetUp]
+    public void StartTheWorker() => _facts = worker
+        ? new RemoteFileFacts(_process, new PocketMusic.Core.Platform.LocalFileSystem(), NullLoggerFactory.Instance, TimeProvider.System) : null;
+
+    [OneTimeTearDown]
+    public void EndTheWorker()
+    {
+        _facts?.Dispose();
+        Assert.That(_process.Starts, Is.EqualTo(worker ? 1 : 0));
+    }
 
     [SetUp]
     public void SetUp()
     {
         _folder = Path.Combine(Path.GetTempPath(), "pocketmusic-lyrics-tags-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_folder);
-        _reader = new LyricsTagReader(NullLogger<LyricsTagReader>.Instance, new PocketMusic.Core.Platform.LocalFileSystem());
+        _reader = new LyricsTagReader(NullLogger<LyricsTagReader>.Instance, new PocketMusic.Core.Platform.LocalFileSystem(), _facts);
     }
 
     [TearDown]

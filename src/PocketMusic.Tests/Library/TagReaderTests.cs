@@ -1,18 +1,37 @@
 using System.Text;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Worker;
+using PocketMusic.Tests.Worker;
 
 namespace PocketMusic.Tests.Library;
 
 /// <summary>
 /// Scenarios «Чтение тегов», «Теги в cp1251» and «Повреждённые файлы» on the committed fixtures.
 /// </summary>
+/// <param name="worker">
+/// Whether another process reads the files, as on Android.
+/// </param>
+[TestFixture(false)]
+[TestFixture(true)]
 [Category("Smoke")]
-public sealed class TagReaderTests
+public sealed class TagReaderTests(bool worker)
 {
     private const string Title = "Звезда по имени Солнце";
 
     private readonly TestLog _log = new();
+    private readonly WorkerProcess _process = new();
+    private RemoteFileFacts? _facts;
+
+    [OneTimeSetUp]
+    public void StartTheWorker() => _facts = worker ? new RemoteFileFacts(_process, new Core.Platform.LocalFileSystem(), _log, TimeProvider.System) : null;
+
+    [OneTimeTearDown]
+    public void EndTheWorker()
+    {
+        _facts?.Dispose();
+        Assert.That(_process.Starts, Is.EqualTo(worker ? 1 : 0));
+    }
 
     [TestCase("id3v23-utf16.mp3")]
     [TestCase("id3v24-utf8.mp3")]
@@ -227,7 +246,7 @@ public sealed class TagReaderTests
         try
         {
             var sniff = ContainerSniffer.Sniff(path);
-            var tags = new TagReader(_log.For<TagReader>(), new Core.Platform.LocalFileSystem()).Read(path, sniff);
+            var tags = Reader().Read(path, sniff);
 
             Assert.Multiple(() =>
             {
@@ -258,7 +277,7 @@ public sealed class TagReaderTests
             Assert.That(fullTrack.Save(), Is.True);
             AudioFiles.Tagged(yearOnly, title: "Song", year: 1988, basis: basis);
 
-            var reader = new TagReader(_log.For<TagReader>(), new Core.Platform.LocalFileSystem());
+            var reader = Reader();
             var fullTags = reader.Read(full, ContainerSniffer.Sniff(full));
             var yearTags = reader.Read(yearOnly, ContainerSniffer.Sniff(yearOnly));
 
@@ -277,6 +296,8 @@ public sealed class TagReaderTests
         }
     }
 
+    private TagReader Reader() => new(_log.For<TagReader>(), new Core.Platform.LocalFileSystem(), _facts);
+
     private static Encoding CodePages()
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -288,7 +309,7 @@ public sealed class TagReaderTests
         var path = AudioFiles.Fixture(fixture);
         var sniff = ContainerSniffer.Sniff(path);
         Assert.That(sniff.Status, Is.EqualTo(SniffStatus.Supported), fixture);
-        return new TagReader(_log.For<TagReader>(), new Core.Platform.LocalFileSystem()).Read(path, sniff);
+        return Reader().Read(path, sniff);
     }
 
     private static string Sha(string fixture)
@@ -310,7 +331,7 @@ public sealed class TagReaderTests
         File.WriteAllBytes(path, [.. header, .. body, .. File.ReadAllBytes(AudioFiles.Fixture("plain.mp3"))]);
         try
         {
-            var tags = new TagReader(_log.For<TagReader>(), new Core.Platform.LocalFileSystem()).Read(path, ContainerSniffer.Sniff(path));
+            var tags = Reader().Read(path, ContainerSniffer.Sniff(path));
 
             Assert.Multiple(() =>
             {
