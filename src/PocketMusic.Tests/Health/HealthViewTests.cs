@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Background;
+using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Metadata.Enrichment;
@@ -557,12 +558,30 @@ public sealed class HealthViewTests
     }
 
     [AvaloniaTest]
+    public async Task HomeOpenedBeforeTheDatabaseIsReadyAsksOnceItIs()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var database = new LibraryDatabase(library.Database.Path + ".new");
+        await using var writer = new LibraryDbWriter(database, NullLogger<LibraryDbWriter>.Instance);
+        var questions = new LibraryQuestionsViewModel(new HealthQueries(database), writer, new HealthSignals(), library.Events, new MemorySettings(),
+            new ShellNavigator(new PageRegistry()), TimeProvider.System, NullLogger<LibraryQuestionsViewModel>.Instance);
+
+        var read = questions.ReadAsync();
+        Assert.That(read.IsCompleted, Is.False, "there are no tables yet");
+        await writer.MigrateAsync(new MigrationRunner(DataSafety.TestSchema.Migrations()), afterMigration: c => c.Execute(
+            "INSERT INTO album_change (kind, state, cohort, title, matched, total, created_at, updated_at) VALUES ('regroup', 'offer', 'k', 'Twice', 2, 5, 1, 1)"));
+        await read;
+
+        ShellHarness.PumpUntil(() => questions.IsOffered);
+    }
+
+    [AvaloniaTest]
     public async Task HomeAsksWhatTheAppDoesNotDecideUntilItIsPutOff()
     {
         await using var library = await TempLibrary.CreateAsync();
         using var fixture = new Fixture(library);
         var settings = new MemorySettings();
-        LibraryQuestionsViewModel Questions() => new(library.Queries(), fixture.Signals, library.Events, settings, new ShellNavigator(new PageRegistry()), TimeProvider.System,
+        LibraryQuestionsViewModel Questions() => new(library.Queries(), library.Writer, fixture.Signals, library.Events, settings, new ShellNavigator(new PageRegistry()), TimeProvider.System,
             NullLogger<LibraryQuestionsViewModel>.Instance);
         using var home = new HomeViewModel(new FakeHomeSource(), new ShellNavigator(new PageRegistry()), questions: Questions());
         var window = DesignTestApp.Show(new HomeView(home));

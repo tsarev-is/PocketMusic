@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Text;
@@ -17,6 +18,9 @@ namespace PocketMusic.Home;
 /// </summary>
 /// <param name="queries">
 /// Reads the questions.
+/// </param>
+/// <param name="writer">
+/// Knows when the database is ready.
 /// </param>
 /// <param name="signals">
 /// Tells that the work in the background found something.
@@ -36,7 +40,7 @@ namespace PocketMusic.Home;
 /// <param name="logger">
 /// Log.
 /// </param>
-public sealed class LibraryQuestionsViewModel(HealthQueries queries, HealthSignals signals, LibraryEvents library, IAppSettings settings, INavigator navigator,
+public sealed class LibraryQuestionsViewModel(HealthQueries queries, LibraryDbWriter writer, HealthSignals signals, LibraryEvents library, IAppSettings settings, INavigator navigator,
     TimeProvider clock, ILogger<LibraryQuestionsViewModel> logger)
 {
     /// <summary>
@@ -120,6 +124,8 @@ public sealed class LibraryQuestionsViewModel(HealthQueries queries, HealthSigna
         var request = Interlocked.Increment(ref _request);
         try
         {
+            // Home may open before the start has brought the database up to date.
+            await writer.Ready.ConfigureAwait(false);
             var questions = await queries.ReadQuestionsAsync().ConfigureAwait(false);
             UiThread.Run(() =>
             {

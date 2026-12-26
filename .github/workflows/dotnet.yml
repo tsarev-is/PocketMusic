@@ -144,20 +144,12 @@ jobs:
           # As long as a failed job can be run again.
           retention-days: 30
 
-  desktop:
-    name: Desktop (${{ matrix.system }})
+  desktop-linux:
+    name: Desktop Linux
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - system: linux
-            package: PocketMusic-x86_64.AppImage
-          - system: windows
-            package: PocketMusic-Setup-x64.exe
     env:
-      PACKAGE: ${{ matrix.package }}
+      PACKAGE: PocketMusic-x86_64.AppImage
     steps:
       - uses: actions/checkout@v7
 
@@ -168,19 +160,17 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
-          key: nuget-desktop-${{ matrix.system }}-${{ hashFiles('src/Directory.Packages.props') }}
-          restore-keys: nuget-desktop-${{ matrix.system }}-
+          key: nuget-desktop-linux-${{ hashFiles('src/Directory.Packages.props') }}
+          restore-keys: nuget-desktop-linux-
 
       - name: Build
         working-directory: src
-        run: dotnet publish PocketMusic.Desktop -c Release -r ${{ matrix.system == 'linux' && 'linux-x64' || 'win-x64' }} --self-contained -o "$RUNNER_TEMP/publish"
+        run: dotnet publish PocketMusic.Desktop -c Release -r linux-x64 --self-contained -o "$RUNNER_TEMP/publish"
 
       - name: Make the AppImage
-        if: matrix.system == 'linux'
         run: bash build/desktop/appimage.sh "$RUNNER_TEMP/publish" "$RUNNER_TEMP/$PACKAGE"
 
       - name: Start the AppImage
-        if: matrix.system == 'linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -qq -y --no-install-recommends xvfb xauth dbus-daemon libice6 libsm6 libfontconfig1 libasound2t64 libegl1 libgl1 libgbm1 libwayland-egl1 libwayland-cursor0
@@ -189,29 +179,58 @@ jobs:
 
       # As the catalog of AppImages tries it: on the oldest system it has to start on, without a network.
       - name: Start the AppImage on Ubuntu 22.04
-        if: matrix.system == 'linux'
         run: |
           version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
           bash build/desktop/check-oldest.sh "$RUNNER_TEMP/$PACKAGE" "$version"
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-linux
+          path: ${{ runner.temp }}/${{ env.PACKAGE }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  desktop-windows:
+    name: Desktop Windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PACKAGE: PocketMusic-Setup-x64.exe
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-desktop-windows-${{ hashFiles('src/Directory.Packages.props') }}
+          restore-keys: nuget-desktop-windows-
+
+      - name: Build
+        working-directory: src
+        run: dotnet publish PocketMusic.Desktop -c Release -r win-x64 --self-contained -o "$RUNNER_TEMP/publish"
+
       - name: Make the installer
-        if: matrix.system == 'windows'
         run: |
           version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
           bash build/desktop/windows-installer.sh "$RUNNER_TEMP/publish" "$version" "$RUNNER_TEMP/$PACKAGE"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: desktop-${{ matrix.system }}
-          path: ${{ runner.temp }}/${{ matrix.package }}
+          name: desktop-windows
+          path: ${{ runner.temp }}/${{ env.PACKAGE }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
 
   # The installer is made on Linux, so it is tried where it has to work.
   desktop-windows-check:
-    name: Desktop (install on Windows)
-    needs: desktop
+    name: Desktop Windows (install)
+    needs: desktop-windows
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -229,12 +248,12 @@ jobs:
   # One release for everything that is new. A part whose version stays neither goes into it nor holds it up.
   release:
     name: Release
-    needs: [ version, test, apk, desktop, desktop-windows-check ]
+    needs: [ version, test, apk, desktop-linux, desktop-windows-check ]
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' && needs.test.result == 'success'
       && (needs.version.outputs.new == 'true' || needs.version.outputs.desktop-new == 'true')
       && (needs.version.outputs.new != 'true' || needs.apk.result == 'success')
-      && (needs.version.outputs.desktop-new != 'true' || (needs.desktop.result == 'success' && needs.desktop-windows-check.result == 'success'))
+      && (needs.version.outputs.desktop-new != 'true' || (needs.desktop-linux.result == 'success' && needs.desktop-windows-check.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
