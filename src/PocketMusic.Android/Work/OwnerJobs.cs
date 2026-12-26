@@ -127,12 +127,10 @@ internal sealed class OwnerJobs(Context context, ILogger<OwnerJobs> logger) : IB
                 await services.GetRequiredService<WishlistRecheckJobs>().RunAsync(token).ConfigureAwait(false);
                 return BackgroundResult.Done;
             case BackgroundProcess.Tidy:
-                // The pass takes the turn at the network for each file, and begins anew from the first.
-                var batches = services.GetRequiredService<MaintenanceBatches>();
-                var tidy = services.GetRequiredService<TidyWork>();
-                batches.ResetCursor(tidy.Name);
-                return Result(await batches.RunAsync(tidy, token).ConfigureAwait(false) == MaintenanceOutcome.Deferred
-                    || await batches.RunAsync(services.GetRequiredService<AlbumRegroupWork>(), token).ConfigureAwait(false) == MaintenanceOutcome.Deferred);
+                // The pass takes the turn at the network for each file.
+                return await OwnerTidy.RunAsync(services.GetRequiredService<MaintenanceBatches>(), services.GetRequiredService<TidyWork>(),
+                    services.GetRequiredService<AlbumRegroupWork>(), services.GetRequiredService<BackgroundCalm>(),
+                    services.GetRequiredService<BackgroundSwitches>(), token).ConfigureAwait(false);
         }
 
         using var turn = await services.GetRequiredService<BackgroundNetwork>().EnterAsync(token).ConfigureAwait(false);

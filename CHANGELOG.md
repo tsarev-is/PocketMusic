@@ -6,6 +6,40 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-26
+
+### Added
+
+- Two copies of one song become one by themselves when there is no doubt: the same artist, the same name and the same sound, or the same length where the sound is not analyzed. The copy in an album stays, unless the other one is clearly better. The spare one goes to the trash, and its plays, its heart and its places in playlists go over to the one that stays. “Fixed automatically” in “Library health” lists it, and “Revert” there brings both back for good. A song you take back from the trash stays as well.
+- An album that came to the library in parts, for example from a folder, from a download and from the phone, becomes one album in the order of its track list, when the artist and the name are the same. An album whose every song is the same file as in another one is folded into it. Two different editions stay apart. Both can be reverted at the same place.
+- Home asks when your library needs a decision: a song that seems to be there more than once, an album that fits several editions, an untidy name. “Review” opens the list, “Later” puts the card away until there is something new.
+- “Possible duplicates” in “Library health” also finds copies by artist and name, not only by sound, such as the same song from two sites at slightly different speeds. The desktop client has the list too.
+
+### Changed
+
+- The app for the phone and the desktop client come in one release on GitHub when both are new. Version 0.1.0 of the desktop client does not find such a release by itself: download this one once from the README, and from then on it updates itself as before.
+
+### Fixed
+
+- New music from the computer comes to the phone also while the phone plays. Before, the sync waited until the music was paused.
+- With the app closed, the phone looks for the computer about every hour instead of every four.
+- Desktop: names are tidied by themselves. The app waited for an analysis of the sound that only the phone makes.
+- Untidy names no longer wait for MusicBrainz when it does not answer, and a new song is recognized before the lyrics of the others are looked for.
+- A title that begins with several artists, such as “Artist x Artist - Song”, is tidied as well.
+- Desktop: Chinese, Japanese and Korean titles and lyrics can be read on a system without a font for them. They were empty boxes.
+- Desktop: the AppImage starts on systems with glibc 2.35, such as Ubuntu 22.04. When the library that plays the music cannot be loaded, the message says why.
+- Desktop: the app no longer crashes when it is closed.
+- Desktop: what an interrupted run left unfinished, such as an import, a download or a change of tags, is settled at the next start, as on the phone.
+- Desktop: a setting that could not be saved, for example on a full disk, is no longer taken for a saved one: choose it again, and it is written.
+- A sync that begins right after another one is no longer stopped by the end of the first.
+- A saved radio station does not come back at the start when internet radio has been turned off.
+- “Next” and “Previous” of the radio follow the list of favourite stations as it is now, also right after it changed.
+- When the list of paired devices cannot be read, the app stays open.
+- “Tidy names and covers” in “Background processes”, started by hand: a pass that was interrupted, or lost the Wi-Fi in the middle, is no longer shown as done and passes no file over. Albums are gathered only after all the names.
+- The menu of a network track no longer opens over the next track when the track changed, or the player was closed, while the menu was loading.
+- The search field no longer stays in listening when the speech recognition starts too late.
+- A download whose cover changed while its row was off the screen shows the new cover.
+
 ## [0.22.0] - 2026-12-25
 
 ### Added

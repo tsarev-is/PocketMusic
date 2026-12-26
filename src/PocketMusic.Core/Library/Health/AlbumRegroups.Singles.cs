@@ -193,7 +193,7 @@ public sealed partial class AlbumRegroups
 
     private async Task<AlbumChangePlan?> PlanSingleAsync(string key, PagedAlbum single, PagedAlbum album, IReadOnlyList<AlbumCopyTrack> places, int total, CancellationToken token)
     {
-        var picture = await PictureOfAsync(album, token).ConfigureAwait(false);
+        var picture = await PictureOfAsync(album.Songs.Select(s => s.File), token).ConfigureAwait(false);
         var changes = new List<(PagedSong Song, AlbumCopyTrack Place, RegroupTrack Track, TagEdit Edit)>();
         foreach (var (song, place) in single.Songs.Zip(places))
         {
@@ -231,11 +231,11 @@ public sealed partial class AlbumRegroups
     }
 
     // The picture the songs of the album have in their files, for the ones that come to them.
-    private async Task<(string Path, string Sha256)?> PictureOfAsync(PagedAlbum album, CancellationToken token)
+    private async Task<(string Path, string Sha256)?> PictureOfAsync(IEnumerable<Row> songs, CancellationToken token)
     {
-        foreach (var song in album.Songs.Where(s => _rewriter.Exists(s.File.Path) && IsWritable(s.File.Path)))
+        foreach (var song in songs.Where(s => _rewriter.Exists(s.Path) && IsWritable(s.Path)))
         {
-            if (await TrackOfAsync(song.File, true, token).ConfigureAwait(false) is { Tags.Artwork: { } artwork } track)
+            if (await TrackOfAsync(song, true, token).ConfigureAwait(false) is { Tags.Artwork: { } artwork } track)
             {
                 return _reader.ReadPicture(track.Path, artwork.Sha256) is { } bytes ? _rewriter.KeepPicture(bytes) : null;
             }

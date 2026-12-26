@@ -362,9 +362,17 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
                 return;
             }
 
-            // What only the analysis of the sound can tell would be waited for forever where there is none.
+            // What only the analysis of the sound can tell would be waited for forever where there is none. Copies are found by their names as well.
             if (!HostFeatures.Current.AnalyzesMusic)
-                report = report with { Counts = [.. report.Counts.Where(count => !count.NeedsAnalysis)], Analysis = new(0, 0) };
+            {
+                report = report with
+                {
+                    Counts = [.. report.Counts.Where(count => !count.NeedsAnalysis || count.Category == HealthCategory.Duplicates)
+                        .Select(count => count with { NeedsAnalysis = false })],
+                    Analysis = new(0, 0),
+                };
+            }
+
             Report = report;
             _batches = batches;
             Failed = false;

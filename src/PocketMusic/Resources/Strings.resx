@@ -19,7 +19,6 @@
   <data name="EmptyHelp" xml:space="preserve"><value>Gather your favorite tracks into a playlist.</value></data>
   <data name="CreatePlaylist" xml:space="preserve"><value>New playlist</value></data>
   <data name="ReadError" xml:space="preserve"><value>Couldn't open the library. Retry or restart the app.</value></data>
-  <data name="SpaceError" xml:space="preserve"><value>Not enough space for the file. Free up space and retry.</value></data>
   <data name="FileMissing" xml:space="preserve"><value>File not found</value></data>
   <data name="FavoriteAdd" xml:space="preserve"><value>Add to Liked, not liked</value></data>
   <data name="FavoriteRemove" xml:space="preserve"><value>Remove from Liked, liked</value></data>
@@ -78,8 +77,6 @@
   <data name="LibraryFolderErrorTitle" xml:space="preserve"><value>Couldn't create the Music/⁠PocketMusic folder.</value></data>
   <data name="LibraryFolderErrorText" xml:space="preserve"><value>Free up space and retry.</value></data>
   <data name="LibraryScanStarted" xml:space="preserve"><value>Collection scan started</value></data>
-  <data name="LibraryScanFinishedOne" xml:space="preserve"><value>Scan finished, {0} added</value></data>
-  <data name="LibraryScanFinishedMany" xml:space="preserve"><value>Scan finished, {0} added</value></data>
   <data name="LibraryEmptyTitle" xml:space="preserve"><value>Library is empty</value></data>
   <data name="LibraryEmptyText" xml:space="preserve"><value>Put music in the Music/⁠PocketMusic/Library folder and it will show up here.</value></data>
   <data name="FavoriteAddAction" xml:space="preserve"><value>Add to Liked</value></data>
@@ -193,7 +190,6 @@
   <data name="LibOnlyFavorites" xml:space="preserve"><value>Liked only</value></data>
   <data name="LibEmptyTracks" xml:space="preserve"><value>No tracks yet</value></data>
   <data name="LibEmptyArtist" xml:space="preserve"><value>This artist has no tracks left in the library</value></data>
-  <data name="LibRemoved" xml:space="preserve"><value>Removed</value></data>
   <data name="LibRemovedFromLibrary" xml:space="preserve"><value>Removed from library</value></data>
   <data name="LibRemove" xml:space="preserve"><value>Remove</value></data>
   <data name="LibReturnFile" xml:space="preserve"><value>File not found. Put it back in Music/⁠PocketMusic or remove the track</value></data>
@@ -503,7 +499,6 @@
   <data name="ExtractorBundled" xml:space="preserve"><value>built in</value></data>
   <data name="ExtractorDownloaded" xml:space="preserve"><value>downloaded</value></data>
   <data name="ExtractorPrevious" xml:space="preserve"><value>Previous version: {0}</value></data>
-  <data name="ExtractorNoPrevious" xml:space="preserve"><value>No previous version</value></data>
   <data name="ExtractorChannel" xml:space="preserve"><value>Update channel</value></data>
   <data name="ExtractorAutomatic" xml:space="preserve"><value>Check for updates automatically</value></data>
   <data name="ExtractorCheck" xml:space="preserve"><value>Check for update</value></data>
@@ -573,7 +568,6 @@
   <data name="ExtractorStable" xml:space="preserve"><value>Stable</value></data>
   <data name="ExtractorNightly" xml:space="preserve"><value>Nightly</value></data>
   <data name="AnalysisProgress" xml:space="preserve"><value>Library analysis: {0:N0} of {1:N0}</value></data>
-  <data name="AnalysisLoudness" xml:space="preserve"><value>Loudness</value></data>
   <data name="AnalysisTagged" xml:space="preserve"><value>from tags</value></data>
   <data name="AnalysisCalculated" xml:space="preserve"><value>calculated</value></data>
   <data name="AnalysisUndefined" xml:space="preserve"><value>undetermined</value></data>
@@ -594,7 +588,6 @@
   <data name="VerificationInvalid" xml:space="preserve"><value>The service didn't accept the fingerprint</value></data>
   <data name="VerificationKey" xml:space="preserve"><value>AcoustID key needed</value></data>
   <data name="VerificationDisabled" xml:space="preserve"><value>Off</value></data>
-  <data name="VerificationTitle" xml:space="preserve"><value>Verification</value></data>
   <data name="AnalysisIdentity" xml:space="preserve"><value>Identity</value></data>
   <data name="AnalysisFingerprint" xml:space="preserve"><value>by fingerprint</value></data>
   <data name="AnalysisNoData" xml:space="preserve"><value>no data</value></data>
@@ -928,7 +921,6 @@
   <data name="Equalizer.Unavailable" xml:space="preserve"><value>Equalizer isn't available on this device</value></data>
   <data name="Radio.Add" xml:space="preserve"><value>Add</value></data>
   <data name="Radio.AddByLink" xml:space="preserve"><value>Add by link</value></data>
-  <data name="Radio.Added" xml:space="preserve"><value>Station added to favorites</value></data>
   <data name="Radio.AddedToWishlist" xml:space="preserve"><value>Added to Wishlist</value></data>
   <data name="Radio.AlreadyInWishlist" xml:space="preserve"><value>Already in Wishlist</value></data>
   <data name="Radio.AnyCountry" xml:space="preserve"><value>Any country</value></data>
@@ -1004,7 +996,6 @@
   <data name="Radio.Favorites" xml:space="preserve"><value>Favorites</value></data>
   <data name="Radio.LinkField" xml:space="preserve"><value>Stream or playlist address</value></data>
   <data name="Radio.LinkWifiOnly" xml:space="preserve"><value>“Radio over Wi-Fi only” is on, and the phone is on mobile data now</value></data>
-  <data name="Radio.Logo" xml:space="preserve"><value>Station logo</value></data>
   <data name="Radio.More" xml:space="preserve"><value>More</value></data>
   <data name="Radio.NameField" xml:space="preserve"><value>Name</value></data>
   <data name="Radio.NoFavoritesText" xml:space="preserve"><value>Find a station or add one by link</value></data>
@@ -1027,7 +1018,6 @@
   <data name="Radio.RemoveFavorite" xml:space="preserve"><value>Remove from favorites</value></data>
   <data name="Radio.Retry" xml:space="preserve"><value>Retry</value></data>
   <data name="Radio.Search" xml:space="preserve"><value>Find a station</value></data>
-  <data name="Radio.Searching" xml:space="preserve"><value>Searching for stations</value></data>
   <data name="Radio.Section" xml:space="preserve"><value>Radio</value></data>
   <data name="Radio.ServiceHint" xml:space="preserve"><value>Station search in the Radio Browser catalog and station streams from their servers, only while a station plays</value></data>
   <data name="Radio.SheetCatalog" xml:space="preserve"><value>Your search text, chosen genre and country go to the public Radio Browser catalog. Station logos load from their addresses.</value></data>
@@ -1490,7 +1480,6 @@
   <data name="Health.CoversFound.Other" xml:space="preserve"><value>Found {0} covers</value></data>
   <data name="Health.CoversProgress" xml:space="preserve"><value>Covers: {0} of {1}</value></data>
   <data name="Health.Cutoff" xml:space="preserve"><value>Cutoff at {0} kHz, possibly from {1} kbps</value></data>
-  <data name="Health.Details" xml:space="preserve"><value>Details</value></data>
   <data name="Health.DifferentTracks" xml:space="preserve"><value>These are different tracks</value></data>
   <data name="Health.Discard" xml:space="preserve"><value>Discard</value></data>
   <data name="Health.DiscardQuestion" xml:space="preserve"><value>Discard changes?</value></data>
@@ -1614,7 +1603,6 @@
   <data name="Health.TracksReplaced.One" xml:space="preserve"><value>{0} track replaced</value></data>
   <data name="Health.TracksReplaced.Other" xml:space="preserve"><value>{0} tracks replaced</value></data>
   <data name="Health.Unchecked" xml:space="preserve"><value>Not checked: {0}</value></data>
-  <data name="Health.Undo" xml:space="preserve"><value>Undo</value></data>
   <data name="Health.WaitingAccess" xml:space="preserve"><value>waiting for folder access</value></data>
   <data name="Health.WaitingCharge" xml:space="preserve"><value>waiting for charging</value></data>
   <data name="Health.WaitingUse" xml:space="preserve"><value>waiting while you use the app</value></data>
@@ -1825,7 +1813,6 @@
   <data name="Search.OnlineAddedToWishlist" xml:space="preserve"><value>Added to Wishlist</value></data>
   <data name="Search.OnlineAlbums" xml:space="preserve"><value>Albums</value></data>
   <data name="Search.OnlineAlreadyInWishlist" xml:space="preserve"><value>Already in Wishlist</value></data>
-  <data name="Search.OnlineAlreadyOwned" xml:space="preserve"><value>This track is already in the collection</value></data>
   <data name="Search.OnlineAnyFormat" xml:space="preserve"><value>Any format</value></data>
   <data name="Search.OnlineAnySource" xml:space="preserve"><value>All sources</value></data>
   <data name="Search.OnlineArtistAccount" xml:space="preserve"><value>artist account</value></data>
@@ -1849,9 +1836,7 @@
   <data name="Search.OnlineConnectionLostTryLater" xml:space="preserve"><value>Connection to {0} lost. Try later</value></data>
   <data name="Search.OnlineCopyDownloadFailed" xml:space="preserve"><value>failed to download</value></data>
   <data name="Search.OnlineDisabled" xml:space="preserve"><value>YouTube Music is off in settings</value></data>
-  <data name="Search.OnlineDiscography" xml:space="preserve"><value>Discography</value></data>
   <data name="Search.OnlineDownload" xml:space="preserve"><value>Download</value></data>
-  <data name="Search.OnlineDownloadAlbum" xml:space="preserve"><value>Download album</value></data>
   <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Added to downloads</value></data>
   <data name="Search.OnlineDurationDiffers" xml:space="preserve"><value>duration differs</value></data>
   <data name="Search.OnlineDurationUnchecked" xml:space="preserve"><value>duration not checked</value></data>
@@ -1876,7 +1861,6 @@
   <data name="Search.OnlineKindCompilation" xml:space="preserve"><value>Compilation</value></data>
   <data name="Search.OnlineKindPlaylist" xml:space="preserve"><value>Playlist</value></data>
   <data name="Search.OnlineKindSingle" xml:space="preserve"><value>Single</value></data>
-  <data name="Search.OnlineMissing" xml:space="preserve"><value>missing</value></data>
   <data name="Search.OnlineModeCollection" xml:space="preserve"><value>Collection</value></data>
   <data name="Search.OnlineModeFindAndDownload" xml:space="preserve"><value>Find and download</value></data>
   <data name="Search.OnlineModeName" xml:space="preserve"><value>Where to search</value></data>
@@ -2343,7 +2327,6 @@
   <data name="Downloads.AnnounceFailed" xml:space="preserve"><value>“{0}”: error. {1}</value></data>
   <data name="Downloads.ArchiveRejected" xml:space="preserve"><value>Archive not imported</value></data>
   <data name="Downloads.ArtistAccount" xml:space="preserve"><value>artist account</value></data>
-  <data name="Downloads.ArtistSearchFailed" xml:space="preserve"><value>Couldn't find the artist</value></data>
   <data name="Downloads.AwaitingReviewBecause" xml:space="preserve"><value>Awaiting review: {0}</value></data>
   <data name="Downloads.BetterCopyFor" xml:space="preserve"><value>Better copy for: </value></data>
   <data name="Downloads.ButtonChoiceName" xml:space="preserve"><value>Your choice needed: {0}</value></data>
@@ -2376,7 +2359,6 @@
   <data name="Downloads.DoneProgress" xml:space="preserve"><value>Done · {0}</value></data>
   <data name="Downloads.DownloadByLink" xml:space="preserve"><value>Download by link · {0}</value></data>
   <data name="Downloads.DownloadFailed" xml:space="preserve"><value>Download failed</value></data>
-  <data name="Downloads.DownloadTrack" xml:space="preserve"><value>Download · {0}</value></data>
   <data name="Downloads.DownloadedOf" xml:space="preserve"><value>Downloaded {0} of {1}</value></data>
   <data name="Downloads.Downloading" xml:space="preserve"><value>Downloading</value></data>
   <data name="Downloads.DownloadingLower" xml:space="preserve"><value>downloading</value></data>
@@ -2385,14 +2367,11 @@
   <data name="Downloads.EmptyTextComputer" xml:space="preserve"><value>Download from search, or paste a link there</value></data>
   <data name="Downloads.EmptyText" xml:space="preserve"><value>Download from search or share a link with the app</value></data>
   <data name="Downloads.EmptyTitle" xml:space="preserve"><value>No downloads</value></data>
-  <data name="Downloads.EnterArtist" xml:space="preserve"><value>Enter an artist name</value></data>
   <data name="Downloads.Expanded" xml:space="preserve"><value>expanded</value></data>
   <data name="Downloads.FileRepair" xml:space="preserve"><value>File repair</value></data>
-  <data name="Downloads.Find" xml:space="preserve"><value>Find</value></data>
   <data name="Downloads.FindAndDownload" xml:space="preserve"><value>Find and download</value></data>
   <data name="Downloads.FindMusic" xml:space="preserve"><value>Find music</value></data>
   <data name="Downloads.FindingSource" xml:space="preserve"><value>Finding a source</value></data>
-  <data name="Downloads.FindingTracks" xml:space="preserve"><value>Finding tracks</value></data>
   <data name="Downloads.ImportedFile" xml:space="preserve"><value>Imported from a file</value></data>
   <data name="Downloads.KeepDownloading" xml:space="preserve"><value>Keep downloading</value></data>
   <data name="Downloads.KindAlbum" xml:space="preserve"><value>Album</value></data>
@@ -2403,7 +2382,6 @@
   <data name="Downloads.LastAttempt" xml:space="preserve"><value>last attempt at {0}</value></data>
   <data name="Downloads.LinkAdded" xml:space="preserve"><value>Link added to downloads</value></data>
   <data name="Downloads.Megabytes" xml:space="preserve"><value>{0} MB</value></data>
-  <data name="Downloads.NoArtistTracks" xml:space="preserve"><value>No tracks found</value></data>
   <data name="Downloads.NoLink" xml:space="preserve"><value>No link in the text</value></data>
   <data name="Downloads.NoOperations" xml:space="preserve"><value>No operations in the last day</value></data>
   <data name="Downloads.NoSource" xml:space="preserve"><value>No source</value></data>
@@ -2419,7 +2397,6 @@
   <data name="Downloads.Official" xml:space="preserve"><value>official</value></data>
   <data name="Downloads.Open" xml:space="preserve"><value>Open</value></data>
   <data name="Downloads.OpenSource" xml:space="preserve"><value>Open source</value></data>
-  <data name="Downloads.OriginHeading" xml:space="preserve"><value>File origin</value></data>
   <data name="Downloads.PartialPlaylist" xml:space="preserve"><value>Partial playlist: {0} of {1} available</value></data>
   <data name="Downloads.PartlyDownloadedProgress" xml:space="preserve"><value>Partly downloaded: {0}</value></data>
   <data name="Downloads.Pause" xml:space="preserve"><value>Pause</value></data>
@@ -2487,7 +2464,6 @@
   <data name="Downloads.ResumeAll" xml:space="preserve"><value>Resume all</value></data>
   <data name="Downloads.Reupload" xml:space="preserve"><value>reupload</value></data>
   <data name="Downloads.RowName" xml:space="preserve"><value>{0} “{1}”, {2}</value></data>
-  <data name="Downloads.SearchCollection" xml:space="preserve"><value>Search the collection</value></data>
   <data name="Downloads.Seconds" xml:space="preserve"><value>{0} s</value></data>
   <data name="Downloads.SectionActive" xml:space="preserve"><value>Active</value></data>
   <data name="Downloads.SectionErrors" xml:space="preserve"><value>Errors</value></data>
@@ -2513,7 +2489,6 @@
   <data name="Downloads.Stopped" xml:space="preserve"><value>Stopped</value></data>
   <data name="Downloads.StoppedBanner" xml:space="preserve"><value>Downloads paused</value></data>
   <data name="Downloads.Stream" xml:space="preserve"><value>stream</value></data>
-  <data name="Downloads.SubmitArtist" xml:space="preserve"><value>Press “Find” to search by name</value></data>
   <data name="Downloads.SuccessShare" xml:space="preserve"><value>{0}% successful in the last day</value></data>
   <data name="Downloads.SystemStopped" xml:space="preserve"><value>Paused by the system, will resume on its own</value></data>
   <data name="Downloads.TitleStatus" xml:space="preserve"><value>“{0}”: {1}</value></data>
@@ -2790,8 +2765,6 @@
   <data name="Player.TelegramMessage" xml:space="preserve"><value>message {0}</value></data>
   <data name="Player.TimerEndOfEpisode" xml:space="preserve"><value>End of episode</value></data>
   <data name="Shell.AboutTrack" xml:space="preserve"><value>Track info</value></data>
-  <data name="Shell.AcoustIdMismatch" xml:space="preserve"><value>AcoustID did not confirm the recording</value></data>
-  <data name="Shell.AcoustIdVerified" xml:space="preserve"><value>Verified by AcoustID</value></data>
   <data name="Shell.ActionNotAvailable" xml:space="preserve"><value>Not available in this version</value></data>
   <data name="Shell.AlbumNotFound" xml:space="preserve"><value>The album of this track was not found</value></data>
   <data name="Shell.AlbumUnavailable" xml:space="preserve"><value>The album can't be looked up now</value></data>
@@ -2799,7 +2772,6 @@
   <data name="Shell.ArtistCorrected" xml:space="preserve"><value>“{0}” is now “{1}”</value></data>
   <data name="Shell.ArtistRequired" xml:space="preserve"><value>Enter the artist</value></data>
   <data name="Shell.ArtistSeparated" xml:space="preserve"><value>“{0}” is a separate artist again</value></data>
-  <data name="Shell.BandLimit" xml:space="preserve"><value>Cut at {0} kHz. Possibly from {1} kbps</value></data>
   <data name="Shell.CancelSelection" xml:space="preserve"><value>Cancel selection</value></data>
   <data name="Shell.Channels.One" xml:space="preserve"><value>channel</value></data>
   <data name="Shell.Channels.Other" xml:space="preserve"><value>channels</value></data>
@@ -2903,7 +2875,6 @@
   <data name="Shell.More" xml:space="preserve"><value>More</value></data>
   <data name="Shell.MoveDown" xml:space="preserve"><value>Move down</value></data>
   <data name="Shell.MoveUp" xml:space="preserve"><value>Move up</value></data>
-  <data name="Shell.MusicBrainzChoose" xml:space="preserve"><value>Choose: </value></data>
   <data name="Shell.MusicBrainzCoverLabel" xml:space="preserve"><value>Cover</value></data>
   <data name="Shell.MusicBrainzCoverOff" xml:space="preserve"><value>Not loaded: Cover Art Archive is off</value></data>
   <data name="Shell.MusicBrainzDisabled" xml:space="preserve"><value>Off</value></data>
@@ -3155,7 +3126,7 @@
   <data name="Health.Name.UntidyNames" xml:space="preserve"><value>Untidy names</value></data>
   <data name="Health.Hint.UntidyNames" xml:space="preserve"><value>Numbers, artists or site names in the names</value></data>
   <data name="Health.Name.AutoFixed" xml:space="preserve"><value>Fixed automatically</value></data>
-  <data name="Health.Hint.AutoFixed" xml:space="preserve"><value>Names, tags, covers and albums the app tidied itself</value></data>
+  <data name="Health.Hint.AutoFixed" xml:space="preserve"><value>Names, tags, covers, albums and copies the app tidied itself</value></data>
   <data name="Health.FixNames" xml:space="preserve"><value>Fix</value></data>
   <data name="Health.FixAllNames" xml:space="preserve"><value>Fix all</value></data>
   <data name="Health.KeepNames" xml:space="preserve"><value>Keep as is</value></data>
@@ -3192,6 +3163,14 @@
   <data name="Health.AlbumWaits" xml:space="preserve"><value>The album will be gathered when its files are free</value></data>
   <data name="Health.RevertBusy" xml:space="preserve"><value>A file is in use: try again when the track ends</value></data>
   <data name="Health.Gathered" xml:space="preserve"><value>Gathered from scattered tracks: {0} of {1}</value></data>
+  <data name="Health.CopiesJoined" xml:space="preserve"><value>Two copies became one, the spare is in the trash</value></data>
+  <data name="HomeQuestions.Title" xml:space="preserve"><value>Your library needs a decision</value></data>
+  <data name="HomeQuestions.CopiesTitle" xml:space="preserve"><value>Two copies of one song?</value></data>
+  <data name="HomeQuestions.Copies" xml:space="preserve"><value>“{0}” seems to be in the library more than once. Listen and choose which copy to keep</value></data>
+  <data name="HomeQuestions.Album" xml:space="preserve"><value>“{0}” fits several editions. Choose yours, and the app gathers the album</value></data>
+  <data name="HomeQuestions.Name" xml:space="preserve"><value>The name “{0}” looks untidy. Check what the app suggests</value></data>
+  <data name="HomeQuestions.Part" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="HomeQuestions.Open" xml:space="preserve"><value>Review</value></data>
   <data name="Background.Tidy" xml:space="preserve"><value>Tidy names and covers</value></data>
   <data name="Background.TidyHint" xml:space="preserve"><value>On Wi-Fi: removes numbers, repeated artists and site names from track names, also in the tags and the name of the file, replaces poor album covers and gathers scattered tracks into albums and folders. Where it can, it recognizes the track by sound. Every fix can be reverted in Library health</value></data>
   <data name="Setup.Title" xml:space="preserve"><value>Quick setup</value></data>
@@ -3268,7 +3247,6 @@
   <data name="Sync.SyncNow" xml:space="preserve"><value>Sync with {0}</value></data>
   <data name="Sync.Last" xml:space="preserve"><value>Last sync: {0}</value></data>
   <data name="Sync.NeverSynced" xml:space="preserve"><value>Not synced yet</value></data>
-  <data name="Sync.Devices" xml:space="preserve"><value>Paired devices</value></data>
   <data name="Sync.Looking" xml:space="preserve"><value>Looking for {0}</value></data>
   <data name="Sync.LookingHint" xml:space="preserve"><value>Start Pocket Music on the computer. Both devices must be in the same network.</value></data>
   <data name="Sync.Connecting" xml:space="preserve"><value>Connecting</value></data>

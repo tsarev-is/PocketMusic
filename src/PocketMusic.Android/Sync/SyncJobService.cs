@@ -15,62 +15,53 @@ namespace PocketMusic.Android.Sync;
 /// <summary>
 /// Runs a sync inside a user-initiated data transfer job, so that it goes on while the screen is off or another app is in front.
 /// </summary>
-/// <param name="context">
-/// The application context.
-/// </param>
-/// <param name="logger">
-/// The log.
-/// </param>
-internal sealed class AndroidSyncKeeper(Context context, ILogger<AndroidSyncKeeper> logger) : ISyncKeeper
+internal sealed class AndroidSyncKeeper : ISyncKeeper
 {
-    // The system starts the job of a visible app at once; without it the sync still works while the app is open.
-    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(3);
-
-    private SyncRun? _run;
+    private readonly Context _context;
+    private readonly ILogger<AndroidSyncKeeper> _logger;
 
     /// <summary>
-    /// The sync the job is there for, or <see langword="null"/> when its process has ended since.
+    /// Creates the keeper.
     /// </summary>
-    internal SyncRun? Run => Volatile.Read(ref _run);
-
-    /// <inheritdoc />
-    public string DeviceName => Phone.Global.GetString(context.ContentResolver, Phone.Global.DeviceName) is { Length: > 0 } name ? name : Build.Model ?? "Android";
-
-    /// <inheritdoc />
-    public async Task RunAsync(Func<CancellationToken, Task> work)
+    /// <param name="context">
+    /// The application context.
+    /// </param>
+    /// <param name="logger">
+    /// The log.
+    /// </param>
+    public AndroidSyncKeeper(Context context, ILogger<AndroidSyncKeeper> logger)
     {
-        using var run = new SyncRun();
-        Volatile.Write(ref _run, run);
-        try
-        {
-            if (Schedule())
-                await Task.WhenAny(run.Started.Task, Task.Delay(StartLimit)).ConfigureAwait(false);
-            if (!run.Started.Task.IsCompleted)
-                logger.LogWarning("The sync runs without a job of the system.");
-            await work(run.Stop.Token).ConfigureAwait(false);
-        }
-        finally
-        {
-            // A later sync may have begun meanwhile.
-            Interlocked.CompareExchange(ref _run, null, run);
-            run.Over.TrySetResult();
-            // A job that has not started yet has nothing to do any more; a running one ends itself.
-            if (!run.Started.Task.IsCompleted)
-                (context.GetSystemService(Context.JobSchedulerService) as JobScheduler)?.Cancel(SyncJobService.JobId);
-        }
+        (_context, _logger) = (context, logger);
+        Jobs = new(Schedule, () => Scheduler?.Cancel(SyncJobService.JobId), logger);
     }
 
-    private bool Schedule()
+    /// <summary>
+    /// The syncs and their jobs.
+    /// </summary>
+    internal SyncJobs Jobs { get; }
+
+    /// <inheritdoc />
+    public string DeviceName => Phone.Global.GetString(_context.ContentResolver, Phone.Global.DeviceName) is { Length: > 0 } name ? name : Build.Model ?? "Android";
+
+    private JobScheduler? Scheduler => _context.GetSystemService(Context.JobSchedulerService) as JobScheduler;
+
+    /// <inheritdoc />
+    public Task RunAsync(Func<CancellationToken, Task> work) => Jobs.RunAsync(work);
+
+    private bool Schedule(int run)
     {
         try
         {
-            if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler)
+            if (Scheduler is not { } scheduler)
                 return false;
-            using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(SyncJobService)));
+            using var component = new ComponentName(_context, Java.Lang.Class.FromType(typeof(SyncJobService)));
             // Any network: one without the internet will do, and the owner has chosen this moment.
             using var networks = new NetworkRequest.Builder();
             using var network = networks.Build();
+            using var extras = new PersistableBundle();
+            extras.PutInt(SyncJobService.RunExtra, run);
             using var builder = new JobInfo.Builder(SyncJobService.JobId, component);
+            builder.SetExtras(extras);
             builder.SetUserInitiated(true);
             builder.SetRequiredNetwork(network);
             using var job = builder.Build()!;
@@ -78,33 +69,9 @@ internal sealed class AndroidSyncKeeper(Context context, ILogger<AndroidSyncKeep
         }
         catch (Exception exception) when (exception is Java.Lang.RuntimeException)
         {
-            logger.LogWarning($"The job of the sync was refused ({exception.GetType().Name}).");
+            _logger.LogWarning($"The job of the sync was refused ({exception.GetType().Name}).");
             return false;
         }
-    }
-
-    /// <summary>
-    /// A sync and the job around it.
-    /// </summary>
-    internal sealed class SyncRun : IDisposable
-    {
-        /// <summary>
-        /// Set when the job runs.
-        /// </summary>
-        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        /// <summary>
-        /// Set when the sync is over.
-        /// </summary>
-        public TaskCompletionSource Over { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        /// <summary>
-        /// Cancelled when the system or the owner ends the job.
-        /// </summary>
-        public CancellationTokenSource Stop { get; } = new();
-
-        /// <inheritdoc />
-        public void Dispose() => Stop.Dispose();
     }
 }
 
@@ -119,12 +86,14 @@ public sealed class SyncJobService : JobService
     /// </summary>
     internal const int JobId = 7052;
 
+    /// <summary>
+    /// The number of the sync the job was scheduled for.
+    /// </summary>
+    internal const string RunExtra = "run";
+
     private const int NotificationId = 7104;
     private const string ChannelId = "sync";
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromSeconds(1);
-
-    // The sync this job was started for. The system makes a service object for the jobs of one time, and stops a job when its successor may run already.
-    private AndroidSyncKeeper.SyncRun? _run;
 
     /// <summary>
     /// Gives the channel its name in a new interface language.
@@ -137,13 +106,13 @@ public sealed class SyncJobService : JobService
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        // The process was ended in between: the owner starts the sync again, it goes on from where it was.
+        // The process was ended in between: the owner starts the sync again, it goes on from where it was. The job of a sync that is over must not
+        // take the next one with it when the system replaces it.
         var keeper = MainApplication.Services.GetRequiredService<AndroidSyncKeeper>();
-        if (parameters is null || keeper.Run is not { } run)
+        if (parameters is null || keeper.Jobs.Find(RunOf(parameters)) is not { } run)
             return false;
         var sync = MainApplication.Services.GetRequiredService<DeviceSync>();
         Show(parameters, sync.Status);
-        Volatile.Write(ref _run, run);
         run.Started.TrySetResult();
         _ = FollowAsync(parameters, run, sync);
         return true;
@@ -152,20 +121,16 @@ public sealed class SyncJobService : JobService
     /// <inheritdoc />
     public override bool OnStopJob(JobParameters? parameters)
     {
-        try
-        {
-            Volatile.Read(ref _run)?.Stop.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // It has just ended by itself.
-        }
+        // The system may stop a job after its successor was started: the number tells whose stop it is.
+        MainApplication.Services.GetRequiredService<AndroidSyncKeeper>().Jobs.Stop(RunOf(parameters));
 
         // Nothing runs again by itself: the owner starts a sync.
         return false;
     }
 
-    private async Task FollowAsync(JobParameters parameters, AndroidSyncKeeper.SyncRun run, DeviceSync sync)
+    private static int RunOf(JobParameters? parameters) => parameters?.Extras?.GetInt(RunExtra) ?? 0;
+
+    private async Task FollowAsync(JobParameters parameters, SyncRun run, DeviceSync sync)
     {
         try
         {

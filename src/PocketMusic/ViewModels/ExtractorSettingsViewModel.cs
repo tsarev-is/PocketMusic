@@ -38,7 +38,6 @@ public sealed partial class ExtractorSettingsViewModel : ObservableObject
     public string ChannelLabel => Strings.ExtractorChannel;
     public string StableLabel => Strings.ExtractorStable;
     public string NightlyLabel => Strings.ExtractorNightly;
-    public string AutomaticLabel => Strings.ExtractorAutomatic;
     public string CheckLabel => Strings.ExtractorCheck;
     public string RollbackLabel => Strings.ExtractorRollback;
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Threading.Channels;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
@@ -22,6 +23,9 @@ public sealed class DesktopNetworkTrackTests
     private const int CutSeconds = 100;
     private const int AfterCut = (LongSeconds - CutSeconds) * BytesPerSecond;
 
+    // The player is used by one thread, as in the app: a broken stream is told of before the end it causes.
+    private Channel<Action> _thread = null!;
+    private Task _heard = null!;
     private string _folder = null!;
     private FakeTrackStreams _streams = null!;
     private NetworkTrackCache _cache = null!;
@@ -37,16 +41,25 @@ public sealed class DesktopNetworkTrackTests
         _streams = new() { Sound = Tone() };
         _cache = new(_folder, 100_000_000, TimeProvider.System, NullLogger<NetworkTrackCache>.Instance, () => _streams, _ => _streams);
         _log = new();
+        _thread = Channel.CreateUnbounded<Action>();
+        _heard = Task.Run(async () =>
+        {
+            await foreach (var action in _thread.Reader.ReadAllAsync())
+                action();
+        });
         MpvDeck Deck() => new(new MpvCore(TimeProvider.System, "null", "Pocket Music", address => NetworkTrackIds.IdOf(address) is { } id ? _cache.Open(id) : null),
-            action => action(), TimeProvider.System) { Observer = _log };
+            action => _thread.Writer.TryWrite(action), TimeProvider.System) { Observer = _log };
         _player = new(Deck(), Deck(), null!);
     }
 
     [TearDown]
-    public void TearDown()
+    public async Task TearDown()
     {
         if (_folder is null)
             return;
+        // Nothing may reach a player that is closed.
+        _thread.Writer.Complete();
+        await _heard;
         foreach (var deck in _player.Decks)
             deck.Dispose();
         _cache.Dispose();
@@ -57,12 +70,12 @@ public sealed class DesktopNetworkTrackTests
     [CancelAfter(60_000)]
     public async Task ATrack_Plays_CanBeSought_AndTheNextOneFollows()
     {
-        Queue("a", "b");
-        _player.Play();
+        await QueueAsync("a", "b");
+        await Do(() => _player.Play());
         await Until(() => _player.IsPlaying && _player.PositionMs > 300);
         Assert.That(_player.DurationMs, Is.EqualTo(Seconds * 1000).Within(50));
 
-        _player.Seek(0, 4500);
+        await Do(() => _player.Seek(0, 4500));
         await Until(() => _player.IsPlaying && _player.PositionMs > 4600);
         await Until(() => _log.Lines.Any(line => line.StartsWith("advanced 1", StringComparison.Ordinal)));
         await Until(() => _player.CurrentIndex == 1 && _player.PositionMs > 200);
@@ -77,8 +90,8 @@ public sealed class DesktopNetworkTrackTests
     {
         await _cache.FillAsync(NetworkId("a"), default, () => true);
         _streams.Allowed = false;
-        Queue("a");
-        _player.Play();
+        await QueueAsync("a");
+        await Do(() => _player.Play());
 
         await Until(() => _player.IsPlaying && _player.PositionMs > 300);
 
@@ -124,19 +137,19 @@ public sealed class DesktopNetworkTrackTests
     [CancelAfter(60_000)]
     public async Task ATrackFadesIntoAnotherOne()
     {
-        Queue("a", "b");
-        _player.Play();
+        await QueueAsync("a", "b");
+        await Do(() => _player.Play());
         await Until(() => _player.IsPlaying && _player.PositionMs > 300);
 
-        _player.Deck.PrepareIncoming();
+        await Do(() => _player.Deck.PrepareIncoming());
         await Until(() =>
         {
             _player.Deck.OnState(1);
             return _player.Deck.Incoming == IncomingState.Ready;
         });
-        _player.Deck.StartIncoming();
+        await Do(() => _player.Deck.StartIncoming());
         await Until(() => _player.Deck.LeadIndex == 1 && _player.CurrentIndex == 1 && _player.IsPlaying && _player.PositionMs > 300);
-        _player.Deck.ReleaseOutgoing();
+        await Do(() => _player.Deck.ReleaseOutgoing());
 
         Assert.That(_log.Lines, Has.None.StartsWith("failed"));
         Assert.That(_streams.Asked.Count(position => position == 0), Is.EqualTo(2), "each track once, though two players may want the second one");
@@ -144,20 +157,32 @@ public sealed class DesktopNetworkTrackTests
 
     private async Task PlayUpToTheCut(params string[] names)
     {
-        Queue(names);
-        _player.Play();
+        await QueueAsync(names);
+        await Do(() => _player.Play());
         await Until(() => _player.IsPlaying && _player.PositionMs > 300);
-        _player.Seek(0, (CutSeconds - 2) * 1000);
+        await Do(() => _player.Seek(0, (CutSeconds - 2) * 1000));
         await Until(() => _player.IsPlaying && _player.PositionMs > (CutSeconds - 2) * 1000 + 300);
     }
 
     private static string NetworkId(string name) => "YouTubeMusic:" + name;
 
-    private void Queue(params string[] names) => _player.SetWindow(new(
+    private Task QueueAsync(params string[] names) => Do(() => _player.SetWindow(new(
         [.. names.Select((name, index) => new WindowItem(new QueueEntry(index + 1, -index - 1, QueuePart.Source), new(-index - 1, name, NetworkTrackIds.UriOf(NetworkId(name)), null)
         {
             NetworkId = NetworkId(name),
-        }))], 0), 0);
+        }))], 0), 0));
+
+    // The commands go the same way as the reports.
+    private Task Do(Action command)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _thread.Writer.TryWrite(() =>
+        {
+            command();
+            done.SetResult();
+        });
+        return done.Task;
+    }
 
     private static async Task Until(Func<bool> condition)
     {

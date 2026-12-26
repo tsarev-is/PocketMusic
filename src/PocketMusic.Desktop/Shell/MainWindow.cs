@@ -202,8 +202,18 @@ internal sealed class MainWindow : Window
             WindowState = WindowState.Minimized;
     }
 
-    private void Remember() =>
-        _settings.Set(PlaceKey, new WindowPlace(_normal.Width, _normal.Height, WindowState == WindowState.Maximized).ToString());
+    // A window whose place cannot be written closes all the same.
+    private void Remember()
+    {
+        try
+        {
+            _settings.Set(PlaceKey, new WindowPlace(_normal.Width, _normal.Height, WindowState == WindowState.Maximized).ToString());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning($"The place of the window was not saved ({exception.GetType().Name}).");
+        }
+    }
 
     private async Task EndAsync()
     {

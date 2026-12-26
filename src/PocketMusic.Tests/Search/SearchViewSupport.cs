@@ -139,6 +139,11 @@ internal sealed class FakeSpeech : ISpeechInput
 
     public bool Listening { get; set; } = true;
 
+    /// <summary>
+    /// Says that the recogniser is ready; a test calls it late.
+    /// </summary>
+    public Action? Ready { get; private set; }
+
     public CancellationToken LastToken { get; private set; }
 
     public TaskCompletionSource<bool>? Hold { get; set; }
@@ -149,6 +154,7 @@ internal sealed class FakeSpeech : ISpeechInput
     {
         Calls++;
         LastToken = cancellationToken;
+        Ready = listening;
         if (Listening)
         {
             listening();

@@ -35,7 +35,7 @@ public static class MetadataServices
             var time = sp.GetRequiredService<TimeProvider>();
             return new LrclibClient(
                 sp.GetRequiredService<OutboundHttpClientFactory>().CreateClient(transport =>
-                    new RequestSpacing(transport, LrclibClient.Host, tuning.LyricsRequestInterval, time, () => switches.IsEnabled(OutboundProvider.Lrclib))),
+                    new HostRequestSpacing(transport, tuning.LyricsRequestInterval, time, LrclibClient.Host, () => switches.IsEnabled(OutboundProvider.Lrclib))),
                 sp.GetRequiredService<MetadataUserAgent>(), tuning, time, sp.GetRequiredService<ILogger<LrclibClient>>());
         });
         services.AddSingleton<YouTubeMusicLyrics>();

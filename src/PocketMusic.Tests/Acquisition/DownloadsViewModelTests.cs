@@ -40,7 +40,7 @@ public sealed class DownloadsViewModelTests
     {
         public string? Hash { get; set; } = "abc";
         public int Reads { get; private set; }
-        public TaskCompletionSource<Bitmap?>? Pending { get; init; }
+        public TaskCompletionSource<Bitmap?>? Pending { get; set; }
 
         public Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds)
         {
@@ -48,8 +48,9 @@ public sealed class DownloadsViewModelTests
             return Task.FromResult<IReadOnlyDictionary<long, PlaybackTrack>>(trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, "Т", null, ArtworkHash: Hash)));
         }
 
+        // A picture is as wide as its name is long: a test tells one from another.
         public Task<Bitmap?> LoadCoverAsync(string? artworkHash, int size) =>
-            Pending?.Task ?? Task.FromResult<Bitmap?>(new WriteableBitmap(new PixelSize(4, 4), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul));
+            Pending?.Task ?? Task.FromResult<Bitmap?>(new WriteableBitmap(new PixelSize(artworkHash!.Length, 4), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul));
     }
 
     private static DownloadsViewModel Model(DownloadHarness h, INavigator navigator, ITrackInfoSource? covers = null, FileSwapService? swaps = null) =>
@@ -357,7 +358,7 @@ public sealed class DownloadsViewModelTests
             Assert.That(model.Rows[id].Cover, Is.SameAs(first));
             Assert.That(covers.Reads, Is.EqualTo(1));
             rows.Children.RemoveAt(0);
-            model.ReleaseRestingCovers();
+            model.RowCovers.ReleaseResting();
             Assert.That(first.IsReleased, Is.True);
             Assert.That(other.IsReleased, Is.False);
             model.Dispose();
@@ -425,6 +426,109 @@ public sealed class DownloadsViewModelTests
             Assert.That(row.Cover, Is.Not.Null);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ARowThatWasOffTheScreenWhileItsCoverChanged_ComesBackWithTheNewOne(bool leavesWhileReading)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        await h.RunAsync();
+        var track = (await h.JobAsync(id)).TrackId!.Value;
+        var covers = new Covers();
+        using var model = Model(h, new Navigator(), covers);
+        await model.RefreshAsync();
+        var row = model.Rows[id];
+        var rows = new StackPanel { Children = { new DownloadRowView(row) } };
+        var window = new Window { Content = rows };
+        window.Show();
+        try
+        {
+            ShellHarness.PumpUntil(() => row.Cover is not null);
+            var old = (CoverImage)row.Cover!;
+            Assert.That(Width(), Is.EqualTo("abc".Length));
+            var change = new LibraryChange([track], LibraryChangeKind.Updated);
+            covers.Hash = "changed";
+            if (leavesWhileReading)
+            {
+                covers.Pending = new();
+                h.Library.Events.Raise(change);
+                ShellHarness.PumpUntil(() => covers.Reads == 2);
+                rows.Children.Clear();
+                covers.Pending.SetResult(null);
+                covers.Pending = null;
+            }
+            else
+            {
+                rows.Children.Clear();
+                h.Library.Events.Raise(change);
+            }
+
+            rows.Children.Add(new DownloadRowView(row));
+            ShellHarness.PumpUntil(() => Width() == "changed".Length);
+            Assert.That(Width(), Is.EqualTo("changed".Length));
+            Assert.That(old.IsReleased, Is.True);
+        }
+        finally { window.Close(); }
+
+        int? Width() => (row.Cover as CoverImage)?.Bitmap?.PixelSize.Width;
+    }
+
+    [AvaloniaTest]
+    public async Task ACoverThatCouldNotBeReadAgain_LeavesTheRowTheOneItHad()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        await h.RunAsync();
+        var track = (await h.JobAsync(id)).TrackId!.Value;
+        var covers = new Covers();
+        using var model = Model(h, new Navigator(), covers);
+        await model.RefreshAsync();
+        var row = model.Rows[id];
+        var rows = new StackPanel { Children = { new DownloadRowView(row) } };
+        var window = new Window { Content = rows };
+        window.Show();
+        try
+        {
+            ShellHarness.PumpUntil(() => row.Cover is not null);
+            var kept = (CoverImage)row.Cover!;
+            covers.Pending = new();
+            covers.Pending.SetException(new IOException("test"));
+            h.Library.Events.Raise(new LibraryChange([track], LibraryChangeKind.Updated));
+            ShellHarness.PumpUntil(() => covers.Reads == 2);
+
+            rows.Children.Clear();
+            Assert.That(kept.IsReleased, Is.False);
+            rows.Children.Add(new DownloadRowView(row));
+            ShellHarness.PumpUntil(() => covers.Reads == 3);
+
+            Assert.That(covers.Reads, Is.EqualTo(3), "the cover is asked for again");
+            Assert.That(row.Cover, Is.SameAs(kept));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task ThePictureOfADiscography_IsSoughtAmongTheJobsOfTheMomentItWasAskedFor()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        using var model = Model(h, new Navigator());
+        var row = new DownloadRowModel(model);
+        row.Update(new DownloadJob { Id = 1, Kind = DownloadKind.Discography, Title = "Группа" }, null, false, false, 0, false);
+        ((IObservedRow)row).Attach();
+        int? asked = null;
+        using var covers = new DownloadRowCovers(null, new Dictionary<long, DownloadRowModel> { [1] = row }, _ =>
+        {
+            asked = Environment.CurrentManagedThreadId;
+            return () => null;
+        }, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        covers.Enter(row);
+        ShellHarness.PumpUntil(() => asked is not null);
+
+        Assert.That(asked, Is.EqualTo(Environment.CurrentManagedThreadId), "the jobs are taken where they change");
     }
 
     [Test]

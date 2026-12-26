@@ -565,6 +565,34 @@ public sealed class PodcastPlaybackTests
         Assert.That(await rig.Downloads.SizeAsync(), Is.EqualTo(6));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task BesideTheMusicOnlyTheStopOfTheExecutorIsThrown(bool stopped)
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        await rig.Downloads.EnqueueAsync((await rig.Store.EpisodesAsync()).Single());
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Http.Handler = async (_, token) =>
+        {
+            sent.SetResult();
+            await Task.Delay(-1, token);
+            return Reply([]);
+        };
+        using var stop = new CancellationTokenSource();
+        var run = rig.Downloads.RunBesideMusicAsync(stop.Token);
+        await sent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (stopped)
+        {
+            await stop.CancelAsync();
+            Assert.CatchAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(5)));
+            return;
+        }
+
+        await rig.Services.Podcasts.SetAsync(false);
+        Assert.That(await run.WaitAsync(TimeSpan.FromSeconds(5)), Is.False, "the consent is withdrawn: no other pass");
+    }
+
     [Test]
     public async Task RevocationRemovesAnInterruptedFileAndCancelsTheRetry()
     {

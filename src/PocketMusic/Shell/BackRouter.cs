@@ -40,11 +40,6 @@ public sealed class BackRouter
     }
 
     /// <summary>
-    /// Gets the layers in route order.
-    /// </summary>
-    public IReadOnlyList<BackLayer> Layers => _layers;
-
-    /// <summary>
     /// Handles one back event.
     /// </summary>
     /// <returns>

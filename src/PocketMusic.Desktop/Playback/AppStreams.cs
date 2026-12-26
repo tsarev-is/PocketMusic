@@ -5,6 +5,7 @@ using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Preview;
+using PocketMusic.Core.Recommendations.Fragments;
 using PocketMusic.Core.Sources.Bandcamp;
 
 namespace PocketMusic.Desktop.Playback;
@@ -284,18 +285,28 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
         {
             using var response = await SendAsync(address, 0, item.Headers, requests, token).ConfigureAwait(false);
             var text = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
-            if (HlsPlaylist.Read(text, address) is not { } playlist)
-                break;
-            if (playlist.Variant is null)
+            HlsPlaylist playlist;
+            try
             {
-                return new(new PartsStream(playlist.Parts, async (part, stop) =>
+                playlist = HlsPlaylist.Parse(text, address);
+            }
+            catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or UriFormatException)
+            {
+                break;
+            }
+
+            if (playlist.Segments.Count > 0)
+            {
+                return new(new PartsStream(playlist.Whole, async (part, stop) =>
                 {
                     var answer = await SendAsync(part, 0, item.Headers, requests, stop).ConfigureAwait(false);
                     return await answer.Content.ReadAsStreamAsync(stop).ConfigureAwait(false);
                 }), null);
             }
 
-            address = playlist.Variant;
+            if (playlist.Variant is not { } variant)
+                break;
+            address = variant;
         }
 
         throw Fail(PlaybackIssue.DecodeFailed, "an unknown playlist");

@@ -2,7 +2,6 @@
 # Read by scripts/list-ui-literals.sh and by InterfaceTextTests.
 src/PocketMusic.Core/Text/RussianFormatter.cs	the Russian formatter: word forms, units and month names
 src/PocketMusic.Core/Search/Stemming/RussianStemmer.cs	Russian stemming rules
-src/PocketMusic.Core/Search/SearchBenchmark.cs	benchmark queries
 src/PocketMusic.Core/Search/Text/KeyboardLayout.cs	keyboard layout table for search
 src/PocketMusic.Core/Search/Matching/RecordingMatcher.cs	version tokens in titles of sources
 src/PocketMusic.Core/Search/Online/ResultNormalizer.cs	tokens in titles of sources

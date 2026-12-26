@@ -3,7 +3,7 @@
         <TargetFramework>net10.0</TargetFramework>
         <OutputType>WinExe</OutputType>
         <!-- The desktop client has its own version; the release of the Android app reads only ApplicationDisplayVersion of its project. -->
-        <Version>0.1.0</Version>
+        <Version>0.2.0</Version>
         <!-- libmpv is called directly. -->
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <RollForward>Major</RollForward>
@@ -25,7 +25,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <AvaloniaResource Include="Assets/*.png" />
+        <AvaloniaResource Include="Assets/*.png;Assets/Fonts/*.ttf" />
         <InternalsVisibleTo Include="PocketMusic.Tests" />
     </ItemGroup>
 </Project>

@@ -51,7 +51,20 @@ public sealed class DuplicateMerger(LibraryDbWriter writer, LibraryEvents events
     /// <returns>
     /// The merge, with its undo; <see cref="DuplicateMergeResult.Changed"/> when a copy changed meanwhile.
     /// </returns>
-    public async Task<DuplicateMergeResult> MergeAsync(DuplicateCopy kept, IReadOnlyList<DuplicateCopy> others)
+    public Task<DuplicateMergeResult> MergeAsync(DuplicateCopy kept, IReadOnlyList<DuplicateCopy> others) => MergeAsync(kept, others, automatic: false);
+
+    /// <summary>
+    /// Merges two copies the app is sure of; the merge is listed with what it did by itself.
+    /// </summary>
+    /// <param name="pair">
+    /// The copies.
+    /// </param>
+    /// <returns>
+    /// The merge.
+    /// </returns>
+    internal Task<DuplicateMergeResult> MergeAsync(SureCopy pair) => MergeAsync(pair.Kept, [pair.Dropped], automatic: true);
+
+    private async Task<DuplicateMergeResult> MergeAsync(DuplicateCopy kept, IReadOnlyList<DuplicateCopy> others, bool automatic)
     {
         var now = time.GetUtcNow().ToUnixTimeMilliseconds();
         var copies = others.Where(copy => copy.TrackId != kept.TrackId).DistinctBy(copy => copy.TrackId).ToList();
@@ -61,6 +74,11 @@ public sealed class DuplicateMerger(LibraryDbWriter writer, LibraryEvents events
             if (!copies.Prepend(kept).All(copy => Current(c, copy)))
                 return (0L, new List<long>(), new List<RemovedPin>(), true);
             var (id, gone, removed) = Merge(c, kept.TrackId, copies.Select(copy => copy.TrackId).ToList(), now);
+            if (automatic && id != 0)
+            {
+                c.Execute("UPDATE duplicate_merge SET automatic = 1 WHERE id = @id", ("@id", id));
+            }
+
             return (id, gone, removed, false);
         }).ConfigureAwait(false);
         if (mergeId == 0)
@@ -87,21 +105,22 @@ public sealed class DuplicateMerger(LibraryDbWriter writer, LibraryEvents events
     /// The merge.
     /// </param>
     /// <returns>
-    /// A task that completes after the commit.
+    /// <see langword="false"/> when there was nothing to put back.
     /// </returns>
-    public Task UndoAsync(long mergeId) => UndoAsync(mergeId, []);
+    public Task<bool> UndoAsync(long mergeId) => UndoAsync(mergeId, []);
 
-    private async Task UndoAsync(long mergeId, IReadOnlyList<RemovedPin> pins)
+    private async Task<bool> UndoAsync(long mergeId, IReadOnlyList<RemovedPin> pins)
     {
         var (kept, restored) = await writer.ExecuteAsync(c => Undo(c, mergeId, pins)).ConfigureAwait(false);
         if (kept == 0)
         {
-            return;
+            return false;
         }
 
         events.Raise(new LibraryChange(restored, LibraryChangeKind.Restored));
         events.Raise(new LibraryChange([kept], LibraryChangeKind.Updated));
         signals.Raise();
+        return true;
     }
 
     private (long Id, List<long> Trashed, List<RemovedPin> Pins) Merge(SqliteConnection c, long kept, List<long> others, long now)
@@ -173,6 +192,17 @@ public sealed class DuplicateMerger(LibraryDbWriter writer, LibraryEvents events
         return (merge, active, PinService.RemoveUnavailable(c));
     }
 
+    private static void KeepApart(SqliteConnection c, long kept, long other, long now)
+    {
+        DuplicateCopy Copy(long track) => c.Query("SELECT f.id, f.sha256 FROM track_file tf JOIN file f ON f.id = tf.file_id WHERE tf.track_id = @t ORDER BY tf.is_primary DESC LIMIT 1",
+            r => DuplicateCopy.OfFile(track, r.GetInt64(0), "", r.GetStringOrNull(1)), ("@t", track)).FirstOrDefault() ?? DuplicateCopy.OfFile(track, 0, "", null);
+        var (a, b) = (Copy(kept), Copy(other));
+        foreach (var key in new[] { DuplicateFinder.PairKey(a, b), DuplicateFinder.FilePairKey(a, b) })
+        {
+            c.Execute("INSERT OR IGNORE INTO health_dismissal (kind, subject_key, created_at) VALUES ('duplicate_pair', @k, @now)", ("@k", key), ("@now", now));
+        }
+    }
+
     private static void Snapshot(SqliteConnection c, long merge, long track)
     {
         var row = c.Query("SELECT play_count, last_played_at_utc FROM listen_stats WHERE track_id = @t",
@@ -234,6 +264,15 @@ public sealed class DuplicateMerger(LibraryDbWriter writer, LibraryEvents events
         foreach (var pin in pins)
         {
             PinService.Restore(c, pin);
+        }
+
+        if (c.Scalar<long>("SELECT automatic FROM duplicate_merge WHERE id = @m", ("@m", merge)) == 1)
+        {
+            // The owner says these are two songs: the app does not merge them again.
+            foreach (var other in restored)
+            {
+                KeepApart(c, kept.Value, other, time.GetUtcNow().ToUnixTimeMilliseconds());
+            }
         }
 
         return (kept.Value, restored);

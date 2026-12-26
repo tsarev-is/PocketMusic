@@ -70,8 +70,12 @@ public static class AppServices
     public static void AddPocketMusic(this IServiceCollection services, AppFolders folders)
     {
         services.AddSingleton<ISecretStore>(sp => sp.GetRequiredService<SecretStore>());
-        services.AddSingleton(sp => new DiagnosticPrivacy(message => sp.GetRequiredService<SecretStore>().Redact(message),
-            folders.Files));
+        services.AddSingleton(sp =>
+        {
+            // The store writes to the log itself, so it is asked for with the first message. It is kept: the last ones come after the services are closed.
+            SecretStore? secrets = null;
+            return new DiagnosticPrivacy(message => (secrets ??= sp.GetRequiredService<SecretStore>()).Redact(message), folders.Files);
+        });
         services.AddSingleton<OutboundJournal>();
         services.AddSingleton<PocketMusic.Core.Analysis.CopyVerifier>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisStore>();
@@ -227,6 +231,7 @@ public static class AppServices
 
         // Listening journal, Continue positions and Favorites.
         services.AddSingleton(JournalTuning.Default);
+        services.AddSingleton<ListeningJournal>();
         services.AddSingleton<PlayEventRepository>();
         services.AddSingleton<ListenStatsRepository>();
         services.AddSingleton<ResumePointRepository>();
@@ -279,9 +284,11 @@ public static class AppServices
         services.AddSingleton<PocketMusic.Core.Background.BackgroundProcesses>();
         services.AddSingleton<PocketMusic.Settings.BackgroundSettingsViewModel>();
         services.AddSingleton<PocketMusic.Settings.QuickSetupViewModel>();
+        services.AddSingleton<LibraryQuestionsViewModel>();
         services.AddSingleton<BackgroundCalm>();
         services.AddSingleton<NetworkPoolJob>();
         services.AddSingleton<INetworkStreamSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>());
+        services.AddSingleton<EpisodeStream>();
         // The start of a track from the network, measured by stages for the log and the debug command.
         services.AddSingleton<NetworkStartTimeline>();
         services.AddSingleton(sp => new NetworkStreamResolver(sp.GetRequiredService<INetworkStreamSource>(), sp.GetRequiredService<NetworkTrackStore>(),
@@ -631,7 +638,8 @@ public static class AppServices
             sp.GetRequiredService<ILogger<PocketMusic.Core.Library.Health.TidyFixes>>(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient>(), sp.GetRequiredService<PocketMusic.Core.Analysis.AnalysisStore>(),
             sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthSignals>(),
-            () => sp.GetRequiredService<PocketMusic.Core.Background.BackgroundSwitches>().Analysis, gathersAlbums: true));
+            () => HostFeatures.Current.AnalyzesMusic && sp.GetRequiredService<PocketMusic.Core.Background.BackgroundSwitches>().Analysis, gathersAlbums: true));
+        services.AddSingleton<PocketMusic.Core.Library.Health.DuplicateCopies>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumRegroups>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumRegroupWork>();
         services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork>(sp => sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumRegroupWork>());

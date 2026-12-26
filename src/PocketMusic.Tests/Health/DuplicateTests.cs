@@ -4,6 +4,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Platform;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
 
 namespace PocketMusic.Tests.Health;
 
@@ -70,7 +71,7 @@ public sealed class DuplicateTests
         var high = await _library.TrackAsync("Song", album: "Folder B");
         var album = await _library.TrackAsync("Hit", album: "Studio", releaseMbid: "11111111-1111-1111-1111-111111111111");
         var compilation = await _library.TrackAsync("Hit", album: "Best of", releaseMbid: "22222222-2222-2222-2222-222222222222");
-        var unanalysed = await _library.TrackAsync("Song", album: "Folder C");
+        var unanalysed = await _library.TrackAsync("Another Name", album: "Folder C");
         var different = await _library.TrackAsync("Other", album: "Folder D");
         await _library.AnalysedAsync(low.File, kbps: 128, fingerprint: HealthSupport.Fingerprint(1, flips: 1));
         await _library.AnalysedAsync(high.File, kbps: 320, fingerprint: HealthSupport.Fingerprint(1));
@@ -136,12 +137,186 @@ public sealed class DuplicateTests
     public async Task DurationsFurtherApartThanTheWindowAreNotCompared()
     {
         var a = await _library.TrackAsync("Song", album: "A");
-        var b = await _library.TrackAsync("Song", album: "B");
+        var b = await _library.TrackAsync("Another Name", album: "B");
         await _library.AnalysedAsync(a.File, fingerprint: HealthSupport.Fingerprint(1), durationMs: 200_000);
         await _library.AnalysedAsync(b.File, fingerprint: HealthSupport.Fingerprint(1), durationMs: 203_000);
 
         Assert.That(await _library.Queries().ReadDuplicatesAsync(), Is.Empty);
     }
+
+    // «Чёрный гранит» from two pages of YouTube: another codec, and one of them a little faster. A computer makes no fingerprints.
+    [Test]
+    public async Task CopiesOfOneNameAreFoundWithoutTheAnalysisAndLeftToTheOwnerWhenTheirLengthsDiffer()
+    {
+        var one = await _library.TrackAsync("Чёрный гранит", "1.Kla$, kraenkova", "Чёрный гранит");
+        var two = await _library.TrackAsync("1.Kla$ x kraenkova - Черный гранит", "1.Kla$, kraenkova", "Upload");
+        await _library.TrackAsync("Чёрный гранит", "Somebody Else", "Another");
+        await _library.TrackAsync("Чёрный гранит (Live)", "1.Kla$, kraenkova", "Concert");
+        await LengthAsync(one.File, 206_141);
+        await LengthAsync(two.File, 200_567);
+        var copies = Copies(new HealthSignals());
+
+        Assert.That(await copies.RunAsync(() => true, default), Is.Zero);
+
+        Assert.That((await _library.Queries().ReadDuplicatesAsync()).Single().Copies.Select(c => c.TrackId), Is.EquivalentTo(new[] { one.Track, two.Track }));
+        Assert.That((await _library.Queries().ReadQuestionsAsync()).Single(), Is.EqualTo(new HealthQuestion(HealthCategory.Duplicates, $"copies:{one.Track}", "Чёрный гранит")));
+
+        // «Это разные треки» answers at once, before the work looks again.
+        var undo = await new HealthDismissals(_library.Writer, _library.Time, new HealthSignals()).SeparateAsync((await _library.Queries().ReadDuplicatesAsync()).Single());
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Is.Empty);
+        await undo.UndoAsync();
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task SureCopiesBecomeOneByThemselvesAndStayTwoAfterTheOwnerPutThemBack()
+    {
+        var alone = await _library.TrackAsync("Mixed Feelings", album: "Mixed Feelings");
+        var ofAlbum = await _library.TrackAsync("Mixed Feelings", album: "Mad at Myself");
+        await _library.TrackAsync("Another", album: "Mad at Myself");
+        var copies = Copies(new HealthSignals());
+        _playing.Play(alone.Track);
+        Assert.That(await copies.RunAsync(() => true, default), Is.Zero, "a song that plays waits");
+        _playing.Release();
+
+        Assert.That(await copies.RunAsync(() => true, default), Is.EqualTo(1));
+
+        Assert.That((State(ofAlbum.Track), State(alone.Track)), Is.EqualTo(("active", "trashed")), "the album keeps its song");
+        var item = (await _library.Queries().ReadItemsAsync(HealthCategory.AutoFixed)).Single();
+        Assert.That((item.Title, item.MergeId is not null, item.TrackId), Is.EqualTo(("Mixed Feelings", true, ofAlbum.Track)));
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Is.Empty);
+        Assert.That(await copies.IsDueAsync(default), Is.False, "nothing is compared again until the library changes");
+
+        var merger = new DuplicateMerger(_library.Writer, _library.Events, new HealthSignals(), _library.Time);
+        Assert.That(await merger.UndoAsync(item.MergeId!.Value), Is.True);
+        Assert.That(await merger.UndoAsync(item.MergeId!.Value), Is.False);
+        Assert.That(await Copies(new HealthSignals()).RunAsync(() => true, default), Is.Zero, "they are two songs for the owner");
+        Assert.That(State(alone.Track), Is.EqualTo("active"));
+        Assert.That(await _library.Queries().ReadItemsAsync(HealthCategory.AutoFixed), Is.Empty);
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Is.Empty);
+    }
+
+    // A mixtape that lies twice in the library, once under the name of the artist, and a song that is on an album and on a collection of the best.
+    [Test]
+    public async Task AnAlbumThatOnlyRepeatsAnotherOneGoesAndASongOnACollectionIsNoCopy()
+    {
+        var mixtape = new List<(long Track, long File)>();
+        var again = new List<(long Track, long File)>();
+        foreach (var (title, length) in new[] { ("One", 201_111L), ("Two", 202_222L), ("Three", 203_333L), ("Hit", 204_444L) })
+        {
+            mixtape.Add(await _library.TrackAsync(title, album: "Mixtape"));
+            await LengthAsync(mixtape[^1].File, length);
+            if (title != "Hit")
+            {
+                again.Add(await _library.TrackAsync(title, album: "Artist"));
+                await LengthAsync(again[^1].File, length);
+            }
+        }
+
+        var best = await _library.TrackAsync("Hit", album: "The Best");
+        await _library.TrackAsync("Another Hit", album: "The Best");
+        await LengthAsync(best.File, 204_744);
+
+        Assert.That(await Copies(new HealthSignals()).RunAsync(() => true, default), Is.EqualTo(3));
+        Assert.Multiple(() =>
+        {
+            Assert.That(mixtape.Select(t => State(t.Track)), Is.All.EqualTo("active"));
+            Assert.That(again.Select(t => State(t.Track)), Is.All.EqualTo("trashed"));
+            Assert.That(State(best.Track), Is.EqualTo("active"));
+        });
+        Assert.That(await _library.Queries().ReadDuplicatesAsync(), Is.Empty);
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Is.Empty);
+    }
+
+    // The owner took it from the trash itself, or put it back on the paired device: «Revert» was not pressed here.
+    [Test]
+    public async Task ASongTakenBackFromTheTrashStays()
+    {
+        var one = await _library.TrackAsync("Song", album: "A");
+        var two = await _library.TrackAsync("Song", album: "B");
+        Assert.That(await Copies(new HealthSignals()).RunAsync(() => true, default), Is.EqualTo(1));
+
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET state = 'active', trashed_at = NULL WHERE state = 'trashed'"));
+
+        Assert.That(await Copies(new HealthSignals()).RunAsync(() => true, default), Is.Zero);
+        Assert.That((State(one.Track), State(two.Track)), Is.EqualTo(("active", "active")));
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Is.Empty);
+    }
+
+    // The analysis hears that they are one recording: the report lists them, and Home does not ask.
+    [Test]
+    public async Task HomeDoesNotAskAboutASongOnTwoAlbums()
+    {
+        var album = await _library.TrackAsync("Hit", album: "Album");
+        var best = await _library.TrackAsync("Hit", album: "The Best");
+        await _library.TrackAsync("Of the album", album: "Album");
+        await _library.TrackAsync("Of the best", album: "The Best");
+        await _library.AnalysedAsync(album.File, fingerprint: HealthSupport.Fingerprint(1), durationMs: 200_000);
+        await _library.AnalysedAsync(best.File, fingerprint: HealthSupport.Fingerprint(1), durationMs: 200_900);
+
+        Assert.That(await Copies(new HealthSignals()).RunAsync(() => true, default), Is.Zero);
+        Assert.That(await _library.Queries().ReadDuplicatesAsync(), Has.Count.EqualTo(1));
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Is.Empty);
+    }
+
+    [Test]
+    public async Task TwoSongsOfOneGuestAreNotOneSong()
+    {
+        await _library.TrackAsync("Hooligan ft. K.R.A - Верю Не Верю", album: "A");
+        await _library.TrackAsync("Hooligan ft. K.R.A - Всё Будет Хорошо", album: "B");
+
+        Assert.That(await Copies(new HealthSignals()).RunAsync(() => true, default), Is.Zero);
+        Assert.That(await _library.Queries().ReadDuplicatesAsync(), Is.Empty);
+    }
+
+    [TestCase("words")]
+    [TestCase("sound")]
+    [TestCase("length")]
+    [TestCase("short")]
+    [TestCase("albums")]
+    [TestCase("owner")]
+    [TestCase("worse")]
+    public async Task ADoubtLeavesBothCopies(string doubt)
+    {
+        var a = await _library.TrackAsync(doubt == "words" ? "Song (Explicit)" : "Song", album: "A");
+        var b = await _library.TrackAsync(doubt == "words" ? "Song (Clean Version)" : "Song", album: "B");
+        switch (doubt)
+        {
+            case "sound":
+                await _library.AnalysedAsync(a.File, fingerprint: HealthSupport.Fingerprint(1));
+                await _library.AnalysedAsync(b.File, fingerprint: HealthSupport.Fingerprint(2));
+                break;
+            case "length":
+                await LengthAsync(b.File, 202_000);
+                break;
+            case "short":
+                await LengthAsync(a.File, 30_000);
+                await LengthAsync(b.File, 30_000);
+                break;
+            case "albums":
+                await _library.TrackAsync("Of A", album: "A");
+                await _library.TrackAsync("Of B", album: "B");
+                break;
+            case "owner":
+                await _library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO owner_edit (file_id, revision, updated_at) VALUES (@a, 1, 1), (@b, 1, 1)", ("@a", a.File), ("@b", b.File)));
+                break;
+            case "worse":
+                await _library.TrackAsync("Of A", album: "A");
+                await _library.AnalysedAsync(a.File, kbps: 128, state: "pending");
+                await _library.AnalysedAsync(b.File, kbps: 320, state: "pending");
+                break;
+        }
+
+        Assert.That(await Copies(new HealthSignals()).RunAsync(() => true, default), Is.Zero);
+        Assert.That((State(a.Track), State(b.Track)), Is.EqualTo(("active", "active")));
+    }
+
+    private readonly FakePlaying _playing = new();
+
+    private DuplicateCopies Copies(HealthSignals signals) => new(_library.Writer, new DuplicateMerger(_library.Writer, _library.Events, signals, _library.Time), _playing, signals,
+        _library.Log.For<DuplicateCopies>());
+
+    private Task LengthAsync(long file, long length) => _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET duration_ms = @d WHERE id = @f", ("@d", length), ("@f", file)));
 
     [Test]
     public async Task DifferentTracksHidesThePairForGoodEvenAfterAnotherAnalysis()

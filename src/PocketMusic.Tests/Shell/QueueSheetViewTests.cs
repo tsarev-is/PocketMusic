@@ -648,6 +648,25 @@ public sealed class QueueSheetViewTests
     }
 
     [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TheMenuOfAStream_OpensOnlyWhileItsQueueIsOpen(bool closed)
+    {
+        await using var shell = ShellHarness.Create(network: true);
+        shell.Network!.Add("Track", "Artist");
+        shell.Playback.Engine.PlayContext(new(new(Core.Recommendations.RecommendationSurfaces.MyRadio), [1, -1, 2]));
+        ShellHarness.PumpUntil(() => shell.Session.HasCurrent);
+        OpenQueue(shell);
+        var row = shell.Queue.Rows.Single(r => r.IsNetwork);
+
+        Row(shell, row.EntryId).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueueRowMenu").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (closed) shell.View.CloseTopSheet();
+        await shell.Network.Actions.Pending;
+
+        Assert.That(shell.View.IsQueueRowMenuOpen, Is.EqualTo(!closed));
+    }
+
+    [AvaloniaTest]
     public async Task ADownloadedTrackWithTheSameTitleLosesTheMarkAndTheButtonsOfTheNetwork()
     {
         await using var shell = ShellHarness.Create(network: true);

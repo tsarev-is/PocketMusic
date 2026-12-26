@@ -32,7 +32,7 @@ public sealed class LrclibClient
     /// Creates the client.
     /// </summary>
     /// <param name="http">
-    /// A client made by <see cref="OutboundHttpClientFactory"/>, paced by <see cref="RequestSpacing"/>.
+    /// A client made by <see cref="OutboundHttpClientFactory"/>, paced by <see cref="HostRequestSpacing"/>.
     /// </param>
     /// <param name="agent">
     /// The <c>User-Agent</c>.

@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Composition;
 using PocketMusic.Core.Diagnostics;
 using PocketMusic.Desktop.Extractor;
 using PocketMusic.Desktop.Platform;
@@ -38,10 +40,10 @@ internal static class Program
             return options.Unknown is null ? 0 : 2;
         }
 
-        if (!MpvCore.IsInstalled())
+        if (!MpvCore.IsInstalled(out var problem))
         {
-            Console.Error.WriteLine("Pocket Music plays music with libmpv, which is not installed. Linux: install the package mpv or libmpv2; "
-                + "Windows: put libmpv-2.dll beside the program.");
+            Console.Error.WriteLine("Pocket Music plays music with libmpv, which could not be loaded. Linux: install the package mpv or libmpv2; "
+                + $"Windows: put libmpv-2.dll beside the program.\n{problem}");
             return 3;
         }
 
@@ -92,23 +94,25 @@ internal static class Program
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("PocketMusic.Desktop");
         logger.LogInformation($"Pocket Music {DesktopServices.Version} for the desktop, yt-dlp {extractor?.Version ?? "not found"}.");
         using var lifetime = new CancellationTokenSource();
+        var steps = new StartSteps(logger, lifetime.Token);
         try
         {
             return AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont()
                 .With(new X11PlatformOptions { WmClass = "pocket-music" })
+                .With(new FontManagerOptions { FontFallbacks = SpareFonts.Missing() })
                 .AfterSetup(builder =>
                 {
                     DesktopStart.Prepare(services, logger);
                     App.ReleaseInterfaceUpdates();
                     _ = single.ListenAsync(() => Dispatcher.UIThread.Post(() => services.GetRequiredService<MainWindow>().Raise()));
-                    _ = Task.Run(() => DesktopStart.RunAsync(services, () => language.Current, logger, lifetime.Token));
+                    steps.Beside("the start", () => Task.Run(() => DesktopStart.RunAsync(services, () => language.Current, steps)));
                 })
                 .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
         }
         finally
         {
             lifetime.Cancel();
-            Close(services, logger);
+            Close(services, steps);
         }
     }
 
@@ -126,26 +130,28 @@ internal static class Program
         }
     }
 
-    private static async Task CloseAsync(ServiceProvider services)
+    private static async Task CloseAsync(ServiceProvider services, StartSteps steps)
     {
-        // The downloads first, while the database still takes what they write.
-        if (services.GetRequiredService<Core.Platform.IBackgroundWork>() is DesktopDownloads downloads)
-            await Task.WhenAny(downloads.StopAsync(), Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+        // While the database still takes what they write. A pass over the files that nothing can stop is not worth the longer wait.
+        var downloads = services.GetRequiredService<Core.Platform.IBackgroundWork>() is DesktopDownloads running ? running.StopAsync() : Task.CompletedTask;
+        await Task.WhenAll(Task.WhenAny(downloads, Task.Delay(TimeSpan.FromSeconds(2))), Task.WhenAny(steps.WhenOverAsync(), Task.Delay(TimeSpan.FromSeconds(0.5))))
+            .ConfigureAwait(false);
         await services.DisposeAsync().ConfigureAwait(false);
     }
 
     // The window has saved the queue by now. What the background still does must not keep the process: the data are safe at any moment.
-    private static void Close(ServiceProvider services, ILogger logger)
+    private static void Close(ServiceProvider services, StartSteps steps)
     {
         var started = Stopwatch.GetTimestamp();
         try
         {
-            if (!Task.Run(() => CloseAsync(services)).Wait(TimeSpan.FromSeconds(5)))
+            if (!Task.Run(() => CloseAsync(services, steps)).Wait(TimeSpan.FromSeconds(5)))
                 Console.Error.WriteLine("Pocket Music did not close everything in time.");
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            logger.LogWarning($"The app closed with an error after {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms ({exception.GetBaseException().GetType().Name}).");
+            // The log is closed by now.
+            Console.Error.WriteLine($"Pocket Music closed with an error after {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms: {exception.GetBaseException()}");
         }
     }
 }

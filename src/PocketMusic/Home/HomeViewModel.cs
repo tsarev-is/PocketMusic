@@ -98,14 +98,18 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <param name="setup">
     /// The offer of «Быстрая настройка».
     /// </param>
+    /// <param name="questions">
+    /// What the library waits for a decision about.
+    /// </param>
     public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
         HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null,
         AccountTransferService? accountTransfers = null, RecommendationActions? recommendations = null,
         EditionStore? editions = null, AffinityStore? affinities = null, TimeProvider? clock = null, HomeArtwork? artwork = null,
         MoodChipsViewModel? moods = null, SoundModelInstaller? soundModel = null, Settings.AppUpdateViewModel? updates = null,
-        Settings.QuickSetupViewModel? setup = null)
+        Settings.QuickSetupViewModel? setup = null, LibraryQuestionsViewModel? questions = null)
     {
         Updates = updates;
+        Questions = questions;
         Setup = setup;
         Moods = moods;
         _soundModel = soundModel;
@@ -166,6 +170,11 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// «Быстрая настройка», for its card above the sections.
     /// </summary>
     internal Settings.QuickSetupViewModel? Setup { get; }
+
+    /// <summary>
+    /// What the library waits for a decision about, for its card above the sections.
+    /// </summary>
+    internal LibraryQuestionsViewModel? Questions { get; }
 
     /// <summary>
     /// Gets the screen title.

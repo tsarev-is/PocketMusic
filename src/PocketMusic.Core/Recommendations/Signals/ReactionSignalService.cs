@@ -67,44 +67,4 @@ public sealed class ReactionSignalService
             contextTrackId,
             cancellationToken);
     }
-
-    /// <summary>
-    /// Removes a <see cref="FeedbackKind.Like"/> reaction without recording a <see cref="FeedbackKind.Dislike"/>.
-    /// </summary>
-    /// <param name="targetType">
-    /// Entity kind.
-    /// </param>
-    /// <param name="targetId">
-    /// Entity ID.
-    /// </param>
-    /// <param name="cancellationToken">
-    /// Cancels while waiting for the writer.
-    /// </param>
-    /// <returns>
-    /// The removed reaction snapshot for undo, or <see langword="null"/> if none existed.
-    /// </returns>
-    public Task<FeedbackRecord?> RemoveLikeAsync(
-        FeedbackTargetType targetType,
-        long targetId,
-        CancellationToken cancellationToken = default)
-    {
-        return _repository.RemoveAsync(targetType, targetId, FeedbackKind.Like, cancellationToken);
-    }
-
-    /// <summary>
-    /// Restores a previously removed reaction with its original primary key and <c>created_at_utc</c> timestamp.
-    /// </summary>
-    /// <param name="removed">
-    /// Snapshot returned by <see cref="RemoveLikeAsync"/>.
-    /// </param>
-    /// <param name="cancellationToken">
-    /// Cancels while waiting for the writer.
-    /// </param>
-    /// <returns>
-    /// <see langword="true"/> if restored; otherwise <see langword="false"/>.
-    /// </returns>
-    public Task<bool> RestoreLikeAsync(FeedbackRecord removed, CancellationToken cancellationToken = default)
-    {
-        return _repository.RestoreAsync(removed, cancellationToken);
-    }
 }

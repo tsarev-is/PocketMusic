@@ -110,21 +110,18 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
     private readonly AppStreams _streams;
     private readonly PlaybackCoordinator _engine;
     private readonly SoftFader _fader;
+    private readonly PlaybackBinding _binding;
     private readonly TimeProvider _clock;
     private readonly CarRequests _requests = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Lock _gate = new();
     private Task<PlaybackSnapshot>? _snapshot;
-    private Task<RadioStation?>? _station;
     private IDisposable? _tick;
     private IDisposable? _pauseTimeout;
     private IDisposable? _fadeStep;
     private IDisposable? _crossfadeStep;
     private long _crossfadeDue = long.MaxValue;
     private TimeSpan _tickDelay;
-    private IReadOnlyList<RadioStation> _favorites = [];
-    private bool _restored;
-    private bool _readable;
     private bool _disposed;
 
     /// <summary>
@@ -158,7 +155,6 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         TimeProvider clock, ILogger<DesktopPlaybackService> log, ILogger<PlaybackCoordinator> engineLog)
     {
         (_sources, _choices, _player, _streams, _thread, _clock, _log) = (sources, choices, player, streams, thread, clock, log);
-        _readable = sources.Access is { HasCollectionAccess: true, IsMounted: true };
         var settings = sources.Settings;
         _engine = new(player, sources.Catalogue, sources.Playlists, sources.Snapshots, clock, engineLog, settings.Get(SettingsKeys.LoudnessMode),
             (double)settings.Get(SettingsKeys.Preamp), sources.Journal, sources.ResumePoints, sources.Marker, sources.Leases, () => settings.Get(SettingsKeys.Autoplay))
@@ -169,12 +165,9 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
             Podcasts = sources.Podcasts,
             Network = sources.NetworkTracks,
         };
-        _engine.OnNetworkChanged(sources.Network.IsConnected, sources.Network.IsUnmetered);
-        _engine.SetCrossfade(settings.Get(SettingsKeys.Crossfade), settings.Get(SettingsKeys.Smooth));
-        _fader = new(clock, () => player.IsPlaying, () => player.WantsPlayback, player.SetSoftGain, () => player.Deck.LeadEntryId)
-        {
-            Enabled = settings.Get(SettingsKeys.SoftFades),
-        };
+        _fader = new(clock, () => player.IsPlaying, () => player.WantsPlayback, player.SetSoftGain, () => player.Deck.LeadEntryId);
+        _binding = new(_engine, _fader, settings, sources.Library, sources.Access, sources.Network, sources.NetworkTracks, sources.Downloads, sources.Podcasts,
+            sources.EpisodeDownloads, sources.Stations, sources.Consents, sources.Favorites, sources.Reactions, thread.Post, log);
         player.OwnerVolume = float.TryParse(sources.Local.Get(VolumeKey), System.Globalization.CultureInfo.InvariantCulture, out var volume) ? volume : 1;
 
         for (var index = 0; index < player.Decks.Count; index++)
@@ -190,31 +183,13 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         });
         _engine.StateChanged += Publish;
         _engine.Message += (sender, message) => Message?.Invoke(sender, message);
-
-        settings.Changed += OnSettingChanged;
-        sources.Library.Changed += OnLibraryChange;
-        sources.Library.AnalysisChanged += OnAnalysisChanged;
-        sources.Access.Changed += OnAccessChange;
-        sources.Network.Changed += OnNetworkChanged;
-        sources.NetworkTracks.Changed += OnNetworkTracks;
-        sources.NetworkTracks.Unavailable += OnNetworkTrackUnavailable;
-        sources.Downloads.NetworkTrackAdopted += OnNetworkTrackAdopted;
-        sources.Consents.Podcasts.Changed += OnPodcastConsent;
-        sources.Consents.VideoPodcasts.Changed += OnVideoConsent;
-        sources.Podcasts.Removed += OnPodcastRemoved;
-        sources.Podcasts.ProgressTaken += OnProgressTaken;
-        sources.Consents.InternetRadio.Changed += OnRadioConsent;
-        sources.EpisodeDownloads.Changed += OnEpisodeDownloads;
-        sources.Stations.Changed += OnStations;
-        sources.Favorites.Changed += OnFavorites;
-        sources.Reactions.Changed += OnReactions;
     }
 
     /// <inheritdoc />
     public PlaybackState State { get; private set; } = PlaybackState.Empty;
 
     /// <inheritdoc />
-    public long PositionMs => _thread.IsCurrent && _restored ? _engine.PositionMs : State.PositionMs;
+    public long PositionMs => _thread.IsCurrent && _binding.IsRestored ? _engine.PositionMs : State.PositionMs;
 
     /// <summary>
     /// The volume the owner chose, from 0 to 1. Changed on the thread of the interface.
@@ -375,7 +350,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
     });
 
     /// <inheritdoc />
-    public Task StartRadio(RadioStation station) => Select(null, engine => engine.StartRadio(station, _favorites));
+    public Task StartRadio(RadioStation station) => Select(null, engine => engine.StartRadio(station));
 
     /// <inheritdoc />
     public Task EndRadio() => Do(engine => engine.EndRadio());
@@ -388,11 +363,11 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         var episodes = await _sources.Podcasts.EpisodesAsync(_lifetime.Token).ConfigureAwait(false);
         await Do(engine =>
         {
-            if (!turn.IsCurrent || episodes.FirstOrDefault(episode => episode.Id == id) is not { } selected || !MayPlay(selected))
+            if (!turn.IsCurrent || episodes.FirstOrDefault(episode => episode.Id == id) is not { } selected || !_binding.MayPlay(selected))
                 return;
             _fader.Drop();
             engine.StartEpisode(selected, EpisodeQueue.For(episodes, segment, selected.PodcastId)
-                .SkipWhile(episode => episode.Id != id).Skip(1).Where(MayPlay));
+                .SkipWhile(episode => episode.Id != id).Skip(1).Where(_binding.MayPlay));
         }).ConfigureAwait(false);
     }
 
@@ -427,7 +402,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         {
             _requests.Dispose();
             _fader.Drop();
-            if (!_restored)
+            if (!_binding.IsRestored)
                 return null;
             _engine.Pause();
             // The report of the players about the pause would come too late.
@@ -449,23 +424,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         _pauseTimeout?.Dispose();
         _fadeStep?.Dispose();
         _crossfadeStep?.Dispose();
-        _sources.Settings.Changed -= OnSettingChanged;
-        _sources.Library.Changed -= OnLibraryChange;
-        _sources.Library.AnalysisChanged -= OnAnalysisChanged;
-        _sources.Access.Changed -= OnAccessChange;
-        _sources.Network.Changed -= OnNetworkChanged;
-        _sources.NetworkTracks.Changed -= OnNetworkTracks;
-        _sources.NetworkTracks.Unavailable -= OnNetworkTrackUnavailable;
-        _sources.Downloads.NetworkTrackAdopted -= OnNetworkTrackAdopted;
-        _sources.Consents.Podcasts.Changed -= OnPodcastConsent;
-        _sources.Consents.VideoPodcasts.Changed -= OnVideoConsent;
-        _sources.Podcasts.Removed -= OnPodcastRemoved;
-        _sources.Podcasts.ProgressTaken -= OnProgressTaken;
-        _sources.Consents.InternetRadio.Changed -= OnRadioConsent;
-        _sources.EpisodeDownloads.Changed -= OnEpisodeDownloads;
-        _sources.Stations.Changed -= OnStations;
-        _sources.Favorites.Changed -= OnFavorites;
-        _sources.Reactions.Changed -= OnReactions;
+        _binding.Dispose();
         _sources.Radio.Close();
         foreach (var deck in _player.Decks)
             deck.Dispose();
@@ -544,22 +503,13 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
     private async Task<T> Ask<T>(Func<PlaybackCoordinator, T> command)
     {
         var snapshot = await EnsureSnapshotAsync().ConfigureAwait(false);
-        var episode = _restored ? null : await _sources.Podcasts.SessionAsync().ConfigureAwait(false);
+        var episode = _binding.IsRestored ? null : await _sources.Podcasts.SessionAsync().ConfigureAwait(false);
         await _sources.Consents.Podcasts.Ready.ConfigureAwait(false);
-        var station = _restored ? null : await (_station ??= ReadStationAsync()).ConfigureAwait(false);
+        var station = _binding.IsRestored ? null : await _binding.Station.ConfigureAwait(false);
         return await OnThread(() =>
         {
-            if (!_restored)
-            {
-                _restored = true;
-                _engine.Restore(snapshot);
-                // What played when the app was closed comes back paused; its stream is not opened by itself.
-                if (episode is not null && MayPlay(episode))
-                    _engine.StartEpisode(episode, restore: true);
-                else if (station is not null)
-                    _engine.RestoreRadio(station, _favorites);
-            }
-
+            if (!_binding.IsRestored)
+                _binding.Restore(snapshot, episode, station);
             return command(_engine);
         }).ConfigureAwait(false);
     }
@@ -614,7 +564,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         _crossfadeStep = _thread.After(wait, () =>
         {
             _crossfadeDue = long.MaxValue;
-            if (!_disposed && _restored)
+            if (!_disposed && _binding.IsRestored)
                 ScheduleCrossfade(_player.Crossfader.Step());
         });
     }
@@ -631,7 +581,7 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
     {
         if (_disposed)
             return;
-        if (!_restored || !_engine.NeedsTick)
+        if (!_binding.IsRestored || !_engine.NeedsTick)
         {
             _tick?.Dispose();
             _tick = null;
@@ -649,9 +599,9 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
     private void Tick()
     {
         _tick = null;
-        if (_disposed || !_restored)
+        if (_disposed || !_binding.IsRestored)
             return;
-        CheckAccess();
+        _binding.CheckAccess();
         _engine.Tick();
         ScheduleCrossfade(_player.Crossfader.Step());
         ScheduleTick();
@@ -685,149 +635,6 @@ internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume,
         if (!_disposed)
             action();
     });
-
-    private void OnSettingChanged(string key)
-    {
-        if (key == SettingsKeys.Crossfade.Name || key == SettingsKeys.Smooth.Name || key == SettingsKeys.SoftFades.Name)
-        {
-            Post(() =>
-            {
-                _fader.Enabled = _sources.Settings.Get(SettingsKeys.SoftFades);
-                if (!_fader.Enabled)
-                    _fader.Flush();
-                _engine.SetCrossfade(_sources.Settings.Get(SettingsKeys.Crossfade), _sources.Settings.Get(SettingsKeys.Smooth));
-            });
-        }
-    }
-
-    private void OnLibraryChange(object? sender, LibraryChange change) => Post(() =>
-    {
-        if (_restored)
-            _engine.OnLibraryChange(change);
-    });
-
-    private void OnAnalysisChanged(IReadOnlyList<long> tracks, bool measurements)
-    {
-        if (measurements)
-            Post(() =>
-            {
-                if (_restored)
-                    _ = RefreshMeasurementsAsync(tracks);
-            });
-    }
-
-    private async Task RefreshMeasurementsAsync(IReadOnlyList<long> tracks)
-    {
-        try
-        {
-            await _engine.OnMeasurementsChangedAsync(tracks, _lifetime.Token);
-        }
-        catch (OperationCanceledException) when (_disposed)
-        {
-            // The app ends.
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _log.LogWarning(exception, "Could not refresh measured playback gains.");
-        }
-    }
-
-    private void OnAccessChange(object? sender, EventArgs args) => Post(CheckAccess);
-
-    private void CheckAccess()
-    {
-        var available = _sources.Access is { HasCollectionAccess: true, IsMounted: true };
-        if (available && !_readable && _restored)
-            _engine.RecheckFiles();
-        _readable = available;
-    }
-
-    private void OnNetworkChanged(object? sender, EventArgs args) =>
-        Post(() => _engine.OnNetworkChanged(_sources.Network.IsConnected, _sources.Network.IsUnmetered));
-
-    private void OnNetworkTracks() => Post(_engine.OnNetworkTracksChanged);
-
-    private void OnNetworkTrackUnavailable(string id) => Post(() => _engine.OnNetworkTrackUnavailable(id));
-
-    private void OnNetworkTrackAdopted(long from, long to) => Post(() => _engine.OnNetworkTrackAdopted(from, to));
-
-    private void OnFavorites(object? sender, EventArgs args) => Post(_engine.OnDislikesChanged);
-
-    private void OnReactions() => Post(_engine.OnTracksAnswered);
-
-    private void OnPodcastConsent(object? sender, EventArgs args)
-    {
-        if (!_sources.Consents.Podcasts.Enabled)
-            Post(() => _engine.RevokePodcasts());
-    }
-
-    // YouTube switched off: a video that plays from the network stops, the episodes of the feeds go on.
-    private void OnVideoConsent(object? sender, EventArgs args)
-    {
-        if (!_sources.Consents.VideoPodcasts.Enabled)
-            Post(() => _engine.RevokePodcasts(videosOnly: true));
-    }
-
-    private void OnPodcastRemoved(long show) => Post(() => _engine.PodcastRemoved(show));
-
-    private void OnProgressTaken(PocketMusic.Core.Podcasts.Episode episode) => Post(() => _engine.EpisodeMoved(episode));
-
-    private bool MayPlay(Episode episode) =>
-        episode.Downloaded || (episode.Video is null ? _sources.Consents.Podcasts : _sources.Consents.VideoPodcasts).Enabled;
-
-    private void OnRadioConsent(object? sender, EventArgs args)
-    {
-        if (!_sources.Consents.InternetRadio.Enabled)
-            Post(() =>
-            {
-                if (!_engine.IsRadio)
-                    return;
-                _fader.Drop();
-                _engine.EndRadio();
-            });
-    }
-
-    private void OnEpisodeDownloads() => _ = RefreshAsync("the files of the episodes", async () =>
-    {
-        var paths = await _sources.Podcasts.DownloadPathsAsync().ConfigureAwait(false);
-        Post(() => _engine.DownloadsChanged(paths));
-    });
-
-    private void OnStations() => _ = RefreshAsync("the favourite stations", async () =>
-    {
-        var favorites = await _sources.Stations.FavoritesAsync().ConfigureAwait(false);
-        Post(() =>
-        {
-            _favorites = favorites;
-            _engine.SetRadioFavorites(favorites);
-        });
-    });
-
-    private async Task RefreshAsync(string what, Func<Task> read)
-    {
-        try
-        {
-            await read().ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _log.LogWarning($"Could not read {what} ({exception.GetType().Name}).");
-        }
-    }
-
-    private async Task<RadioStation?> ReadStationAsync()
-    {
-        RadioStation? station = null;
-        await RefreshAsync("the station of the player", async () =>
-        {
-            await _sources.Consents.InternetRadio.Ready.ConfigureAwait(false);
-            if (!_sources.Consents.InternetRadio.Enabled)
-                return;
-            _favorites = await _sources.Stations.FavoritesAsync().ConfigureAwait(false);
-            station = await _sources.Stations.SessionAsync().ConfigureAwait(false);
-        }).ConfigureAwait(false);
-        return station;
-    }
 
     // A read that failed (the database did not open) is tried again by the next command.
     private Task<PlaybackSnapshot> EnsureSnapshotAsync()

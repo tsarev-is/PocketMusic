@@ -4,10 +4,14 @@ The outlined and filled icon fonts in PocketMusic are static subsets of Material
 
 The desktop client plays music with [libmpv](https://mpv.io/) (GPL 2.0 or later, or LGPL 2.1 or later, depending on the build), which is loaded while the client runs. The source of the client does not contain it, its packages do:
 
-- the AppImage holds libmpv, FFmpeg and the libraries they need, unchanged from Debian 12 apart from the path they look for each other in. Their licenses and the exact source packages are listed inside, in `usr/share/licenses/libraries`; the sources are at [snapshot.debian.org](https://snapshot.debian.org/);
+- the AppImage holds libmpv, FFmpeg and the libraries they need, unchanged from Debian 12 apart from the path they look for each other in; an empty library made by `build/desktop/collect-libmpv.sh` stands in for libarchive, which the client does not use. Their licenses and the exact source packages are listed inside, in `usr/share/licenses/libraries`; the sources are at [snapshot.debian.org](https://snapshot.debian.org/);
 - the installer for Windows holds `libmpv-2.dll` from the builds of [shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake), which include FFmpeg and are distributed under the GPL 3.0. The sources and the way they are built are in that repository; `build/desktop/fetch.sh` names the exact build and its commit of [mpv](https://github.com/mpv-player/mpv).
 
 You may replace these libraries with your own builds of them. The AppImage starts with the [runtime of AppImage](https://github.com/AppImage/type2-runtime) (MIT), the installer is made with [NSIS](https://nsis.sourceforge.io/) (zlib license).
+
+## Droid Sans Fallback
+
+The desktop client brings the font [Droid Sans Fallback](https://android.googlesource.com/platform/frameworks/base/) by Google for Chinese, Japanese and Korean text on a system without a font of its own for it. `src/PocketMusic.Desktop/Assets/Fonts/DroidSansFallback.ttf` is unchanged, as Debian ships it in `fonts-droid-fallback`. It is distributed under the [Apache License 2.0](build/icons/LICENSE).
 
 ## Source signs
 

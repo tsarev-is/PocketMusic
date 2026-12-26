@@ -104,6 +104,17 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         database.ReadAsync(DuplicateFinder.Find, token);
 
     /// <summary>
+    /// Reads what waits for a decision of the owner.
+    /// </summary>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The questions.
+    /// </returns>
+    public Task<IReadOnlyList<HealthQuestion>> ReadQuestionsAsync(CancellationToken token = default) => database.ReadAsync(HealthQuestions.Read, token);
+
+    /// <summary>
     /// The query of a search for another copy of a track: its artist and title.
     /// </summary>
     /// <param name="trackId">
@@ -159,7 +170,7 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         HealthCategory.NoCover => CountOf(c, NoCoverSql),
         HealthCategory.Broken => CountOf(c, BrokenSql) + CountOf(c, UnreadableSql),
         HealthCategory.NoLyrics => CountOf(c, NoLyricsSql),
-        HealthCategory.AutoFixed => CountOf(c, AutoFixedNamesSql) + CountOf(c, AutoFixedCoversSql) + CountOf(c, GatheredAlbumsSql),
+        HealthCategory.AutoFixed => CountOf(c, AutoFixedNamesSql) + CountOf(c, AutoFixedCoversSql) + CountOf(c, GatheredAlbumsSql) + CountOf(c, MergedCopiesSql),
         HealthCategory.ScatteredAlbums => CountOf(c, ScatteredAlbumsSql),
         HealthCategory.Duplicates => DuplicateFinder.Find(c).Sum(group => group.Copies.Count),
         _ => Items(c, category, goal).Count,
@@ -416,6 +427,17 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         WHERE x.state = 'fixed' AND r.hidden_at IS NULL
         """;
 
+    // While the copy is in the trash it can be put back.
+    private const string MergedCopiesSql =
+        """
+        SELECT m.id, coalesce(t.title_override, rec.title),
+            coalesce((SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE ra.recording_id = rec.id AND ra.role = 'primary'
+                AND a.kind <> 'unknown' ORDER BY ra.position LIMIT 1), ''), t.id, t.release_id, m.created_at
+        FROM duplicate_merge m JOIN v_track_visible t ON t.id = m.kept_track_id JOIN recording rec ON rec.id = t.recording_id
+        WHERE m.automatic = 1 AND m.accepted = 0 AND m.undone_at IS NULL
+            AND EXISTS (SELECT 1 FROM duplicate_merge_move v JOIN track o ON o.id = v.ref_a WHERE v.merge_id = m.id AND v.kind = 'trashed' AND o.state = 'trashed')
+        """;
+
     private const string ScatteredAlbumsSql =
         """
         SELECT g.id, coalesce(g.title, ''), coalesce(g.artist, ''), g.matched, g.total, g.updated_at, g.candidates, g.release_id
@@ -457,6 +479,12 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
             CoverReason = TidyCovers.Parse(r.GetStringOrNull(3)),
         })))
         .Concat(Albums(c, HealthCategory.AutoFixed, GatheredAlbumsSql))
+        .Concat(c.Query(MergedCopiesSql, r => (At: r.GetInt64(5), Item: new HealthItem(HealthCategory.AutoFixed, r.GetString(1), r.GetString(2))
+        {
+            MergeId = r.GetInt64(0),
+            TrackId = r.GetInt64(3),
+            ReleaseId = r.GetInt64OrNull(4),
+        })))
         .OrderByDescending(row => row.At).ThenBy(row => row.Item.Title, StringComparer.CurrentCultureIgnoreCase)
         .Select(row => row.Item),
     ];

@@ -820,6 +820,69 @@ public sealed class SearchViewTests
     }
 
     [AvaloniaTest]
+    public async Task Voice_ARecogniserReadyAfterTheAttemptEnded_DoesNotLeaveTheFieldListening()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        rig.Speech.Listening = false;
+        await rig.Model.ListenAsync();
+
+        rig.Speech.Ready!();
+
+        Assert.That(rig.Model.IsListening, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task Voice_StoppedByWhoeverHearsThatTheAttemptIsOver_DropsWhatWasSaid()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        rig.Speech.Outcome = new SpeechOutcome(SpeechResult.Recognized, "Земфира");
+        rig.Model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SearchViewModel.IsListening) && !rig.Model.IsListening) rig.Model.CancelVoice();
+        };
+
+        await rig.Model.ListenAsync();
+
+        Assert.That(rig.Model.Query, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task TheRecentListsThatWereReadAtTheEnd_ChangeNothingAfterIt()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        await rig.Model.RefreshAsync();
+        rig.Harness.Pump();
+        var changes = new List<string?>();
+        rig.Model.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        await rig.History.RecordQueryAsync("Земфира");
+
+        var reading = rig.Model.RefreshAsync();
+        rig.Model.Dispose();
+        await reading;
+
+        Assert.That(changes, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task AChangeOfTheLibraryJustBeforeTheEnd_ReadsNothingAfterIt()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        await rig.Model.SetQueryAsync("Земфира");
+        var read = rig.Search.Calls.Count;
+        rig.Host.RaiseLibraryChanged();
+
+        rig.Model.Dispose();
+        rig.Harness.Playback.Clock.Advance(TimeSpan.FromSeconds(1));
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
+
+        Assert.That(rig.Search.Calls, Has.Count.EqualTo(read));
+    }
+
+    [AvaloniaTest]
     public async Task NoMicrophoneButton_WithoutASpeechPort()
     {
         await using var h = new Disposer(SearchRig.Start(speech: false));

@@ -6,11 +6,9 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations.Control;
@@ -61,9 +59,7 @@ public sealed class NowPlayingView : Grid
     internal const double SourceGap = 10;
 
     private readonly NowPlayingViewModel _model;
-    private readonly Border _backgroundPrevious = new(), _backgroundCurrent = new() { Name = "NowPlayingBackground" };
-    private readonly Image _imagePrevious = BackdropImage(), _imageCurrent = BackdropImage("NowPlayingBackdrop");
-    private readonly Border _scrimPrevious = Scrim(), _scrimCurrent = Scrim();
+    private readonly PlayerBackdrop _backdrop = new();
     private readonly Grid _layout = new() { Name = "NowPlayingLayout", RowDefinitions = new("Auto,*,Auto,Auto,Auto,Auto,Auto") };
     private readonly Artwork _cover = new(ArtworkSize.NowPlaying) { Name = "NowPlayingCover", CornerRadius = new(16) };
     private readonly Artwork _coverPrevious = new(ArtworkSize.NowPlaying) { Name = "NowPlayingCoverPrevious", CornerRadius = new(16), IsVisible = false, IsHitTestVisible = false };
@@ -105,7 +101,7 @@ public sealed class NowPlayingView : Grid
     private TrackSwipe? _entering;
     private readonly DoubleTapDetector _doubleTap = new(TimeSpan.FromMilliseconds(300));
     private ITimer? _tipTimer, _heartTimer, _coverTimer;
-    private int _coverVersion, _backgroundVersion, _blurRequest;
+    private int _coverVersion;
     private Thickness _insets;
     private IGestureExclusion? _gestureExclusion;
 
@@ -122,20 +118,7 @@ public sealed class NowPlayingView : Grid
         DataContext = model;
         ClipToBounds = true;
         Background = new SolidColorBrush(Color.FromRgb(11, 12, 15));
-        _backgroundPrevious.Child = new Grid { Children = { _imagePrevious, _scrimPrevious } };
-        _backgroundCurrent.Child = new Grid { Children = { _imageCurrent, _scrimCurrent } };
-        _backgroundPrevious.IsHitTestVisible = _backgroundCurrent.IsHitTestVisible = false;
-        AutomationProperties.SetAccessibilityView(_backgroundPrevious, AccessibilityView.Raw);
-        AutomationProperties.SetAccessibilityView(_backgroundCurrent, AccessibilityView.Raw);
-        DetachedFromVisualTree += (_, _) =>
-        {
-            _blurRequest++;
-            ClearPreviousBackground();
-            (_imageCurrent.Source as Bitmap)?.Dispose();
-            _imageCurrent.Source = null;
-        };
-        Children.Add(_backgroundPrevious);
-        Children.Add(_backgroundCurrent);
+        Children.Add(_backdrop);
         Children.Add(_layout);
 
         // Header: «⌄», «Играет из ...», «Поделиться», «⋮». A computer closes it with a cross in the corner, as it closes a window.
@@ -173,7 +156,7 @@ public sealed class NowPlayingView : Grid
             model.Swiped(swipe == TrackSwipe.Next);
 
             // Without a new track («предыдущий» that starts the same one again) the cover comes back anyway.
-            DispatcherTimer.RunOnce(EnterCover, DesignSystem.Motion.Motion.Long);
+            DispatcherTimer.RunOnce(EnterCover, MotionTimes.Long);
         };
         coverHost.PointerReleased += OnCoverReleased;
         coverHost.VerticalAlignment = VerticalAlignment.Top;
@@ -391,7 +374,7 @@ public sealed class NowPlayingView : Grid
     /// <summary>
     /// Gets the duration of the last background change.
     /// </summary>
-    public TimeSpan? LastBackgroundTransition { get; private set; }
+    public TimeSpan? LastBackgroundTransition => _backdrop.LastTransition;
 
     /// <summary>
     /// Gets the duration and the peak scale of the last ♥ pulse.
@@ -573,7 +556,7 @@ public sealed class NowPlayingView : Grid
         return button;
     }
 
-    private static void SetRound(Button button, string caption, string? name = null, string? glyph = null)
+    private static void SetRound(Button button, string caption, string name, string? glyph = null)
     {
         if (button.Content is StackPanel { Children: [Border { Child: PmIcon icon }, TextBlock label] })
         {
@@ -584,7 +567,7 @@ public sealed class NowPlayingView : Grid
             }
         }
 
-        AutomationProperties.SetName(button, name ?? caption);
+        AutomationProperties.SetName(button, name);
     }
 
     private static void SetText(TextBlock text, Control owner, string value)
@@ -816,7 +799,7 @@ public sealed class NowPlayingView : Grid
 
         if (property is null or nameof(PlaybackSession.Cover) || property == nameof(PlaybackSession.Current) && session.Cover is null)
         {
-            UpdateBackground(property is not null);
+            _backdrop.Show(session.Cover, _model.AlbumColor, property is not null);
         }
     }
 
@@ -892,7 +875,7 @@ public sealed class NowPlayingView : Grid
 
         _coverPrevious.Source = previous;
         _coverPrevious.IsVisible = true;
-        DesignSystem.Motion.Motion.Animate(_cover, "Opacity", MotionTimes.Medium, 0, 1);
+        MotionTimes.Animate(_cover, "Opacity", MotionTimes.Medium, 0, 1);
 
         // The old bitmap is released a second after the change; the layer lets go of it long before that.
         _coverTimer?.Dispose();
@@ -914,12 +897,12 @@ public sealed class NowPlayingView : Grid
         }
 
         visual.CenterPoint = new Vector3D(target.Bounds.Width / 2, target.Bounds.Height / 2, 0);
-        DesignSystem.Motion.Motion.AnimateVector(target, "Scale", duration, new Vector3D(start, start, 1), new Vector3D(end, end, 1),
+        MotionTimes.AnimateVector(target, "Scale", duration, new Vector3D(start, start, 1), new Vector3D(end, end, 1),
             middle: new Vector3D(middle, middle, 1));
         if (rise > 0)
         {
             var origin = new Vector3D(target.Bounds.X, target.Bounds.Y, 0);
-            DesignSystem.Motion.Motion.AnimateVector(target, "Offset", duration, origin, origin - new Vector3D(0, rise, 0));
+            MotionTimes.AnimateVector(target, "Offset", duration, origin, origin - new Vector3D(0, rise, 0));
         }
     }
 
@@ -933,95 +916,6 @@ public sealed class NowPlayingView : Grid
         dot.Role(Shape.FillProperty, "Accent");
         return dot;
     }
-
-    /// <summary>
-    /// The background follows the cover; an album without a cover gets its own gradient. The change runs 400 ms.
-    /// </summary>
-    /// <param name="animate">
-    /// Whether the change is animated.
-    /// </param>
-    private async void UpdateBackground(bool animate)
-    {
-        var request = ++_blurRequest;
-        Bitmap? blurred = null;
-        if (_model.Session.Cover is { Bitmap: { } bitmap } cover)
-        {
-            using var lease = cover.Retain();
-            try
-            {
-                blurred = await Task.Run(() => BackgroundCache.BlurThumbnail(bitmap));
-            }
-            catch (Exception error) when (error is InvalidOperationException or ArgumentException or NotSupportedException)
-            {
-                Ui.Service<ILoggerFactory>()?.CreateLogger<NowPlayingView>().LogWarning(error, "Could not blur the playing cover.");
-            }
-
-            if (request != _blurRequest)
-            {
-                blurred?.Dispose();
-                return;
-            }
-        }
-
-        ClearPreviousBackground();
-        // The layers stay in place; only their content moves from the current layer to the previous one.
-        _backgroundPrevious.Background = _backgroundCurrent.Background;
-        _imagePrevious.Source = _imageCurrent.Source;
-        _scrimPrevious.IsVisible = _scrimCurrent.IsVisible;
-        if (blurred != null)
-        {
-            _backgroundCurrent.Background = null;
-            _imageCurrent.Source = blurred;
-            _scrimCurrent.IsVisible = true;
-        }
-        else
-        {
-            var album = _model.AlbumColor;
-            _backgroundCurrent.Background = Gradient(Color.FromUInt32(0xff000000 | album.Packed), Color.FromRgb(11, 12, 15));
-            _imageCurrent.Source = null;
-            _scrimCurrent.IsVisible = false;
-        }
-
-        // The previous layer only shows through while the new one fades in; then it lets go of the old cover.
-        var version = ++_backgroundVersion;
-        if (animate)
-        {
-            LastBackgroundTransition = MotionTimes.Long;
-            DesignSystem.Motion.Motion.Animate(_backgroundCurrent, "Opacity", MotionTimes.Long, 0, 1);
-            DispatcherTimer.RunOnce(() =>
-            {
-                if (version == _backgroundVersion)
-                {
-                    ClearPreviousBackground();
-                }
-            }, MotionTimes.Long);
-        }
-        else
-        {
-            ClearPreviousBackground();
-        }
-    }
-
-    private void ClearPreviousBackground()
-    {
-        _backgroundPrevious.Background = null;
-        (_imagePrevious.Source as Bitmap)?.Dispose();
-        _imagePrevious.Source = null;
-        _scrimPrevious.IsVisible = false;
-    }
-
-    private static Image BackdropImage(string? name = null) =>
-        new() { Name = name, Stretch = Stretch.UniformToFill };
-
-    private static Border Scrim() =>
-        new() { IsVisible = false, Background = Gradient(Color.FromArgb(160, 0, 0, 0), Color.FromArgb(230, 0, 0, 0)) };
-
-    private static LinearGradientBrush Gradient(Color top, Color bottom) => new()
-    {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-        GradientStops = [new GradientStop(top, 0), new GradientStop(bottom, 1)],
-    };
 
     private void OnCoverReleased(object? sender, PointerReleasedEventArgs e)
     {
@@ -1050,7 +944,7 @@ public sealed class NowPlayingView : Grid
             _heart.UpdateLayout();
             const double rise = 32;
             LastHeartRise = rise;
-            DesignSystem.Motion.Motion.Animate(_heart, "Opacity", HeartDuration, 0, 0, middle: 1);
+            MotionTimes.Animate(_heart, "Opacity", HeartDuration, 0, 0, middle: 1);
             Pulse(_heart, HeartDuration, .6, 1.15, 1, rise);
         }
 
@@ -1069,7 +963,7 @@ public sealed class NowPlayingView : Grid
     // The keyboard opens at once: the owner held the title for long enough to mean it.
     private void Rename()
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } sheets || (Snackbars ?? Ui.Service<SnackbarQueue>()) is not { } messages)
+        if (this.FindAncestorOfType<SheetHost>() is not { } sheets || Messages is not { } messages)
         {
             return;
         }
@@ -1099,7 +993,7 @@ public sealed class NowPlayingView : Grid
 
         if (track is not { } own)
         {
-            (Snackbars ?? Ui.Service<SnackbarQueue>())?.Show(new(ShellTexts.CorrectOwnOnly));
+            Messages?.Show(new(ShellTexts.CorrectOwnOnly));
             return;
         }
 
@@ -1125,14 +1019,22 @@ public sealed class NowPlayingView : Grid
     /// </summary>
     internal void ShowMenu()
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } sheets || (Snackbars ?? Ui.Service<SnackbarQueue>()) is not { } snackbars)
+        if (this.FindAncestorOfType<SheetHost>() is not { } sheets || Messages is not { } snackbars)
         {
             return;
         }
 
         if (_model.NetworkTrack is { } outside && _model.Network is { } network)
         {
-            network.Try(async () => ShowMenu(sheets, snackbars, await network.MenuAsync(sheets, outside, Core.Playback.PlaybackSurfaces.NowPlaying, MenuButton, answers: false)));
+            // The bar of a wide window asks for the menu while the player is closed.
+            bool IsOpen() => this.FindAncestorOfType<ShellView>()?.DataContext is ShellViewModel { IsNowPlayingOpen: true };
+            var open = IsOpen();
+            network.Try(async () =>
+            {
+                var actions = await network.MenuAsync(sheets, outside, Core.Playback.PlaybackSurfaces.NowPlaying, MenuButton, answers: false);
+                // The next track may have begun, or the player closed, while the actions were read.
+                if (_model.NetworkTrack == outside && IsOpen() == open) ShowMenu(sheets, snackbars, actions);
+            });
             return;
         }
 
@@ -1180,10 +1082,7 @@ public sealed class NowPlayingView : Grid
                 Go(ShellTexts.SeekBack, Icons.Replay10, () => model.SeekBy(false), true),
                 Go(ShellTexts.SeekForward, Icons.Forward10, () => model.SeekBy(true), true),
             ],
-            [
-                .. OpenCarMode is { } openCar ? [Go(CarModeTexts.Title, Icons.DirectionsCar, openCar, true)] : Array.Empty<MenuAction>(),
-                .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
-            ],
+            general,
             model.AnswerItems(sheets, MenuButton),
         ];
         var sheet = ActionMenu.Create(model.Session.Title, model.Session.Artist, model.Session.Cover, actions, sheets, snackbars);
@@ -1201,4 +1100,6 @@ public sealed class NowPlayingView : Grid
     /// Gets or sets the snackbars the menu reports to.
     /// </summary>
     public SnackbarQueue? Snackbars { get; set; }
+
+    private SnackbarQueue? Messages => Snackbars ?? Ui.Service<SnackbarQueue>();
 }

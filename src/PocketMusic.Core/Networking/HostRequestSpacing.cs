@@ -1,4 +1,4 @@
-using System.Net.Http;
+using PocketMusic.Core.Metadata.Outbound;
 
 namespace PocketMusic.Core.Networking;
 
@@ -12,6 +12,7 @@ public sealed class HostRequestSpacing : DelegatingHandler
     private readonly string _host;
     private readonly TimeSpan _interval;
     private readonly TimeProvider _time;
+    private readonly Func<bool>? _allowed;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private long? _last;
 
@@ -30,12 +31,16 @@ public sealed class HostRequestSpacing : DelegatingHandler
     /// <param name="host">
     /// The provider whose requests share this interval.
     /// </param>
-    public HostRequestSpacing(HttpMessageHandler inner, TimeSpan interval, TimeProvider time, string host)
+    /// <param name="allowed">
+    /// Asked again when the wait is over: a request that waited for its turn while the owner switched the service off is not sent.
+    /// </param>
+    public HostRequestSpacing(HttpMessageHandler inner, TimeSpan interval, TimeProvider time, string host, Func<bool>? allowed = null)
         : base(inner)
     {
         _host = host;
         _interval = interval;
         _time = time;
+        _allowed = allowed;
     }
 
     /// <inheritdoc />
@@ -60,6 +65,11 @@ public sealed class HostRequestSpacing : DelegatingHandler
                     {
                         await Task.Delay(wait, _time, cancellationToken).ConfigureAwait(false);
                     }
+                }
+
+                if (_allowed is not null && !_allowed())
+                {
+                    throw new OutboundServiceDisabledException();
                 }
 
                 // An automatic request whose music started during the wait does not leave.

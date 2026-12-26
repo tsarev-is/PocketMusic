@@ -137,6 +137,7 @@ public sealed partial class HomeView : Grid
         _sections.Children.AddRange([interrupted, _transfer]);
         if (model.Updates is { } updates) _sections.Children.Add(new UpdateCard(updates));
         if (model.Setup is { } setup) _sections.Children.Add(new Settings.QuickSetupCard(setup));
+        if (model.Questions is { } questions) _sections.Children.Add(new LibraryQuestionsCard(questions));
         if (model.Moods is { } moods) _moods = new MoodChips(moods);
         AddSlots();
         _sections.Children.Add(_empty);

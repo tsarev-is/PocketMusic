@@ -273,6 +273,11 @@ public sealed record HealthItem(HealthCategory Category, string Title, string Su
     public TidyCoverReason? CoverReason { get; init; }
 
     /// <summary>
+    /// The merge of two copies, when the row is a song whose copy went to the trash by itself.
+    /// </summary>
+    public long? MergeId { get; init; }
+
+    /// <summary>
     /// The change of an album, when the row is an album gathered from scattered tracks, or an offer to gather it.
     /// </summary>
     public long? ChangeId { get; init; }
@@ -360,7 +365,21 @@ public sealed record DuplicateCopy(long TrackId, long FileId, string Title, stri
     /// The SHA-256 of the file.
     /// </summary>
     public string? Sha256 { get; init; }
+
+    // As much as the key of a pair needs.
+    internal static DuplicateCopy OfFile(long track, long file, string title, string? sha256) => new(track, file, title, "", "", "", null, "", "") { Sha256 = sha256 };
 }
+
+/// <summary>
+/// Two copies that are one song beyond doubt, and which of them stays.
+/// </summary>
+/// <param name="Kept">
+/// The copy that stays.
+/// </param>
+/// <param name="Dropped">
+/// The copy that goes to the trash.
+/// </param>
+internal sealed record SureCopy(DuplicateCopy Kept, DuplicateCopy Dropped);
 
 /// <summary>
 /// A group «Возможно, это одно и то же».
@@ -368,4 +387,10 @@ public sealed record DuplicateCopy(long TrackId, long FileId, string Title, stri
 /// <param name="Copies">
 /// The copies, the best quality first.
 /// </param>
-public sealed record DuplicateGroup(IReadOnlyList<DuplicateCopy> Copies);
+public sealed record DuplicateGroup(IReadOnlyList<DuplicateCopy> Copies)
+{
+    /// <summary>
+    /// Whether the owner is asked about it: a song on its album and on a collection of the best is listed, and is no copy that is too much.
+    /// </summary>
+    public bool IsQuestion { get; init; } = true;
+}

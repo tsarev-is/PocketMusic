@@ -21,17 +21,3 @@ public interface IImportNavigator
     /// </param>
     void OpenTracks(IReadOnlyList<long> trackIds, IReadOnlyList<long> releaseIds);
 }
-
-/// <summary>
-/// The navigator of a host without library screens.
-/// </summary>
-public sealed class NoImportNavigator : IImportNavigator
-{
-    /// <inheritdoc />
-    public bool CanOpen => false;
-
-    /// <inheritdoc />
-    public void OpenTracks(IReadOnlyList<long> trackIds, IReadOnlyList<long> releaseIds)
-    {
-    }
-}

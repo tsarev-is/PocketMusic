@@ -603,7 +603,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     /// because nothing is wrong with their files.
     /// </summary>
     internal string MissingReason(ListRow row) => !HostFeatures.Current.IsPhone && row.Path is { Length: > 0 } path
-        && !path.StartsWith(storage.LibraryRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+        && !CollectionPaths.IsInside(path, storage.LibraryRoot)
             ? Strings.FileInAnotherFolder
             : Strings.FileMissing;
 

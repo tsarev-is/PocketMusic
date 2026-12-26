@@ -1,7 +1,7 @@
 name: Build
 
 # dev: tests, the APK and the packages of the desktop client. main: the same, then the release of a new version.
-# The app for the phone and the desktop client have versions and releases of their own.
+# The app for the phone and the desktop client have versions of their own. When both are new, they come in one release; when only one is, it comes alone.
 on:
   push:
     branches: [ "main", "dev" ]
@@ -19,7 +19,8 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  # A version is released once: the push that brings a new one to main creates its tag and its release.
+  # A version is released once, by the push that brings it to main. The release of the phone is known by its tag. The version of the computer
+  # may stand in a release of the phone, so it is known by the name of its package.
   version:
     name: Version
     if: github.ref == 'refs/heads/main'
@@ -33,23 +34,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Read the version
+      - name: Read the versions
         id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          look() { # <prefix of the outputs> <version> <tag>
-            tag=$(git ls-remote --tags origin "refs/tags/$3")
-            echo "$1version=$2" >> "$GITHUB_OUTPUT"
-            if [ -n "$tag" ]; then
-              echo "$3 is already released."
-              echo "$1new=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "$1new=true" >> "$GITHUB_OUTPUT"
-            fi
+          answer() { # <prefix of the outputs> <version> <what is found of it on GitHub>
+            [ -n "$2" ] || { echo "::error::A project has no version."; exit 1; }
+            [ -n "$3" ] && new=false || new=true
+            echo "$1version=$2, new: $new"
+            printf '%sversion=%s\n%snew=%s\n' "$1" "$2" "$1" "$new" >> "$GITHUB_OUTPUT"
           }
           version=$(grep -oP '<ApplicationDisplayVersion>\K[^<]+' src/PocketMusic.Android/PocketMusic.Android.csproj)
-          look "" "$version" "v$version"
+          found=$(git ls-remote --tags origin "refs/tags/v$version")
+          answer "" "$version" "$found"
           version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
-          look desktop- "$version" "desktop-v$version"
+          packages=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].assets[].name')
+          answer desktop- "$version" "$(grep -Fx "PocketMusic-$version-x86_64.AppImage" <<< "$packages" || true)"
 
   test:
     name: Test
@@ -185,6 +187,13 @@ jobs:
           version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
           bash build/desktop/check-appimage.sh "$RUNNER_TEMP/$PACKAGE" "$version"
 
+      # As the catalog of AppImages tries it: on the oldest system it has to start on, without a network.
+      - name: Start the AppImage on Ubuntu 22.04
+        if: matrix.system == 'linux'
+        run: |
+          version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
+          bash build/desktop/check-oldest.sh "$RUNNER_TEMP/$PACKAGE" "$version"
+
       - name: Make the installer
         if: matrix.system == 'windows'
         run: |
@@ -217,33 +226,47 @@ jobs:
         shell: pwsh
         run: ./build/desktop/check-installer.ps1 "$env:RUNNER_TEMP/setup/PocketMusic-Setup-x64.exe"
 
+  # One release for everything that is new. A part whose version stays neither goes into it nor holds it up.
   release:
     name: Release
-    needs: [ version, test, apk ]
-    if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true'
+    needs: [ version, test, apk, desktop, desktop-windows-check ]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.test.result == 'success'
+      && (needs.version.outputs.new == 'true' || needs.version.outputs.desktop-new == 'true')
+      && (needs.version.outputs.new != 'true' || needs.apk.result == 'success')
+      && (needs.version.outputs.desktop-new != 'true' || (needs.desktop.result == 'success' && needs.desktop-windows-check.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      # Empty for the part that is not new.
+      PHONE: ${{ needs.version.outputs.new == 'true' && needs.version.outputs.version || '' }}
+      DESKTOP: ${{ needs.version.outputs.desktop-new == 'true' && needs.version.outputs.desktop-version || '' }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v8
+        if: env.PHONE != ''
         with:
           name: apk
           path: ${{ runner.temp }}/apk
 
       - name: Sign the APK
+        if: env.PHONE != ''
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: bash build/sign-apk.sh "$RUNNER_TEMP/apk/com.pocketmusic-Signed.apk" "$RUNNER_TEMP/PocketMusic-$VERSION.apk"
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          bash build/sign-apk.sh "$RUNNER_TEMP/apk/com.pocketmusic-Signed.apk" "$RUNNER_TEMP/release/PocketMusic-$PHONE.apk"
 
       # Android installs an update only with the certificate of the installed version.
       - name: Compare the certificate with the last release
+        if: env.PHONE != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -253,71 +276,32 @@ jobs:
             exit 0
           fi
           gh release download "$last" --pattern '*.apk' --dir "$RUNNER_TEMP/last"
-          bash build/same-certificate.sh "$RUNNER_TEMP"/last/*.apk "$RUNNER_TEMP/PocketMusic-$VERSION.apk"
+          bash build/same-certificate.sh "$RUNNER_TEMP"/last/*.apk "$RUNNER_TEMP/release/PocketMusic-$PHONE.apk"
 
-      # The app updates itself from this release: the name of the APK and of the tag must stay as they are.
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(git ls-remote --tags origin "refs/tags/v$VERSION")
-          if [ -n "$tag" ]; then
-            echo "::error::The tag v$VERSION appeared during the build."
-            exit 1
-          fi
-          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^(## \[|\[[^]]+\]: )/ { exit } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" "$RUNNER_TEMP/PocketMusic-$VERSION.apk" --target "$GITHUB_SHA" --title "Pocket Music $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest
-
-  desktop-release:
-    name: Release of the desktop client
-    needs: [ version, test, desktop, desktop-windows-check ]
-    if: github.ref == 'refs/heads/main' && needs.version.outputs.desktop-new == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.version.outputs.desktop-version }}
-    steps:
       - uses: actions/download-artifact@v8
+        if: env.DESKTOP != ''
         with:
           pattern: desktop-*
           merge-multiple: true
-          path: ${{ runner.temp }}/desktop
+          path: ${{ runner.temp }}/release
 
-      # The client updates itself from this release: the names of the files and of the tag must stay as they are.
-      # It is never the latest one: phones look for their update there.
       - name: Publish the release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          if gh api "repos/$GH_REPO/git/ref/tags/desktop-v$VERSION" > /dev/null 2>&1; then
-            echo "::error::The tag desktop-v$VERSION appeared during the build."
-            exit 1
-          fi
-          cat > "$RUNNER_TEMP/notes.md" <<NOTES
-          Pocket Music for the computer.
+        run: bash build/publish-release.sh "$PHONE" "$DESKTOP" "$GITHUB_SHA" "$RUNNER_TEMP/release"
 
-          - Linux: \`PocketMusic-x86_64.AppImage\`, allow it to run and open it.
-          - Windows: \`PocketMusic-Setup-x64.exe\`.
-
-          What is new: [CHANGELOG](https://github.com/$GH_REPO/blob/desktop-v$VERSION/CHANGELOG.md)
-          NOTES
-          gh release create "desktop-v$VERSION" "$RUNNER_TEMP/desktop/PocketMusic-x86_64.AppImage" "$RUNNER_TEMP/desktop/PocketMusic-Setup-x64.exe" \
-            --target "$GITHUB_SHA" --title "Pocket Music for the computer $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest=false
-
-  # GitHub has one latest release, and it is the one of the phone. The links to the desktop client lead to this release of their own:
-  # its tag and the names of its files never change, and only a new version of the client replaces them.
+  # A release of the phone alone has no packages for the computer, and GitHub has one latest release. The links to the desktop client lead to
+  # this release of their own: its tag and the names of its files never change, and only a new version of the client replaces them.
   desktop-latest:
     name: Links to the latest desktop client
-    needs: [ version, desktop-release ]
+    needs: [ version, release ]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.version.outputs.desktop-new == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
-    env:
-      VERSION: ${{ needs.version.outputs.desktop-version }}
     steps:
       - uses: actions/checkout@v7
 
@@ -331,4 +315,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: bash build/desktop/publish-latest.sh "$VERSION" "$GITHUB_SHA" "$RUNNER_TEMP/desktop"
+          VERSION: ${{ needs.version.outputs.desktop-version }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: bash build/desktop/publish-latest.sh "$VERSION" "$TAG" "$GITHUB_SHA" "$RUNNER_TEMP/desktop"

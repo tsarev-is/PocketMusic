@@ -1,3 +1,5 @@
+using PocketMusic.Core.Library;
+
 namespace PocketMusic.Core.Playback;
 
 /// <summary>
@@ -64,7 +66,7 @@ public static class PreviewStreamPolicy
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || !uri.IsFile || uri.Host.Length != 0)
             return false;
-        var root = Path.GetFullPath(stagingRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return Path.GetFullPath(uri.LocalPath).StartsWith(root, StringComparison.Ordinal);
+        var (path, root) = (Path.GetFullPath(uri.LocalPath), Path.GetFullPath(stagingRoot).TrimEnd(Path.DirectorySeparatorChar));
+        return path != root && CollectionPaths.IsInside(path, root);
     }
 }

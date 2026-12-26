@@ -77,17 +77,6 @@ public sealed class QueueDragTracker
     }
 
     /// <summary>
-    /// Shifts the drag by an auto-scroll of the list.
-    /// </summary>
-    /// <param name="delta">
-    /// How far the list scrolled, in dp.
-    /// </param>
-    public void Scrolled(double delta)
-    {
-        startY -= delta;
-    }
-
-    /// <summary>
     /// Drops the row.
     /// </summary>
     /// <returns>

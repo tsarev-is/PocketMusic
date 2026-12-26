@@ -221,7 +221,8 @@ public sealed partial class AlbumRegroups
     internal static bool HasChanged(SqliteConnection c)
     {
         var (rows, known) = (ReadRows(c), Known(c));
-        return Changed(rows, known, (cohort, stamp) => stamp == StampOf(cohort, true) || stamp == StampOf(cohort, false)).Any() || HasChangedSingles(c, rows, known);
+        return Changed(rows, known, (cohort, stamp) => stamp == StampOf(cohort, true) || stamp == StampOf(cohort, false)).Any()
+            || HasChangedSingles(c, rows, known) || DueParts(c, rows, known).Any();
     }
 
     private static Dictionary<string, string?> Known(SqliteConnection c) =>
@@ -248,7 +249,7 @@ public sealed partial class AlbumRegroups
                 SELECT DISTINCT batch_id FROM import_item WHERE state IN ('receiving', 'staged', 'waiting_access', 'extracting', 'publishing')
                 """, r => r.GetInt64(0)).ToHashSet();
             var (rows, known) = (ReadRows(c), Known(c));
-            var singles = DueSingles(c, rows, known).ToList();
+            var singles = DueSingles(c, rows, known).Concat(DueParts(c, rows, known)).ToList();
             var changed = Changed(rows, known, (cohort, stamp) => stamp == StampOf(cohort)).Where(g => !g.Any(r => r.Batch is { } batch && unfinished.Contains(batch))).ToList();
             if (changed.Count == 0)
             {
@@ -314,6 +315,20 @@ public sealed partial class AlbumRegroups
         if (key.StartsWith(SinglesCohort, StringComparison.Ordinal))
         {
             return await LookAtSinglesAsync(cohortId, key, intent, mayGoOn, token).ConfigureAwait(false);
+        }
+
+        if (key.StartsWith(PartsCohort, StringComparison.Ordinal))
+        {
+            try
+            {
+                return await LookAtPartsAsync(cohortId, key, intent, mayGoOn, token).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is OutboundWifiRequiredException or PlaybackDeferredException or IOException or UnauthorizedAccessException)
+            {
+                // The album keeps its turn for the next pass.
+                _logger.LogInformation($"The parts of cohort {cohortId} were not joined ({exception.GetType().Name}).");
+                return 0;
+            }
         }
 
         var rows = await _writer.Database.ReadAsync(ReadRows, token).ConfigureAwait(false);
@@ -425,7 +440,7 @@ public sealed partial class AlbumRegroups
     private static IEnumerable<string> CohortsOf(SqliteConnection c)
     {
         var rows = ReadRows(c);
-        return rows.Select(r => r.Cohort).Concat(Singles(c, rows).Select(g => g.Key));
+        return rows.Select(r => r.Cohort).Concat(Singles(c, rows).Select(g => g.Key)).Concat(SplitAlbums(c, rows).Select(g => g.Key));
     }
 
     /// <summary>

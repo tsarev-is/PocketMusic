@@ -66,7 +66,7 @@ public sealed class SearchSessionStore(LibraryDbWriter writer, TimeProvider time
         await writer.Ready.WaitAsync(token).ConfigureAwait(false);
         var row = await writer.Database.ReadAsync(
             c => c.Query("SELECT query, chip, scroll, results_json FROM search_session WHERE id = 1",
-                r => (Query: r.GetString(0), Chip: r.GetString(1), Scroll: r.GetDouble(2), Json: r.IsDBNull(3) ? null : r.GetString(3))), token)
+                r => (Query: r.GetString(0), Chip: r.GetString(1), Scroll: r.GetDouble(2), Json: r.GetStringOrNull(3))), token)
             .ConfigureAwait(false);
         if (row.Count == 0)
             return null;

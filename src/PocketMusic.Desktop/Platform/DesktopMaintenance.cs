@@ -5,6 +5,7 @@ using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Reconciliation;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Health;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Editions;
 
@@ -185,18 +186,14 @@ internal sealed class DesktopMaintenance(IServiceProvider services, TimeProvider
         return BackgroundResult.Done;
     }
 
-    // The names first and from the first file, then the albums.
     private async Task<BackgroundResult> TidyAsync(CancellationToken token)
     {
         await _turn.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var batches = services.GetRequiredService<MaintenanceBatches>();
-            var names = services.GetRequiredService<TidyWork>();
-            batches.ResetCursor(names.Name);
-            return await batches.RunAsync(names, token).ConfigureAwait(false) == MaintenanceOutcome.Done
-                && await batches.RunAsync(services.GetRequiredService<AlbumRegroupWork>(), token).ConfigureAwait(false) == MaintenanceOutcome.Done
-                    ? BackgroundResult.Done : BackgroundResult.Later;
+            return await OwnerTidy.RunAsync(services.GetRequiredService<MaintenanceBatches>(), services.GetRequiredService<TidyWork>(),
+                services.GetRequiredService<AlbumRegroupWork>(), services.GetRequiredService<BackgroundCalm>(),
+                services.GetRequiredService<BackgroundSwitches>(), token).ConfigureAwait(false);
         }
         finally
         {

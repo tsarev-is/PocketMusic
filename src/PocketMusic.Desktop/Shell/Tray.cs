@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Desktop.Platform;
 using PocketMusic.Player;
@@ -108,6 +109,10 @@ internal sealed class Tray(PlaybackSession session, DesktopLanguage language, Wi
     /// <inheritdoc />
     public void Dispose()
     {
+        // The window has taken it away already when the services are closed, on another thread. One that is left goes with the process.
+        if (_icon is not { } icon || !Dispatcher.UIThread.CheckAccess())
+            return;
+        _icon = null;
         language.Changed -= FillMenu;
         session.PropertyChanged -= OnSession;
         behavior.TrayIconChanged -= Draw;
@@ -118,8 +123,7 @@ internal sealed class Tray(PlaybackSession session, DesktopLanguage language, Wi
             TrayIcon.SetIcons(app, null);
         }
 
-        _icon?.Dispose();
-        _icon = null;
+        icon.Dispose();
     }
 
     private void OnColors(object? sender, PlatformColorValues colors) => Draw();

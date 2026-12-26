@@ -169,32 +169,6 @@ public sealed class ImportStore
     }
 
     /// <summary>
-    /// The data of an item is in staging.
-    /// </summary>
-    /// <param name="itemId">
-    /// The item.
-    /// </param>
-    /// <param name="stagingPath">
-    /// The private copy.
-    /// </param>
-    /// <param name="sha256">
-    /// SHA-256 of the copy.
-    /// </param>
-    /// <param name="size">
-    /// Size of the copy.
-    /// </param>
-    /// <returns>
-    /// A task that completes after the commit.
-    /// </returns>
-    public Task SetStagedAsync(long itemId, string stagingPath, string sha256, long size)
-    {
-        return Run(
-            itemId,
-            "UPDATE import_item SET state = 'staged', staging_path = @p, sha256 = @h, size = @s, reason = NULL, detail = NULL WHERE id = @id",
-            ("@p", stagingPath), ("@h", sha256), ("@s", size));
-    }
-
-    /// <summary>
     /// Records a received copy: it is staged, unless a copy of the same bytes waits already, in which case this item is a duplicate.
     /// The look for the other copy and the change of the state are one transaction, so two receives of the same bytes at the same
     /// moment leave exactly one copy.
@@ -500,27 +474,6 @@ public sealed class ImportStore
         return await _writer.Database.ReadAsync(c =>
             (IReadOnlyList<ImportItem>)c.Query(
                 $"SELECT {ItemColumns} FROM import_item WHERE state IN ('staged', 'waiting_access') ORDER BY id", MapItem)).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Finds another item with the same content that is still waiting in staging.
-    /// </summary>
-    /// <param name="sha256">
-    /// SHA-256 of the data.
-    /// </param>
-    /// <param name="exceptItemId">
-    /// The item that was just received.
-    /// </param>
-    /// <returns>
-    /// The earlier item, or <see langword="null"/>.
-    /// </returns>
-    public async Task<ImportItem?> FindWaitingBySha256Async(string sha256, long exceptItemId)
-    {
-        await _writer.Ready.ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c => c.Query(
-            $"SELECT {ItemColumns} FROM import_item WHERE sha256 = @h AND id <> @id AND staging_path IS NOT NULL " +
-            "AND state IN ('staged', 'waiting_access', 'extracting', 'publishing') ORDER BY id LIMIT 1",
-            MapItem, ("@h", sha256), ("@id", exceptItemId)).FirstOrDefault()).ConfigureAwait(false);
     }
 
     /// <summary>

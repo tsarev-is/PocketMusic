@@ -751,7 +751,7 @@ public sealed class RemotePlaybackTests
         protected override void Dispose(bool disposing) => inner.Dispose();
     }
 
-    private sealed class FakeLocalPlayer : IControlledPlayer
+    internal sealed class FakeLocalPlayer : IControlledPlayer
     {
         public CoordinatorPlayback Inner { get; } = new();
 

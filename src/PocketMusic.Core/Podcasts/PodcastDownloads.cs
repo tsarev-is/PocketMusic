@@ -189,6 +189,21 @@ public sealed class PodcastDownloads
                 _ = (keepsPart ? transfer.Held : transfer.Removed).CancelAsync();
     }
 
+    // A pass for the executor of all downloads: a withdrawn consent or a transfer called off ends the pass and not the music, only the stop
+    // of the executor is thrown.
+    public async Task<bool> RunBesideMusicAsync(CancellationToken token)
+    {
+        try
+        {
+            return await RunAsync(token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or OutboundServiceDisabledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return false;
+        }
+    }
+
     // One pass attempts each queued item once. A transient failure asks Android for another pass.
     public async Task<bool> RunAsync(CancellationToken token)
     {

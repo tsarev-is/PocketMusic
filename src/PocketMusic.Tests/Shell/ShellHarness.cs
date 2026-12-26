@@ -38,6 +38,7 @@ internal sealed class ShellHarness : IAsyncDisposable
     private bool _withNetwork;
     private bool _withSharing;
     private bool _withQuickSetup;
+    private PocketMusic.Core.Sync.RemotePlayback? _remote;
 
     /// <summary>
     /// «Быстрая настройка», when the test asked for it.
@@ -216,12 +217,16 @@ internal sealed class ShellHarness : IAsyncDisposable
     /// <param name="sharing">
     /// Whether a track can be shared.
     /// </param>
+    /// <param name="remote">
+    /// The other devices the music can play on.
+    /// </param>
     /// <returns>
     /// The harness.
     /// </returns>
     public static ShellHarness Create(int tracks = 12, ISearchTabRoot? search = null, double width = 360, double height = 800,
         double fontScale = 1, ThemeVariant? theme = null, bool firstRunDone = true, bool access = true, Action<ShellHarness, TabRootRegistry>? configureRoots = null,
-        bool recommendations = false, bool equalizer = false, bool network = false, bool sharing = false, bool quickSetup = false)
+        bool recommendations = false, bool equalizer = false, bool network = false, bool sharing = false, bool quickSetup = false,
+        PocketMusic.Core.Sync.RemotePlayback? remote = null)
     {
         var library = Task.Run(() => TempLibrary.CreateAsync(firstRunDone)).GetAwaiter().GetResult();
         var harness = new ShellHarness(library);
@@ -241,6 +246,7 @@ internal sealed class ShellHarness : IAsyncDisposable
         harness._withNetwork = network;
         harness._withSharing = sharing;
         harness._withQuickSetup = quickSetup;
+        harness._remote = remote;
         harness.Build(tracks, search, width, height, fontScale, theme, access, configureRoots);
         return harness;
     }
@@ -566,7 +572,7 @@ internal sealed class ShellHarness : IAsyncDisposable
         Radio = new PocketMusic.InternetRadio.RadioActions(Playback, new PocketMusic.Core.Acquisition.WishlistStore(Library.Writer, Library.Time), Snackbars);
         NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer, lyricsFinder: Finder, credits: Credits,
             clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer, radio: Radio, network: Network?.Actions, share: Sharing,
-            tagEditor: () => TagEditor?.Invoke()!);
+            tagEditor: () => TagEditor?.Invoke()!, remote: _remote);
         var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
         QuickSetup = _withQuickSetup ? new PocketMusic.Settings.QuickSetupViewModel(Settings, Navigator) : null;
         Home = new HomeViewModel(HomeSource, Navigator, recommendations: Recommendations, setup: QuickSetup);

@@ -156,25 +156,6 @@ public sealed class CopyVerdictTests
         Assert.That(shipped.VerifierVersion, Is.EqualTo(CopyVerdict.VerifierVersion));
     }
 
-    [TestCase(false, OpeningComparison.ClearlyDifferent, 0, false)]
-    [TestCase(true, OpeningComparison.ClearlyDifferent, 1, true)]
-    [TestCase(true, OpeningComparison.Matches, 1, false)]
-    [TestCase(true, OpeningComparison.Inconclusive, 1, false)]
-    public async Task OpeningCheckCanOnlyCancel(bool enabled, OpeningComparison comparison, int calls, bool cancelled)
-    {
-        using var download = new CancellationTokenSource();
-        var checkedCount = 0;
-        await new CopyDownloadOpeningCheck(enabled).CheckAsync(token =>
-        {
-            Assert.That(token, Is.EqualTo(download.Token));
-            checkedCount++;
-            return Task.FromResult(comparison);
-        }, download);
-        Assert.That((checkedCount, download.IsCancellationRequested), Is.EqualTo((calls, cancelled)));
-        if (!cancelled)
-            Assert.That(Evaluate(Pair(Agreement with { EndShift = 5 })).Decision, Is.EqualTo(CopyDecision.DifferentRecording));
-    }
-
     private static ComparedCopies Measured(Func<WholeTrack, WholeTrack?> change) =>
         Pair(Agreement with { Whole = change(Whole) });
 

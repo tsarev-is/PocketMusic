@@ -1,4 +1,3 @@
-using PocketMusic.Core.Text;
 using PocketMusic.Core.Sources.Links;
 using PocketMusic.Texts;
 using PocketMusic.Core.Sources.YouTube;
@@ -71,10 +70,11 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     private readonly ISearchHost _host;
     private readonly IPlaybackService _playback;
     private readonly ISearchIndexStatus _index;
-    private readonly ISpeechInput? _speech;
+    private readonly VoiceSession? _voice;
     private readonly DelayedLoading _loading;
     private readonly TimeProvider _clock;
     private bool _refreshScheduled;
+    private bool _disposed;
     private bool _loadingMore;
     private readonly ILogger<SearchViewModel> _logger;
     private CancellationTokenSource? _searchCancellation;
@@ -85,7 +85,6 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     private (string Query, SearchChip Chip, int Count) _wanted;
     private Task? _recentLoading;
     private bool _recentAgain;
-    private CancellationTokenSource? _voiceCancellation;
     private string _query = "";
     private SearchChip _collectionChip;
     private SearchChip _onlineChip;
@@ -159,7 +158,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         _host = host;
         _playback = playback;
         _index = index;
-        _speech = speech;
+        _voice = speech is null ? null : new(speech, listening => IsListening = listening);
         _loading = new DelayedLoading(clock);
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<SearchViewModel>.Instance;
         _wasBuilding = index.Current.IsBuilding;
@@ -327,7 +326,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     /// <summary>
     /// <see langword="true"/> when the microphone button can be shown.
     /// </summary>
-    public bool CanListen => _speech is not null;
+    public bool CanListen => _voice is not null;
 
     internal ISearchHost Host => _host;
 
@@ -614,9 +613,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         }
 
         _host.HideKeyboard();
-        await _playback.PlayContext(new QueueContext(
-            new QueueSource(PlaybackSurfaces.Search, ShownQuery.Trim(), SearchTexts.PlayingFrom(ShownQuery)),
-            playable.Select(t => t.Id).ToList(), index, OriginSurface: PlaybackSurfaces.Search));
+        await PlayFoundAsync(playable.Select(t => t.Id).ToList(), index);
         await RememberAsync(null, 0, null);
     }
 
@@ -641,10 +638,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         _host.HideKeyboard();
 
         // The position goes with the queue: a seek sent after it is lost when the previous queue had played to its end.
-        await _playback.PlayContext(new QueueContext(
-            new QueueSource(PlaybackSurfaces.Search, ShownQuery.Trim(), SearchTexts.PlayingFrom(ShownQuery)),
-            [hit.Track.Id], 0, StartPositionMs: Math.Max(0, hit.TimeMs ?? 0), OriginSurface: PlaybackSurfaces.Search));
-
+        await PlayFoundAsync([hit.Track.Id], positionMs: Math.Max(0, hit.TimeMs ?? 0));
         await RememberAsync(null, 0, null);
     }
 
@@ -691,9 +685,12 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     public Task PlayOwnedAsync(long trackId)
     {
         _host.HideKeyboard();
-        return _playback.PlayContext(new QueueContext(
-            new QueueSource(PlaybackSurfaces.Search, ShownQuery.Trim(), SearchTexts.PlayingFrom(ShownQuery)), [trackId], 0, OriginSurface: PlaybackSurfaces.Search));
+        return PlayFoundAsync([trackId]);
     }
+
+    private Task PlayFoundAsync(IReadOnlyList<long> tracks, int index = 0, long positionMs = 0) => _playback.PlayContext(new QueueContext(
+        new QueueSource(PlaybackSurfaces.Search, ShownQuery.Trim(), SearchTexts.PlayingFrom(ShownQuery)), tracks, index,
+        StartPositionMs: positionMs, OriginSurface: PlaybackSurfaces.Search));
 
     /// <summary>
     /// Opens the menu of a track.
@@ -730,37 +727,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     /// </returns>
     public async Task ListenAsync()
     {
-        if (_speech is null)
-        {
-            return;
-        }
-
-        // The attempt is owned from the first touch: a second touch before the recogniser is ready stops it instead of starting another.
-        if (_voiceCancellation is { } running)
-        {
-            await running.CancelAsync();
-            return;
-        }
-
-        var cancellation = _voiceCancellation = new CancellationTokenSource();
-        SpeechOutcome outcome;
-        try
-        {
-            outcome = await _speech.ListenAsync(TextFormat.Current.Culture.Name, () => UiThread.Run(() => IsListening = !cancellation.IsCancellationRequested), cancellation.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            outcome = new SpeechOutcome(SpeechResult.NothingHeard);
-        }
-        finally
-        {
-            IsListening = false;
-            _voiceCancellation = null;
-        }
-
-        var stopped = cancellation.IsCancellationRequested;
-        cancellation.Dispose();
-        if (stopped)
+        if (_voice is null || await _voice.ListenAsync() is not { } outcome)
         {
             return;
         }
@@ -798,7 +765,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     /// <summary>
     /// Stops listening (the screen or the app left the foreground).
     /// </summary>
-    public void CancelVoice() => _voiceCancellation?.Cancel();
+    public void CancelVoice() => _voice?.Cancel();
 
     /// <summary>
     /// Loads the next page of the list under a type chip.
@@ -889,7 +856,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     public async Task RefreshAsync()
     {
         await LoadRecentAsync();
-        if (!InOnline && Query.Length > 0 && (State == SearchScreenState.IndexingEmpty || IsPartial))
+        if (!_disposed && !InOnline && Query.Length > 0 && (State == SearchScreenState.IndexingEmpty || IsPartial))
         {
             await SearchAsync();
         }
@@ -898,11 +865,12 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     /// <inheritdoc />
     public void Dispose()
     {
+        _disposed = true;
         _index.Changed -= OnIndexChanged;
         _history.Changed -= OnHistoryChanged;
         _host.LibraryChanged -= OnLibraryChanged;
         _searchCancellation?.Cancel();
-        _voiceCancellation?.Cancel();
+        _voice?.Cancel();
         DisposeOnline();
     }
 
@@ -932,7 +900,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
                 _recentAgain = false;
                 await ReadRecentAsync();
             }
-            while (_recentAgain);
+            while (_recentAgain && !_disposed);
         }
     }
 
@@ -943,18 +911,21 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
             // A scan changes the library several times a second, and a new list builds the page anew: a row under the finger would lose
             // its press. A list that reads the same keeps its rows.
             var queries = await _history.QueriesAsync();
+            if (_disposed) return;
             if (!queries.SequenceEqual(RecentQueries))
             {
                 RecentQueries = queries;
             }
 
             var objects = await _history.ObjectsAsync();
+            if (_disposed) return;
             if (!objects.SequenceEqual(RecentObjects))
             {
                 RecentObjects = objects;
             }
 
             var genres = await _history.GenresAsync();
+            if (_disposed) return;
             if (!SameGenres(genres, Genres))
             {
                 Genres = genres;
@@ -979,22 +950,16 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         Link = DownloadLinks.Extract(query).FirstOrDefault();
         if (Link?.Music is { } music)
             Music = new(music, MusicLinkStatus.Waiting);
-        if (Link is not null)
+        if (Link is not null || string.IsNullOrWhiteSpace(query) || QueryPlanner.Plan(query).IsEmpty)
         {
             Results = null;
             IsPartial = false;
             ShowSkeleton = false;
-            State = SearchScreenState.Link;
-            OnPropertyChanged(nameof(Link));
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(query) || QueryPlanner.Plan(query).IsEmpty)
-        {
-            Results = null;
-            IsPartial = false;
-            ShowSkeleton = false;
-            State = SearchScreenState.Recent;
-            await LoadRecentAsync();
+            State = Link is null ? SearchScreenState.Recent : SearchScreenState.Link;
+            if (Link is null)
+                await LoadRecentAsync();
+            else
+                OnPropertyChanged(nameof(Link));
             return;
         }
 
@@ -1147,6 +1112,11 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     // Shows the current state of the library: the results of the shown query, or the recent lists and genres.
     private void Refresh()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         if (InOnline)
         {
             _ = LoadRecentAsync();

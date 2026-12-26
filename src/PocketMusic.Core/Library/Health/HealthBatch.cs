@@ -75,6 +75,7 @@ public sealed class HealthBatch : IDisposable
     private readonly Dictionary<HealthBatchKind, Task> _running = [];
     private readonly HashSet<HealthBatchKind> _working = [];
     private readonly HashSet<HealthBatchKind> _again = [];
+    private readonly CancellationTokenSource _closing = new();
 
     /// <summary>
     /// Creates the batches.
@@ -210,7 +211,11 @@ public sealed class HealthBatch : IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose() => _network.Changed -= OnNetworkChanged;
+    public void Dispose()
+    {
+        _network.Changed -= OnNetworkChanged;
+        _closing.Cancel();
+    }
 
     private void OnNetworkChanged(object? sender, EventArgs e)
     {
@@ -317,9 +322,9 @@ public sealed class HealthBatch : IDisposable
                 }
 
                 var state = await LookAsync(kind, subject).ConfigureAwait(false);
-                if (state is null)
+                if (state is null || _closing.IsCancellationRequested)
                 {
-                    // Offline or switched off: the item stays pending for the next run.
+                    // Offline, switched off, or cut off by the end of the app: the item stays pending for the next run.
                     _signals.Raise();
                     return;
                 }
@@ -336,6 +341,10 @@ public sealed class HealthBatch : IDisposable
             {
                 Finished?.Invoke(progress);
             }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && _closing.IsCancellationRequested)
+        {
+            // The app is being closed: the batch goes on at the next start.
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -357,7 +366,7 @@ public sealed class HealthBatch : IDisposable
         {
             return kind == HealthBatchKind.Covers ? await CoverAsync(subject).ConfigureAwait(false) : await LyricsAsync(subject).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
+        catch (Exception exception) when (exception is not OutOfMemoryException && !_closing.IsCancellationRequested)
         {
             _logger.LogWarning(exception, $"Item {subject} of the {Name(kind)} batch failed.");
             return _network.IsConnected ? "failed" : null;
@@ -377,7 +386,7 @@ public sealed class HealthBatch : IDisposable
         {
             // A source switched off during its request broke the search off: the album is asked about again with the one that is left.
             sources = _covers.EnabledSources;
-            result = await _covers.RefreshOneAsync(release, OutboundIntent.TrackDetails, CancellationToken.None).ConfigureAwait(false);
+            result = await _covers.RefreshOneAsync(release, OutboundIntent.TrackDetails, _closing.Token).ConfigureAwait(false);
         }
         while (result == CoverRefreshResult.Disabled && _covers.Enabled && sources != _covers.EnabledSources);
 
@@ -406,7 +415,7 @@ public sealed class HealthBatch : IDisposable
             return null;
         }
 
-        return await _lyrics.FindAsync(track).ConfigureAwait(false) switch
+        return await _lyrics.FindAsync(track, _closing.Token).ConfigureAwait(false) switch
         {
             LyricsFindResult.Found or LyricsFindResult.Instrumental => "found",
             LyricsFindResult.NotFound => "not_found",

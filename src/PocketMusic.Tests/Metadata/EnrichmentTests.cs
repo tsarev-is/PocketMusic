@@ -523,6 +523,22 @@ public sealed class EnrichmentTests
     }
 
     [Test]
+    public async Task WhatAFileIs_GoesBeforeTheWordsOfOthers()
+    {
+        var (first, _, _) = await ImportKarmaPoliceAsync();
+        var (second, _, _) = await _rig.ImportAsync("Lucky", "Radiohead", "OK Computer", 1997);
+        await _rig.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE enrichment_item SET outcome = CASE WHEN file_id = @f THEN 'found' ELSE 'pending' END, attempts = 0", ("@f", first));
+            c.Execute("DELETE FROM enrichment_step");
+            c.Execute("INSERT INTO enrichment_step (file_id, lyrics_step, credits_step, created_at, updated_at) VALUES (@a, 'pending', 'done', 0, 0), (@b, 'pending', 'done', 0, 0)", ("@a", first), ("@b", second));
+        });
+
+        Assert.That(await _rig.Store.NextPendingAsync(1), Is.EqualTo(new[] { second }));
+        Assert.That(await _rig.Store.NextPendingAsync(2), Is.EqualTo(new[] { second, first }));
+    }
+
+    [Test]
     public async Task AFileTheServiceDidNotAnswerAbout_GoesAfterTheOnesItWasNotAskedAbout()
     {
         var (first, _, _) = await ImportKarmaPoliceAsync();

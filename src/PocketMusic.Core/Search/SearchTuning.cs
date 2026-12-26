@@ -153,11 +153,6 @@ public static class SearchTuning
     public const int BonusCandidates = 600;
 
     /// <summary>
-    /// Delay before skeletons replace the previous results.
-    /// </summary>
-    public static readonly TimeSpan SkeletonDelay = TimeSpan.FromMilliseconds(150);
-
-    /// <summary>
     /// Recent queries kept.
     /// </summary>
     public const int RecentQueries = 20;

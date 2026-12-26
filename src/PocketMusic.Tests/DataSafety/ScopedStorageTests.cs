@@ -641,7 +641,7 @@ public sealed class ScopedStorageTests
     {
         using var module = ModuleDefinition.ReadModule(typeof(Publisher).Assembly.Location);
         string[] writers = ["Publisher", "FileRewriter", "TagWriter", "M3u8Exporter", "AlbumCoverPublisher", "TrashPurger",
-            "AlbumRegroups", "DownloadRunner", "InboxStabilityTracker", "BackupService", "ImportService", "EnrichmentEngine", "PublishJournal", "LibraryScanner"];
+            "AlbumRegroups", "DownloadRunner", "InboxStabilityTracker", "BackupService", "ImportService", "ImportStaging", "EnrichmentEngine", "PublishJournal", "LibraryScanner", "ScannedFileReader"];
         foreach (var writer in writers)
         {
             var owner = module.Types.Single(t => t.Name == writer);

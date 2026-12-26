@@ -112,16 +112,13 @@ internal static class SettingsLayout
     /// <returns>
     /// The page.
     /// </returns>
-    internal static Control CardPage(string title, params Control[] children)
-    {
-        var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 12 };
-        list.Children.AddRange(children);
-        return PageWithList(title, new ScrollViewer { Content = list });
-    }
+    internal static Control CardPage(string title, params Control[] children) => Page(title, 12, children);
 
-    internal static Control Page(string title, params Control[] children)
+    internal static Control Page(string title, params Control[] children) => Page(title, 16, children);
+
+    private static Control Page(string title, double spacing, Control[] children)
     {
-        var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 16 };
+        var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = spacing };
         list.Children.AddRange(children);
         return PageWithList(title, new ScrollViewer { Content = list });
     }

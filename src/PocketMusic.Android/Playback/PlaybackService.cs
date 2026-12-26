@@ -13,7 +13,6 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Favorites;
-using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
@@ -23,7 +22,6 @@ using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.InternetRadio;
 using AndroidX.Media3.DataSource;
-using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
 using static AndroidX.Media3.Common.BasePlayer.InterfaceConsts;
@@ -50,7 +48,6 @@ public sealed class PlaybackService : PlaybackLibraryService
     private const int StreamRebufferMs = 2000;
 
     private readonly Handler _handler = new(Looper.MainLooper!);
-    private readonly CancellationTokenSource _measurementLifetime = new();
     private readonly Lock _snapshotLock = new();
     private PlaybackCoordinator _engine = null!;
     private PlaybackFileLeases _fileLeases = null!;
@@ -60,7 +57,6 @@ public sealed class PlaybackService : PlaybackLibraryService
     private QueueForwardingPlayer[] _forwarding = [];
     private ReplayGainAudioProcessor[] _gains = [];
     private SoftFader _fader = null!;
-    private ISettingsStore _settings = null!;
     private LibrarySessionCallbacks _callbacks = null!;
     private LibraryCallback _callback = null!;
     private PlaybackObserver[] _observations = [];
@@ -74,19 +70,14 @@ public sealed class PlaybackService : PlaybackLibraryService
     private Core.Sync.RemotePlayback _remote = null!;
     private RemoteOutputSession _remoteSession = null!;
     private ComputerRouting _routing = null!;
-    private LibraryEvents _library = null!;
     private IStorageAccess _access = null!;
     private IPlaybackSnapshotStore _store = null!;
     private IPreviewMarker? _previewMarker;
     private RadioStreamGuard _radioGuard = null!;
-    private RadioStations _radioStations = null!;
     private StreamingConsents _consents = null!;
     private INetworkStatus _network = null!;
-    private INetworkPlayback _networkTracks = null!;
     private NetworkLoudness? _networkLoudness;
-    private Core.Acquisition.DownloadJobStore _downloads = null!;
-    private Task<(RadioStation? Station, IReadOnlyList<RadioStation> Favorites)>? _radioSession;
-    private int _radioFavoritesTurn;
+    private PlaybackBinding _binding = null!;
     private ILogger _log = null!;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<PlaceholderArt, global::Android.Net.Uri> _placeholderUris = new();
     private global::Android.Net.Uri _notePlaceholder = null!;
@@ -96,31 +87,19 @@ public sealed class PlaybackService : PlaybackLibraryService
     private readonly CarRequests _requests = new();
     private CarPlayback _car = null!;
     private CarGrants _grants = null!;
-    private CarHeart _heart = null!;
-    private IFavoritesService _favorites = null!;
-    private Core.Recommendations.Control.TasteReactions _reactions = null!;
-    private IContinueProvider _continue = null!;
-    private EditionStore _editions = null!;
-    private PlaylistService _playlists = null!;
-    private CarButtons? _buttons;
-    private PodcastDownloads _episodeDownloads = null!;
+    private SessionPresentation _presentation = null!;
     private PodcastStore _podcasts = null!;
-    private bool _episodeButtons;
-    private bool _treeRefreshScheduled;
     private Java.Lang.Runnable _tick = null!;
     private Java.Lang.Runnable _pauseTimeout = null!;
     private Java.Lang.Runnable _fadeStep = null!;
     private Java.Lang.Runnable _crossfadeStep = null!;
     private Java.Lang.Runnable _widgetStartCheck = null!;
-    private Java.Lang.Runnable _treeRefresh = null!;
     private int? _widgetStart;
     private long _crossfadeDue = long.MaxValue;
     private Task<PlaybackSnapshot>? _snapshot;
     private int _scheduledTickDelay;
     private bool _pauseTimeoutScheduled;
-    private bool _restored;
     private volatile bool _destroyed;
-    private bool _readable;
 #if DEBUG
     private LoudnessInfo? _reportedGain;
     private PcmCapture[] _captures = [];
@@ -140,9 +119,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             (Application as MainApplication)?.RequestLibraryStart();
         var services = MainApplication.Services;
         _log = services.GetRequiredService<ILogger<PlaybackService>>();
-        _library = services.GetRequiredService<LibraryEvents>();
         _access = services.GetRequiredService<IStorageAccess>();
-        _readable = _access.HasCollectionAccess && _access.IsMounted;
         _stream = services.GetRequiredService<PlaybackSessionState>();
         Choices = services.GetRequiredService<PlaybackChoices>();
         _widget = services.GetRequiredService<Widget.WidgetRenderer>();
@@ -152,11 +129,9 @@ public sealed class PlaybackService : PlaybackLibraryService
         _previewMarker = services.GetService<IPreviewMarker>();
         _podcasts = services.GetRequiredService<PodcastStore>();
         _radioGuard = services.GetRequiredService<RadioStreamGuard>();
-        _radioStations = services.GetRequiredService<RadioStations>();
         _consents = services.GetRequiredService<StreamingConsents>();
         _network = services.GetRequiredService<INetworkStatus>();
         _ = EnsureSnapshotAsync();
-        _radioSession = ReadRadioSessionAsync();
 
         var documents = services.GetRequiredService<Storage.AndroidPublishFileSystem>();
         // One audio session for the life of the service: the equalizer is an effect of this session, on both players.
@@ -213,10 +188,10 @@ public sealed class PlaybackService : PlaybackLibraryService
             services.GetService<PocketMusic.Core.NetworkTracks.NetworkStartTimeline>() is { } timeline
                 ? reference => timeline.Mark(reference, PocketMusic.Core.NetworkTracks.NetworkStartStage.Bytes) : null);
         var settings = services.GetRequiredService<ISettingsStore>();
-        _settings = settings;
         var mode = settings.Get(SettingsKeys.LoudnessMode);
         var preamp = (double)settings.Get(SettingsKeys.Preamp);
         _fileLeases = services.GetRequiredService<PlaybackFileLeases>();
+        var networkTracks = services.GetRequiredService<INetworkPlayback>();
         _engine = new(_adapter, services.GetRequiredService<IPlaybackCatalogue>(), services.GetService<IPlaylistRepository>(),
             _store, AndroidElapsedClock.Instance, services.GetRequiredService<ILogger<PlaybackCoordinator>>(), mode, preamp,
             _journal, _resumePoints, _previewMarker, _fileLeases, () => settings.Get(SettingsKeys.Autoplay))
@@ -225,41 +200,24 @@ public sealed class PlaybackService : PlaybackLibraryService
                 || PreviewStreamPolicy.IsStagedCopy(address, services.GetRequiredService<IAppDirectories>().StagingDirectory),
             RadioHost = _radioGuard,
             Podcasts = _podcasts,
-            Network = _networkTracks = services.GetRequiredService<INetworkPlayback>(),
+            Network = networkTracks,
             // A start ends when the audio output advances, not when Media3 reports that it plays.
             HearsAudioOutput = true,
         };
-        _networkTracks.Changed += OnNetworkTracks;
-        _networkTracks.Unavailable += OnNetworkTrackUnavailable;
         _networkLoudness = services.GetService<NetworkLoudness>();
-        if (_networkLoudness is not null) _networkLoudness.Measured += OnNetworkLoudness;
-        _downloads = services.GetRequiredService<Core.Acquisition.DownloadJobStore>();
-        _downloads.NetworkTrackAdopted += OnNetworkTrackAdopted;
-        _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered);
-        _network.Changed += OnNetworkChanged;
-        _episodeDownloads = services.GetRequiredService<PodcastDownloads>();
-        _episodeDownloads.Changed += OnEpisodeDownloads;
-        _consents.Podcasts.Changed += OnPodcastConsent;
-        _consents.VideoPodcasts.Changed += OnVideoConsent;
-        _podcasts.Removed += OnPodcastRemoved;
-        _podcasts.ProgressTaken += OnProgressTaken;
-        _consents.InternetRadio.Changed += OnRadioConsent;
-        _radioStations.Changed += OnRadioStations;
-        _ = RefreshRadioFavoritesAsync();
-
-        _engine.SetCrossfade(settings.Get(SettingsKeys.Crossfade), settings.Get(SettingsKeys.Smooth));
-        _fader = new(AndroidElapsedClock.Instance, () => Lead.IsPlaying, () => Lead.PlayWhenReady, _adapter.SetSoftGain, () => _decks.Deck.LeadEntryId)
-        {
-            Enabled = settings.Get(SettingsKeys.SoftFades),
-        };
-        settings.Changed += OnSettingChanged;
+        _fader = new(AndroidElapsedClock.Instance, () => Lead.IsPlaying, () => Lead.PlayWhenReady, _adapter.SetSoftGain, () => _decks.Deck.LeadEntryId);
+        // Before the presentation of the session: the car and the buttons are told after the queue.
+        _binding = new(_engine, _fader, settings, services.GetRequiredService<LibraryEvents>(), _access, _network, networkTracks,
+            services.GetRequiredService<Core.Acquisition.DownloadJobStore>(), _podcasts, services.GetRequiredService<PodcastDownloads>(),
+            services.GetRequiredService<RadioStations>(), _consents, services.GetRequiredService<IFavoritesService>(),
+            services.GetRequiredService<Core.Recommendations.Control.TasteReactions>(),
+            action => _handler.Post(action), _log, _adapter.InvalidateArtwork);
+        if (_networkLoudness is not null) _networkLoudness.Measured += _binding.OnMeasured;
         Shell.AndroidLanguage.Changed += OnLanguageChanged;
 
         _commands = new(this);
         _forwarding = [.. players.Select(player => new QueueForwardingPlayer(player, _commands))];
         _car = services.GetRequiredService<CarPlayback>();
-        _favorites = services.GetRequiredService<IFavoritesService>();
-        _heart = new(_favorites);
         _grants = new(GrantPicture, RevokePictures);
         _callback = new LibraryCallback(this, services.GetRequiredService<CarBrowseTree>(), _requests, _grants, _log);
         _callbacks = new(_callback);
@@ -269,6 +227,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _session = sessionBuilder.SetSessionActivity(sessionActivity)!.Build();
         _stream.Token = _session!.PlatformToken;
         ConfigureNotification();
+        _presentation = new(_session, _callback, services, _handler, Post, () => ShowButtons(Shown), _requests.Lifetime, _log);
 
         // Before the buttons: they show what the chosen device plays.
         _remote = services.GetRequiredService<Core.Sync.RemotePlayback>();
@@ -287,7 +246,6 @@ public sealed class PlaybackService : PlaybackLibraryService
         _widgetStartCheck = new Java.Lang.Runnable(() => EndWidgetStart(resumed: false));
         _fadeStep = new Java.Lang.Runnable(FadeStep);
         _crossfadeStep = new Java.Lang.Runnable(CrossfadeStep);
-        _treeRefresh = new Java.Lang.Runnable(RefreshTree);
         _decks.Deck.LeadChanged += OnLeadChanged;
         _adapter.Crossfader.Started += OnCrossfadeStarted;
         _adapter.Crossfader.Finished += OnCrossfadeFinished;
@@ -299,22 +257,8 @@ public sealed class PlaybackService : PlaybackLibraryService
 #endif
         _observers = [new(this, 0), new(this, 1)];
         _observations = [new(players[0], _observers[0]), new(players[1], _observers[1])];
-        _library.Changed += OnLibraryChange;
-        _library.AnalysisChanged += OnAnalysisChanged;
-        _library.SoundChanged += OnSoundChanged;
-        _access.Changed += OnAccessChange;
         _thumbnails = thumbnails;
         _thumbnails.Rendered += OnThumbnailRendered;
-        _continue = services.GetRequiredService<IContinueProvider>();
-        _editions = services.GetRequiredService<EditionStore>();
-        _playlists = services.GetRequiredService<PlaylistService>();
-        _reactions = services.GetRequiredService<Core.Recommendations.Control.TasteReactions>();
-        _favorites.Changed += OnFavorites;
-        _continue.Changed += OnContinue;
-        _editions.Changed += OnTreeChanged;
-        _playlists.Changed += OnTreeChanged;
-        _reactions.Changed += OnReactions;
-        _ = LoadFavoritesAsync();
         // Without a session of its own the effect is not created (session 0 is the global output mix): the equalizer is unavailable.
         _equalizerEffect = new(audioSession, _handler, () => Lead.IsPlaying, _adapter.SetTransitionGain, ceiling =>
         {
@@ -339,18 +283,6 @@ public sealed class PlaybackService : PlaybackLibraryService
     // The player the queue plays on: the one that fades in becomes it when a crossfade starts.
     private IExoPlayer Lead => _decks.Lead;
 
-    private void OnSettingChanged(string key)
-    {
-        if (key == SettingsKeys.Crossfade.Name || key == SettingsKeys.Smooth.Name || key == SettingsKeys.SoftFades.Name)
-            Post(() =>
-            {
-                _fader.Enabled = _settings.Get(SettingsKeys.SoftFades);
-                if (!_fader.Enabled)
-                    _fader.Flush();
-                _engine.SetCrossfade(_settings.Get(SettingsKeys.Crossfade), _settings.Get(SettingsKeys.Smooth));
-            });
-    }
-
     // The media session follows the lead: the notification, the lock screen and the headset show the track that fades in.
     private void OnLeadChanged(int lead)
     {
@@ -369,8 +301,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         if (!player.Equals(_session.Player))
         {
             _session.Player = player;
-            _buttons = null;
-            _episodeButtons = false;
+            _presentation.Forget();
             ShowButtons(Shown);
         }
     }
@@ -424,7 +355,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private void CrossfadeStep()
     {
         _crossfadeDue = long.MaxValue;
-        if (_destroyed || !_restored)
+        if (_destroyed || !_binding.IsRestored)
             return;
         ScheduleCrossfade(_adapter.Crossfader.Step());
     }
@@ -457,11 +388,10 @@ public sealed class PlaybackService : PlaybackLibraryService
         Post(() =>
         {
             Shell.AndroidLanguage.RenameChannel(this, Channel, PlaybackTexts.Channel);
-            _buttons = null;
-            _episodeButtons = false;
+            _presentation.Forget();
             ShowButtons(Shown);
+            _presentation.RefreshLists();
         });
-        OnTreeChanged();
     }
 
     private void OnOutput(OutputDevice device)
@@ -497,7 +427,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _handler.RemoveCallbacks(_widgetStartCheck);
         _handler.PostDelayed(_widgetStartCheck, (long)WidgetStartLimit.TotalMilliseconds);
         // Pausing a station releases its media item. Only an explicit press can reopen it, never system resumption.
-        if (_restored && _remote.Chosen is null && _engine.State.Radio is { } radio && Lead.MediaItemCount == 0)
+        if (_binding.IsRestored && _remote.Chosen is null && _engine.State.Radio is { } radio && Lead.MediaItemCount == 0)
         {
             _fader.Drop();
             if (radio.Wanted)
@@ -560,7 +490,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         // A computer plays on: only the phone lets go of it.
         _remote.Leave();
         _fader.Drop();
-        if (_restored)
+        if (_binding.IsRestored)
         {
             _engine.Pause();
             // A car may keep the service, which would go on looking for the address of an episode.
@@ -575,15 +505,13 @@ public sealed class PlaybackService : PlaybackLibraryService
         // Nothing the car still reads may change the queue or grant a picture after this.
         _requests.Dispose();
         _grants.Close();
-        _measurementLifetime.Cancel();
-        _measurementLifetime.Dispose();
+        _binding.Dispose();
+        _presentation.Dispose();
         _handler.RemoveCallbacks(_tick);
         _handler.RemoveCallbacks(_pauseTimeout);
         _handler.RemoveCallbacks(_fadeStep);
         _handler.RemoveCallbacks(_crossfadeStep);
         _handler.RemoveCallbacks(_widgetStartCheck);
-        _handler.RemoveCallbacks(_treeRefresh);
-        _settings.Changed -= OnSettingChanged;
         Shell.AndroidLanguage.Changed -= OnLanguageChanged;
         _decks.Deck.LeadChanged -= OnLeadChanged;
         _adapter.Crossfader.Started -= OnCrossfadeStarted;
@@ -593,28 +521,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         _remote.StateChanged -= OnRemoteState;
         _remoteSession.TrackRead -= OnRemoteTrack;
         _routing.Transferred -= OnTransferred;
-        _library.Changed -= OnLibraryChange;
-        _library.AnalysisChanged -= OnAnalysisChanged;
-        _library.SoundChanged -= OnSoundChanged;
-        _access.Changed -= OnAccessChange;
         _thumbnails.Rendered -= OnThumbnailRendered;
-        _favorites.Changed -= OnFavorites;
-        _continue.Changed -= OnContinue;
-        _editions.Changed -= OnTreeChanged;
-        _playlists.Changed -= OnTreeChanged;
-        _reactions.Changed -= OnReactions;
-        _network.Changed -= OnNetworkChanged;
-        _networkTracks.Changed -= OnNetworkTracks;
-        _networkTracks.Unavailable -= OnNetworkTrackUnavailable;
-        if (_networkLoudness is not null) _networkLoudness.Measured -= OnNetworkLoudness;
-        _downloads.NetworkTrackAdopted -= OnNetworkTrackAdopted;
-        _episodeDownloads.Changed -= OnEpisodeDownloads;
-        _consents.Podcasts.Changed -= OnPodcastConsent;
-        _consents.VideoPodcasts.Changed -= OnVideoConsent;
-        _podcasts.Removed -= OnPodcastRemoved;
-        _podcasts.ProgressTaken -= OnProgressTaken;
-        _consents.InternetRadio.Changed -= OnRadioConsent;
-        _radioStations.Changed -= OnRadioStations;
+        if (_networkLoudness is not null) _networkLoudness.Measured -= _binding.OnMeasured;
         _radioGuard.Close();
         _output.OutputChanged -= OnOutput;
         _equalizer.Dispose();
@@ -626,7 +534,7 @@ public sealed class PlaybackService : PlaybackLibraryService
 #endif
         foreach (var observation in _observations)
             observation.Detach();
-        if (_restored)
+        if (_binding.IsRestored)
         {
             _engine.Pause();
             _ = _widget.Updates.UpdateAsync(null);
@@ -661,7 +569,6 @@ public sealed class PlaybackService : PlaybackLibraryService
         _pauseTimeout.Dispose();
         _fadeStep.Dispose();
         _crossfadeStep.Dispose();
-        _treeRefresh.Dispose();
         _handler.Dispose();
         base.OnDestroy();
     }
@@ -837,11 +744,11 @@ public sealed class PlaybackService : PlaybackLibraryService
                 await OnMain(() =>
                 {
                     if (!selection.IsCancellationRequested && episodes.FirstOrDefault(e => e.Id == episodeId) is { } selected &&
-                        (MayStream(selected) || selected.Downloaded))
+                        _binding.MayPlay(selected))
                     {
                         _fader.Drop();
                         _engine.StartEpisode(selected, EpisodeQueue.For(episodes, segment, selected.PodcastId)
-                            .SkipWhile(e => e.Id != episodeId).Skip(1).Where(e => MayStream(e) || e.Downloaded));
+                            .SkipWhile(e => e.Id != episodeId).Skip(1).Where(_binding.MayPlay));
                     }
                     return true;
                 }).ConfigureAwait(false);
@@ -1005,7 +912,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             else if (action == SessionButtons.Repeat)
                 await _remote.CycleRepeat().ConfigureAwait(false);
             else if (action == SessionButtons.Favorite)
-                await _heart.PressAsync(there, _requests.Lifetime).ConfigureAwait(false);
+                await _presentation.PressHeartAsync(there).ConfigureAwait(false);
             return;
         }
 
@@ -1018,7 +925,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             return _engine.State;
         }).ConfigureAwait(false);
         if (action == SessionButtons.Favorite)
-            await _heart.PressAsync(state, _requests.Lifetime).ConfigureAwait(false);
+            await _presentation.PressHeartAsync(state).ConfigureAwait(false);
     }
 
     internal void OnPlayer(Action action) => Post(action);
@@ -1035,99 +942,18 @@ public sealed class PlaybackService : PlaybackLibraryService
         RevokeUriPermission(uri, ActivityFlags.GrantReadUriPermission);
     }
 
-    private async Task LoadFavoritesAsync()
-    {
-        try
-        {
-            await _heart.LoadAsync(_requests.Lifetime).ConfigureAwait(false);
-            Post(() => ShowButtons(Shown));
-            // The library is open now: lists that could not be read before are asked for again.
-            OnTreeChanged();
-        }
-        catch (System.OperationCanceledException)
-        {
-            // The service ended.
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _log.LogWarning(exception, "Liked could not be read for the media session.");
-        }
-    }
-
     private void ShowButtons(PlaybackState state)
     {
-        if (state.Episode is not null)
-        {
-            if (_restored)
-                _ = _widget.Updates.UpdateAsync(WidgetState.From(state, null, null));
-            if (_session is not null && !_episodeButtons)
-            {
-                _episodeButtons = true;
-                _buttons = null;
-                SessionButtons.Episode(_session, CarTexts.Back15, CarTexts.Forward30);
-            }
-            return;
-        }
-        _episodeButtons = false;
-        var buttons = _heart.Show(state);
-        if (_restored)
+        var buttons = _presentation.ButtonsOf(state);
+        if (_binding.IsRestored)
         {
             var window = _engine.Window;
-            var track = _remote.Chosen is not null ? _remoteSession.Track : window.CurrentIndex >= 0 ? window.Items[window.CurrentIndex].Track : null;
-            _ = _widget.Updates.UpdateAsync(WidgetState.From(state, track, buttons.CanLike ? buttons.Liked : null));
+            var track = state.Episode is not null ? null
+                : _remote.Chosen is not null ? _remoteSession.Track : window.CurrentIndex >= 0 ? window.Items[window.CurrentIndex].Track : null;
+            _ = _widget.Updates.UpdateAsync(WidgetState.From(state, track, buttons is { CanLike: true } ? buttons.Liked : null));
         }
-        if (_session is null || _buttons == buttons)
-            return;
-        _buttons = buttons;
-        if (!buttons.CanChangeModes)
-        {
-            SessionButtons.Clear(_session);
-            return;
-        }
-        SessionButtons.Show(_session, buttons.CanLike, buttons.Liked, buttons.Liked ? CarTexts.Unlike : CarTexts.Like,
-            buttons.Shuffle, buttons.Shuffle ? CarTexts.ShuffleOff : CarTexts.ShuffleOn,
-            (int)buttons.Repeat, state.Queue.NextRepeat() switch
-            {
-                RepeatMode.All => CarTexts.RepeatAll,
-                RepeatMode.One => CarTexts.RepeatOne,
-                _ => CarTexts.RepeatOff,
-            });
-    }
 
-    private void OnFavorites(object? sender, EventArgs args)
-    {
-        if (!_heart.IsKnown)
-            _ = LoadFavoritesAsync();
-        Post(() =>
-        {
-            // A ♥ takes «Меньше такого» back.
-            _engine.OnDislikesChanged();
-            ShowButtons(Shown);
-        });
-        OnTreeChanged();
-    }
-
-    private void OnContinue(object? sender, IReadOnlyList<ContinueItem> items) => OnTreeChanged();
-
-    // A scan or a download changes the library many times a second: the car hears of it at most once a second.
-    // The delayed step is one object for the life of the service: a new one that waits in the queue of the looper is known only to Java,
-    // and every collection of the .NET heap that meets it starts a collection of the Java heap, which the screen waits for.
-    private void OnTreeChanged() => Post(() =>
-    {
-        if (_treeRefreshScheduled)
-            return;
-        _treeRefreshScheduled = true;
-        _handler.PostDelayed(_treeRefresh, 1000);
-    });
-
-    private void RefreshTree()
-    {
-        _treeRefreshScheduled = false;
-        if (_destroyed)
-            return;
-        // Only a browser that has the list open hears of it. The number of items is not known without reading the list.
-        foreach (var list in _callback.OpenLists)
-            _session?.NotifyChildrenChanged(list, int.MaxValue, null);
+        _presentation.Show(state, buttons);
     }
 
     internal Task InsertMediaItemsAsync(IReadOnlyList<long> tracks, bool next) =>
@@ -1154,21 +980,13 @@ public sealed class PlaybackService : PlaybackLibraryService
     private async Task<T> WithSnapshot<T>(Func<T> operation, bool installWindow = true)
     {
         var snapshot = await EnsureSnapshotAsync().ConfigureAwait(false);
-        var episode = _restored ? null : await _podcasts.SessionAsync().ConfigureAwait(false);
+        var episode = _binding.IsRestored ? null : await _podcasts.SessionAsync().ConfigureAwait(false);
         await _consents.Podcasts.Ready.ConfigureAwait(false);
-        var radio = _restored || _radioSession is null ? default : await _radioSession.ConfigureAwait(false);
+        var station = _binding.IsRestored ? null : await _binding.Station.ConfigureAwait(false);
         return await OnMain(() =>
         {
-            if (!_restored)
-            {
-                _restored = true;
-                _engine.Restore(snapshot, installWindow);
-                // A process that ended while a station played: the station comes back paused, its stream is not opened by itself.
-                if (episode is not null && (MayStream(episode) || episode.Downloaded))
-                    _engine.StartEpisode(episode, restore: true);
-                else if (radio.Station is { } station)
-                    _engine.RestoreRadio(station, radio.Favorites);
-            }
+            if (!_binding.IsRestored)
+                _binding.Restore(snapshot, episode, station, installWindow);
             else if (installWindow && Lead.MediaItemCount == 0 && !_engine.Window.Items.IsEmpty)
             {
                 _adapter.SetWindow(_engine.Window, _engine.PositionMs);
@@ -1207,7 +1025,7 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void Transport(Action<PlaybackCoordinator> command)
     {
-        if (_restored)
+        if (_binding.IsRestored)
             command(_engine);
         else
             _ = TransportAfterRestore(command);
@@ -1264,55 +1082,12 @@ public sealed class PlaybackService : PlaybackLibraryService
         => _log.LogDebug("PM_NOTICE {Kind} track={Track} {Title}", message.Kind, message.TrackId, message.Title);
 #endif
 
-    private void OnSoundChanged(IReadOnlyList<long> tracks) => OnAnalysisChanged(tracks, true);
-
-    // A network track was measured: the entries after the playing one take its gain.
-    private void OnNetworkLoudness(IReadOnlyList<long> tracks) => OnAnalysisChanged(tracks, true);
-
-    private void OnAnalysisChanged(IReadOnlyList<long> tracks, bool measurements)
-    {
-        if (measurements) Post(() => { if (_restored) _ = RefreshMeasurementsAsync(tracks, _measurementLifetime.Token); });
-    }
-
-    private async Task RefreshMeasurementsAsync(IReadOnlyList<long> tracks, CancellationToken token)
-    {
-        try { await _engine.OnMeasurementsChangedAsync(tracks, token); }
-        catch (System.OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _log.LogWarning(ex, "Could not refresh measured playback gains.");
-        }
-    }
-
-    private void OnLibraryChange(object? sender, LibraryChange change) => Post(() =>
-    {
-        OnTreeChanged();
-        if (_restored)
-        {
-            _adapter.InvalidateArtwork();
-            _engine.OnLibraryChange(change);
-        }
-    });
-
-    private void OnAccessChange(object? sender, EventArgs args) => Post(CheckAccess);
-
-    private void CheckAccess()
-    {
-        var available = _access.HasCollectionAccess && _access.IsMounted;
-        if (available && !_readable && _restored)
-        {
-            _adapter.InvalidateArtwork();
-            _engine.RecheckFiles();
-        }
-        _readable = available;
-    }
-
     private void ScheduleTick()
     {
         if (_destroyed)
             return;
 
-        if (!_restored || !_engine.NeedsTick)
+        if (!_binding.IsRestored || !_engine.NeedsTick)
         {
             if (_scheduledTickDelay != 0)
                 _handler.RemoveCallbacks(_tick);
@@ -1332,10 +1107,10 @@ public sealed class PlaybackService : PlaybackLibraryService
     private void Tick()
     {
         _scheduledTickDelay = 0;
-        if (_destroyed || !_restored)
+        if (_destroyed || !_binding.IsRestored)
             return;
 
-        CheckAccess();
+        _binding.CheckAccess();
         _engine.Tick();
         ScheduleCrossfade(_adapter.Crossfader.Step());
         ScheduleTick();
@@ -1376,110 +1151,6 @@ public sealed class PlaybackService : PlaybackLibraryService
 
         _journal.CheckPauseTimeout();
         SchedulePauseTimeout();
-    }
-
-    private async Task<(RadioStation? Station, IReadOnlyList<RadioStation> Favorites)> ReadRadioSessionAsync()
-    {
-        try
-        {
-            await _consents.InternetRadio.Ready.ConfigureAwait(false);
-            if (!_consents.InternetRadio.Enabled || await _radioStations.SessionAsync().ConfigureAwait(false) is not { } station)
-                return (null, []);
-            return (station, await _radioStations.FavoritesAsync().ConfigureAwait(false));
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _log.LogWarning("Could not read the station of the player ({ErrorType}).", exception.GetType().Name);
-            return (null, []);
-        }
-    }
-
-    private void OnNetworkChanged(object? sender, EventArgs e) =>
-        Post(() => _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered));
-
-    // The network, «Новое из сети» or the switch of the source: the queue leaves out the tracks that cannot play, and the car its rows.
-    private void OnNetworkTracks()
-    {
-        Post(() => _engine.OnNetworkTracksChanged());
-        OnTreeChanged();
-    }
-
-    private void OnNetworkTrackUnavailable(string id) => Post(() => _engine.OnNetworkTrackUnavailable(id));
-
-    private void OnNetworkTrackAdopted(long from, long to)
-    {
-        Post(() => _engine.OnNetworkTrackAdopted(from, to));
-        OnTreeChanged();
-    }
-
-    // «Никогда» about a network track holds for the queue of a mix too.
-    private void OnReactions()
-    {
-        Post(() => _engine.OnTracksAnswered());
-        OnTreeChanged();
-    }
-
-    private async void OnEpisodeDownloads()
-    {
-        try
-        {
-            var paths = await _podcasts.DownloadPathsAsync().ConfigureAwait(false);
-            Post(() => _engine.DownloadsChanged(paths));
-        }
-        catch (Exception ex) { _log.LogWarning("Cannot refresh podcast files ({Type}).", ex.GetType().Name); }
-    }
-
-    private bool MayStream(Episode episode) => (episode.Video is null ? _consents.Podcasts : _consents.VideoPodcasts).Enabled;
-
-    // YouTube switched off: a video that plays from the network stops, the episodes of the feeds go on.
-    private void OnVideoConsent(object? sender, EventArgs args)
-    {
-        if (!_consents.VideoPodcasts.Enabled)
-            Post(() => _engine.RevokePodcasts(videosOnly: true));
-    }
-
-    private void OnPodcastRemoved(long show) => Post(() => _engine.PodcastRemoved(show));
-
-    private void OnProgressTaken(PocketMusic.Core.Podcasts.Episode episode) => Post(() => _engine.EpisodeMoved(episode));
-
-    private void OnPodcastConsent(object? sender, EventArgs args)
-    {
-        if (!_consents.Podcasts.Enabled)
-            Post(() => _engine.RevokePodcasts());
-    }
-
-    // «Интернет-радио» switched off: the station stops at once, without the soft fade of a pause (its guard already refuses the next request).
-    private void OnRadioConsent(object? sender, EventArgs e)
-    {
-        if (!_consents.InternetRadio.Enabled)
-            Post(() =>
-            {
-                if (!_engine.IsRadio)
-                    return;
-                _fader.Drop();
-                _engine.EndRadio();
-            });
-    }
-
-    private void OnRadioStations() => _ = RefreshRadioFavoritesAsync();
-
-    // «Следующий» and «предыдущий» step through the favourites as they are now; a newer read wins.
-    private async Task RefreshRadioFavoritesAsync()
-    {
-        var turn = Interlocked.Increment(ref _radioFavoritesTurn);
-        try
-        {
-            var favorites = await _radioStations.FavoritesAsync().ConfigureAwait(false);
-            Post(() =>
-            {
-                if (turn == Volatile.Read(ref _radioFavoritesTurn))
-                    _engine.SetRadioFavorites(favorites);
-            });
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _log.LogWarning("Could not read the favourite stations ({ErrorType}).", exception.GetType().Name);
-        }
     }
 
     private Task<PlaybackSnapshot> EnsureSnapshotAsync()
@@ -1581,7 +1252,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     // A cover whose thumbnail was still rendering when the items were built: the lock screen gets it now, not at the next track.
     private void OnThumbnailRendered(string artworkHash) => Post(() =>
     {
-        if (!_restored)
+        if (!_binding.IsRestored)
             return;
         _adapter.InvalidateArtwork();
         _engine.OnArtworkReady(artworkHash);

@@ -69,11 +69,6 @@ public static class SearchSchema
         normalized.Length == 0 ? "" : LyricsWordMark + normalized.Replace(" ", " " + LyricsWordMark, StringComparison.Ordinal);
 
     /// <summary>
-    /// Tokenizer of the word indexes.
-    /// </summary>
-    public const string Tokenizer = "unicode61 remove_diacritics 2";
-
-    /// <summary>
     /// FTS5 tables of the index with their columns, in the order of the migration.
     /// </summary>
     public static IReadOnlyList<(string Table, string Columns, string Options)> Tables { get; } =

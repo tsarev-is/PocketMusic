@@ -113,8 +113,11 @@ internal sealed class AndroidSpeechInput(ILogger<AndroidSpeechInput> logger, IAp
             recognizer.SetRecognitionListener(new Listener(listening, result, logger));
             using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(() =>
             {
-                recognizer.Cancel();
-                result.TrySetResult(new SpeechOutcome(SpeechResult.NothingHeard));
+                // After an answer the recogniser may be destroyed already.
+                if (result.TrySetResult(new SpeechOutcome(SpeechResult.NothingHeard)))
+                {
+                    recognizer.Cancel();
+                }
             }));
             recognizer.StartListening(intent);
             return await result.Task.ConfigureAwait(true);

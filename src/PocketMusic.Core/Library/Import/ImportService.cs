@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Indexing;
@@ -130,8 +128,6 @@ public sealed class ImportService : IDisposable
 {
     private const int SourceChangedAttempts = 3;
 
-    private static readonly string[] AudioExtensions = [".mp3", ".m4a", ".aac", ".flac", ".ogg", ".oga", ".opus", ".webm", ".mp4"];
-
     private readonly ImportStore _store;
     private readonly IImportCandidates? _candidates;
     private readonly ImportIntake _intake;
@@ -144,7 +140,7 @@ public sealed class ImportService : IDisposable
     private readonly DeferredShares? _deferredShares;
     private readonly IPhoneMusic? _phone;
     private readonly IPublishFileSystem _files;
-    private readonly IAppDirectories _directories;
+    private readonly ImportStaging _staging;
     private readonly ILogger<ImportService> _logger;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Lock _gate = new();
@@ -235,8 +231,8 @@ public sealed class ImportService : IDisposable
         _storage = storage;
         _reconciliation = reconciliation;
         _files = CollectionFileSystem.Of(files, storage);
-        _directories = directories;
         _logger = logger;
+        _staging = new ImportStaging(store, intake, _files, directories, logger);
         _storage.Changed += OnStorageChanged;
     }
 
@@ -455,10 +451,10 @@ public sealed class ImportService : IDisposable
         var (cutOff, _) = await _store.RecoverAsync().ConfigureAwait(false);
         foreach (var item in cutOff)
         {
-            await SettleCutOffReceiveAsync(item).ConfigureAwait(false);
+            await _staging.SettleCutOffReceiveAsync(item).ConfigureAwait(false);
         }
 
-        await SweepStagingAsync().ConfigureAwait(false);
+        await _staging.SweepAsync().ConfigureAwait(false);
         lock (_gate)
         {
             _needsResolve = true;
@@ -770,7 +766,7 @@ public sealed class ImportService : IDisposable
             if (item.StagingPath is not null && _files.GetStamp(item.StagingPath) is null)
             {
                 // A kill between the renaming of the copy and the saving of its new path: the copy is in the folder of the item.
-                item = await AdoptStagingAsync(item).ConfigureAwait(false);
+                item = await _staging.AdoptAsync(item).ConfigureAwait(false);
             }
 
             if (_files.GetStamp(item.SourcePath) is null)
@@ -815,7 +811,7 @@ public sealed class ImportService : IDisposable
                         reason == ImportReasons.Unreadable ? ImportItemState.Failed : ImportItemState.Skipped,
                         reason,
                         clearStaging: item.StagingPath is not null).ConfigureAwait(false);
-                    DeleteStaging(item);
+                    _staging.Delete(item);
                     return;
                 }
 
@@ -847,7 +843,7 @@ public sealed class ImportService : IDisposable
 
     private async Task ProcessAudioAsync(ImportItem item, ImportBatch batch, CancellationToken cancellationToken)
     {
-        item = await EnsureAudioExtensionAsync(item).ConfigureAwait(false);
+        item = await _staging.EnsureAudioExtensionAsync(item).ConfigureAwait(false);
         JournalFact? known = item.PublishJobId is { } knownJobId ? await _store.GetJournalFactAsync(knownJobId).ConfigureAwait(false) : null;
         if (known is { IsPublished: true })
         {
@@ -859,7 +855,7 @@ public sealed class ImportService : IDisposable
                 trackId: known.TrackId,
                 publishJobId: known.JobId,
                 clearStaging: item.StagingPath is not null).ConfigureAwait(false);
-            DeleteStaging(item);
+            _staging.Delete(item);
             return;
         }
 
@@ -992,7 +988,7 @@ public sealed class ImportService : IDisposable
                 else
                 {
                     await _store.SetStateAsync(item.Id, ImportItemState.Failed, ImportReasons.Unreadable, clearStaging: item.StagingPath is not null).ConfigureAwait(false);
-                    DeleteStaging(item);
+                    _staging.Delete(item);
                 }
 
                 return;
@@ -1022,13 +1018,13 @@ public sealed class ImportService : IDisposable
             clearStaging: !keepStaging && item.StagingPath is not null).ConfigureAwait(false);
         if (!keepStaging)
         {
-            DeleteStaging(item);
+            _staging.Delete(item);
         }
     }
 
     private async Task ProcessZipAsync(ImportItem item, CancellationToken cancellationToken)
     {
-        var target = Path.Combine(_intake.BatchFolder(item.BatchId), "zip-" + item.Id.ToString(CultureInfo.InvariantCulture));
+        var target = _staging.ArchiveFolder(item);
         await _store.SetStateAsync(item.Id, ImportItemState.Extracting).ConfigureAwait(false);
         _zip.DeleteTree(target);
         var result = await Task.Run(() => _zip.Extract(item.SourcePath, target, cancellationToken), cancellationToken).ConfigureAwait(false);
@@ -1039,7 +1035,7 @@ public sealed class ImportService : IDisposable
             await _store.SetStateAsync(item.Id, ImportItemState.Failed, result.FailureReason, result.FailureDetail, clearStaging: !keep).ConfigureAwait(false);
             if (!keep)
             {
-                DeleteStaging(item);
+                _staging.Delete(item);
             }
 
             return;
@@ -1058,7 +1054,7 @@ public sealed class ImportService : IDisposable
 
         // The unpacked files are in the tables: the archive itself is no longer needed.
         await _store.SetStateAsync(item.Id, ImportItemState.Done, clearStaging: true).ConfigureAwait(false);
-        DeleteStaging(item);
+        _staging.Delete(item);
     }
 
     private async Task ProcessCoverAsync(ImportItem item, CancellationToken cancellationToken)
@@ -1088,7 +1084,7 @@ public sealed class ImportService : IDisposable
             if (inbox && published == 0)
             {
                 await _store.SetStateAsync(item.Id, ImportItemState.Skipped, ImportReasons.UnsupportedFormat, clearStaging: true).ConfigureAwait(false);
-                DeleteStaging(item);
+                _staging.Delete(item);
                 return;
             }
         }
@@ -1110,7 +1106,7 @@ public sealed class ImportService : IDisposable
                 else
                 {
                     await _store.SetStateAsync(image.Id, ImportItemState.Failed, ImportReasons.Unreadable, clearStaging: true).ConfigureAwait(false);
-                    DeleteStaging(image);
+                    _staging.Delete(image);
                 }
             }
 
@@ -1120,49 +1116,8 @@ public sealed class ImportService : IDisposable
         foreach (var image in images)
         {
             await _store.SetStateAsync(image.Id, ImportItemState.Done, clearStaging: true).ConfigureAwait(false);
-            DeleteStaging(image);
+            _staging.Delete(image);
         }
-    }
-
-    /// <summary>
-    /// A staging copy with an extension that says nothing about audio (<c>.bin</c> from a messenger) gets the extension of its
-    /// container, so that the library file has a name the scanner and other players know.
-    /// </summary>
-    private async Task<ImportItem> EnsureAudioExtensionAsync(ImportItem item)
-    {
-        if (item.StagingPath is not { } path || AudioExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
-        {
-            return item;
-        }
-
-        var sniff = ContainerSniffer.Sniff(path);
-        var extension = sniff.Container switch
-        {
-            ContainerKind.Mp3 => ".mp3",
-            ContainerKind.Mp4 => ".m4a",
-            ContainerKind.Flac => ".flac",
-            ContainerKind.Ogg => sniff.Codec == "opus" ? ".opus" : ".ogg",
-            ContainerKind.WebM => ".webm",
-            _ => null,
-        };
-        if (extension is null)
-        {
-            return item;
-        }
-
-        var renamed = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + extension);
-        try
-        {
-            _files.Move(path, renamed);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarning(exception, "{Path} could not be renamed.", path);
-            return item;
-        }
-
-        await _store.SetStagingPathAsync(item.Id, renamed).ConfigureAwait(false);
-        return item with { StagingPath = renamed };
     }
 
     /// <summary>
@@ -1456,173 +1411,11 @@ public sealed class ImportService : IDisposable
                 Held = _candidates is null ? 0 : await _candidates.WaitingAsync(batch.Id).ConfigureAwait(false),
             };
             await _store.MarkSummarizedAsync(batch.Id).ConfigureAwait(false);
-            TrimEmptyFolders(_intake.BatchFolder(batch.Id));
+            _staging.TrimEmptyFolders(_intake.BatchFolder(batch.Id));
             if (summary.OriginalsKept || summary.Added + summary.AlreadyInLibrary + summary.Failed + summary.Skipped + summary.Held > 0)
             {
                 BatchFinished?.Invoke(this, summary);
             }
-        }
-    }
-
-    /// <summary>
-    /// Deletes the staging files that no item refers to: what a crash left behind, and the leftovers of finished imports.
-    /// </summary>
-    private async Task SweepStagingAsync()
-    {
-        // A file is kept when the folder it lies in belongs to an item: the folder is the record of the item's copy, so a copy
-        // that was renamed a moment before a kill is still safe. The folders of archives that are being unpacked belong to them.
-        var items = await _store.GetAllItemsAsync().ConfigureAwait(false);
-        var referenced = items
-            .Select(i => i.StagingPath)
-            .OfType<string>()
-            .Select(Path.GetDirectoryName)
-            .OfType<string>()
-            .ToHashSet(StringComparer.Ordinal);
-        foreach (var item in items.Where(i => i.State == ImportItemState.Extracting))
-        {
-            referenced.Add(Path.Combine(_intake.BatchFolder(item.BatchId), "zip-" + item.Id.ToString(CultureInfo.InvariantCulture)));
-        }
-
-        var root = Path.Combine(_directories.StagingDirectory, "import");
-        try
-        {
-            foreach (var file in _files.EnumerateFiles(root).ToList())
-            {
-                if (Path.GetDirectoryName(file) is { } folder && !referenced.Contains(folder))
-                {
-                    _logger.LogInformation("A leftover of staging is deleted: {Path}", file);
-                    _files.Delete(file);
-                }
-            }
-
-            TrimEmptyFolders(root, keepRoot: true);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarning(exception, "Staging could not be swept.");
-        }
-    }
-
-    /// <summary>
-    /// The copy of an item that another process was receiving when it was killed. A copy that got its real name was complete (it was
-    /// flushed first), so it is taken on; one that is still a part file is not, and the sender has to send it again.
-    /// </summary>
-    private async Task SettleCutOffReceiveAsync(ImportItem item)
-    {
-        var finished = FindFinishedCopy(item);
-        if (finished is not null)
-        {
-            try
-            {
-                string sha256;
-                long size;
-                using (var stream = _files.OpenRead(finished))
-                {
-                    sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream).ConfigureAwait(false));
-                    size = stream.Length;
-                }
-
-                if (await _store.StageOrDuplicateAsync(item.Id, finished, sha256, size).ConfigureAwait(false))
-                {
-                    DeleteStaging(item with { StagingPath = finished });
-                }
-
-                return;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                _logger.LogWarning(exception, "The copy {Path} could not be read back.", finished);
-            }
-        }
-
-        DeleteStaging(item);
-        if (item.StagingPath is { } path && Path.GetDirectoryName(path) is { } folder)
-        {
-            foreach (var leftover in _files.EnumerateFiles(folder).ToList())
-            {
-                _files.Delete(leftover);
-            }
-
-            _files.DeleteDirectoryIfEmpty(folder);
-        }
-
-        await _store.SetStateAsync(item.Id, ImportItemState.Failed, ImportReasons.ReceiveFailed, clearStaging: true).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// The finished copy in the folder of an item: its only file that is not a part file.
-    /// </summary>
-    private string? FindFinishedCopy(ImportItem item)
-    {
-        if (item.StagingPath is not { } path || Path.GetDirectoryName(path) is not { } folder)
-        {
-            return null;
-        }
-
-        var files = _files.EnumerateFiles(folder)
-            .Where(f => !f.EndsWith(ImportIntake.PartSuffix, StringComparison.Ordinal))
-            .ToList();
-        return files.Count == 1 ? files[0] : null;
-    }
-
-    /// <summary>
-    /// Takes up the copy of an item whose file was renamed before its new path was saved.
-    /// </summary>
-    private async Task<ImportItem> AdoptStagingAsync(ImportItem item)
-    {
-        if (FindFinishedCopy(item) is { } found && !string.Equals(found, item.StagingPath, StringComparison.Ordinal))
-        {
-            await _store.SetStagingPathAsync(item.Id, found).ConfigureAwait(false);
-            return item with { StagingPath = found };
-        }
-
-        return item;
-    }
-
-    private void TrimEmptyFolders(string folder, bool keepRoot = false)
-    {
-        try
-        {
-            if (!Directory.Exists(folder))
-            {
-                return;
-            }
-
-            foreach (var directory in Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
-            {
-                _files.DeleteDirectoryIfEmpty(directory);
-            }
-
-            if (!keepRoot)
-            {
-                _files.DeleteDirectoryIfEmpty(folder);
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogDebug(exception, "{Path} could not be trimmed.", folder);
-        }
-    }
-
-    private void DeleteStaging(ImportItem item)
-    {
-        if (item.StagingPath is not { } path)
-        {
-            return;
-        }
-
-        try
-        {
-            _files.Delete(path);
-            if (Path.GetDirectoryName(path) is { } folder && CollectionPaths.IsInside(folder, _directories.StagingDirectory)
-                && !string.Equals(folder, _directories.StagingDirectory, StringComparison.Ordinal))
-            {
-                _files.DeleteDirectoryIfEmpty(folder);
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarning(exception, "{Path} could not be deleted.", path);
         }
     }
 

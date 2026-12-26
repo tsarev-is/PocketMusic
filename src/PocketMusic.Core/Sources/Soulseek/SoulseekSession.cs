@@ -114,7 +114,7 @@ public sealed class SoulseekSession : IDisposable
         await _writer.Ready.ConfigureAwait(false);
         var account = await _writer.Database.ReadAsync(c => c.Query(
             "SELECT settings_json, secret_ref FROM source_account WHERE source='Soulseek'",
-            r => (Settings: r.GetString(0), Reference: r.IsDBNull(1) ? null : r.GetString(1))).SingleOrDefault()).ConfigureAwait(false);
+            r => (Settings: r.GetString(0), Reference: r.GetStringOrNull(1))).SingleOrDefault()).ConfigureAwait(false);
         if (account.Settings is not null)
         {
             try
