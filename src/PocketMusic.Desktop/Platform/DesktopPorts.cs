@@ -67,17 +67,19 @@ internal sealed class WindowPorts(ILogger<WindowPorts> logger) : IShareText, ICo
     }
 
     /// <inheritdoc />
-    public void Open(Uri address)
+    public bool Open(Uri address)
     {
         if (address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp)
-            return;
+            return false;
         try
         {
             Process.Start(new ProcessStartInfo(address.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+            return true;
         }
         catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             logger.LogWarning($"The browser could not be opened ({exception.GetType().Name}).");
+            return false;
         }
     }
 

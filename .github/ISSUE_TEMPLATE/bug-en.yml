@@ -1,0 +1,23 @@
+# The English twin of bug.yml, for the English interface: keep the file name, the `environment` id and
+# its label (src/PocketMusic.Core/Diagnostics/BugReport.cs).
+name: Bug report
+description: Something in Pocket Music does not work, on the phone or on the computer
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The report will be public. Leave out personal data: names, addresses, passwords.
+  - type: textarea
+    id: what
+    attributes:
+      label: Description
+      placeholder: What happened? How can it be repeated? What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Version and system
+    validations:
+      required: true

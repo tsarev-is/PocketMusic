@@ -107,6 +107,10 @@ Android 14 or newer on a 64-bit ARM processor (arm64), which covers most phones 
 
 English and Russian.
 
+### How do I report a bug?
+
+Use “Report a bug” in the app: Settings, More, About. On GitHub it opens a [new issue](https://github.com/tsarev-is/PocketMusic/issues/new/choose) with the version and your device filled in.
+
 ## Build from source
 
 You need:

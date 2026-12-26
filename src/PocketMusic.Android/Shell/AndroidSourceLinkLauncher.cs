@@ -10,12 +10,20 @@ namespace PocketMusic.Android.Shell;
 public sealed class AndroidSourceLinkLauncher(ILogger<AndroidSourceLinkLauncher> logger) : ISourceLinkLauncher
 {
     /// <inheritdoc />
-    public void Open(Uri address)
+    public bool Open(Uri address)
     {
-        if (address.Scheme is not ("http" or "https") || MainActivity.Current is not { } activity) return;
+        if (address.Scheme is not ("http" or "https") || MainActivity.Current is not { } activity) return false;
         using var intent = new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(address.AbsoluteUri));
         intent.AddCategory(Intent.CategoryBrowsable);
-        try { activity.StartActivity(intent); }
-        catch (ActivityNotFoundException ex) { logger.LogWarning(ex, "No browser can open the track source."); }
+        try
+        {
+            activity.StartActivity(intent);
+            return true;
+        }
+        catch (ActivityNotFoundException ex)
+        {
+            logger.LogWarning(ex, "No browser can open the address.");
+            return false;
+        }
     }
 }

@@ -6,6 +6,10 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+### Added
+
+- “Report a bug” in the settings, under “About”, on the phone and in the desktop client. It opens a new issue on GitHub with the version of the app, the system and the device filled in, so only the description is left to write. The app sends nothing itself, and says that the report is public before it opens the browser.
+
 ### Changed
 
 - Desktop: the bottom bar, the full player and the queue have no “⋮” any more. The heart, “Download” and the thumb down stay in sight, “Add to playlist” has a button of its own in the full player, and a track that waits in the queue has a cross that removes it. The whole menu is under the right button of the mouse, on the menu key and on Shift+F10. Tracks in albums, playlists and mixes keep their “⋮”.

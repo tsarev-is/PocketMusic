@@ -150,9 +150,7 @@ public sealed class RadioLanguageTests
 
     private sealed class Launcher : ISourceLinkLauncher
     {
-        public void Open(Uri address)
-        {
-        }
+        public bool Open(Uri address) => true;
     }
 
     private sealed class Navigation : INavigator

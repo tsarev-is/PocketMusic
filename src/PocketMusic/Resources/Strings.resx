@@ -3090,7 +3090,7 @@
   <data name="Settings.Filters" xml:space="preserve"><value>Filters</value></data>
   <data name="Settings.SourcesHint" xml:space="preserve"><value>YouTube, SoundCloud and others</value></data>
   <data name="Settings.More" xml:space="preserve"><value>More</value></data>
-  <data name="Settings.AboutHint" xml:space="preserve"><value>Version, privacy, licenses</value></data>
+  <data name="Settings.AboutHint" xml:space="preserve"><value>Version, privacy, report a bug</value></data>
   <data name="Settings.CoversAndAnalysis" xml:space="preserve"><value>Covers and analysis</value></data>
   <data name="Settings.Autoplay" xml:space="preserve"><value>Autoplay</value></data>
   <data name="Settings.CoverAccentHint" xml:space="preserve"><value>The background, buttons and switches take their color from the track artwork</value></data>
@@ -3320,4 +3320,12 @@
   <data name="LibAddFolder" xml:space="preserve"><value>Add a folder</value></data>
   <data name="Import.DropHere" xml:space="preserve"><value>Drop to add to the library</value></data>
   <data name="Import.NothingNew" xml:space="preserve"><value>No new music there</value></data>
+  <data name="Report.Title" xml:space="preserve"><value>Report a bug</value></data>
+  <data name="Report.Hint" xml:space="preserve"><value>On GitHub, with the version and the device</value></data>
+  <data name="Report.Intro" xml:space="preserve"><value>Bug reports are filed on GitHub, where you need an account. Tell in the form what went wrong: the version of the app, the system and the device are filled in already.</value></data>
+  <data name="Report.Public" xml:space="preserve"><value>The report will be public. Leave out personal data: names, addresses, passwords.</value></data>
+  <data name="Report.Open" xml:space="preserve"><value>Open GitHub</value></data>
+  <data name="Report.CopyLink" xml:space="preserve"><value>Copy link</value></data>
+  <data name="Report.NoBrowser" xml:space="preserve"><value>The browser could not be opened. Copy the link and open it yourself</value></data>
+  <data name="Report.System" xml:space="preserve"><value>Version and system</value></data>
 </root>

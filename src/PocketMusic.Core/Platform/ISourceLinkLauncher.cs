@@ -8,5 +8,11 @@ public interface ISourceLinkLauncher
     /// <summary>
     /// Hands the HTTP or HTTPS address to a browser-capable activity.
     /// </summary>
-    void Open(Uri address);
+    /// <param name="address">
+    /// The address.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when nothing here can open it.
+    /// </returns>
+    bool Open(Uri address);
 }

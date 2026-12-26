@@ -583,8 +583,6 @@ public sealed class RadioViewTests
 
     private sealed class Launcher : ISourceLinkLauncher
     {
-        public void Open(Uri address)
-        {
-        }
+        public bool Open(Uri address) => true;
     }
 }

@@ -297,6 +297,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<ILogger<PocketMusic.Core.Networking.ConnectionRouteLog>>(),
             family => Com.Pocketmusic.Playback.ConnectionRoutes.Counts(family.ToString())!));
         services.AddSingleton<AndroidSettingsDiagnostics>();
+        services.AddSingleton<ISystemFacts, AndroidSystemFacts>();
         services.AddSingleton<ISettingsDiagnostics>(sp => sp.GetRequiredService<AndroidSettingsDiagnostics>());
         services.AddSingleton<PocketMusic.Settings.IAppLanguage, Shell.AndroidAppLanguage>();
         services.AddAppUpdater(folders, AppUpdateSource.Phone);

@@ -153,7 +153,11 @@ public sealed class OnlineRowViewTests
     {
         public List<Uri> Opened { get; } = [];
 
-        public void Open(Uri address) => Opened.Add(address);
+        public bool Open(Uri address)
+        {
+            Opened.Add(address);
+            return true;
+        }
     }
 
     private static RawResult SoundCloud(string fixture) => Core.Sources.SoundCloud.SoundCloudResults.Track(
@@ -387,7 +391,11 @@ public sealed class OnlineRowViewTests
     private sealed class BandcampBrowser : ISourceLinkLauncher
     {
         internal List<Uri> Opened { get; } = [];
-        public void Open(Uri address) => Opened.Add(address);
+        public bool Open(Uri address)
+        {
+            Opened.Add(address);
+            return true;
+        }
     }
 
     [AvaloniaTest]
