@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Worker;
@@ -82,18 +85,33 @@ public sealed class WorkerHost : ILoggerFactory
                 WorkerMessage.LegacyFields => _wire.Send(WorkerMessage.Answer, id, new Dictionary<string, string>(_facts.ReadLegacyFields(path)),
                     json.DictionaryStringString),
                 WorkerMessage.Hash => _wire.Send(WorkerMessage.Answer, id, _facts.Hash(path, cancellationToken), json.String),
+                WorkerMessage.Editions => _wire.Send(WorkerMessage.Answer, id, [.. Library(request).MakeEditions(request.Editions!, cancellationToken)], HeavyJson.Default.IReadOnlyListEditionDraftArray),
+                WorkerMessage.Duplicates => _wire.Send(WorkerMessage.Answer, id, Library(request).FindDuplicates(cancellationToken), HeavyJson.Default.DuplicateReport),
                 _ => _wire.Send(WorkerMessage.Failure, id, []),
             };
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            // Whatever it is, the app reads the file itself and meets the same trouble there, if it is one of the file.
+            // Whatever it is, the app does the work itself and meets the same trouble there, if it is one of the file or of the library.
+            if (kind is WorkerMessage.Editions or WorkerMessage.Duplicates && exception is not OperationCanceledException)
+            {
+                ((ILoggerFactory)this).CreateLogger(typeof(WorkerHost).FullName!).LogWarning($"{kind}: {exception.GetType().Name} in the worker.");
+            }
+
             return _wire.Send(WorkerMessage.Failure, id, []);
         }
         finally
         {
             _running.TryRemove(id, out _);
         }
+    }
+
+    private LocalHeavyQueries Library(WorkerRequest request)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(request.Culture!);
+
+        // Its connections live no longer than one question, so that they are never in the way of the app.
+        return new LocalHeavyQueries(LibraryDatabase.ForReading(request.Path), ((ILoggerFactory)this).CreateLogger(typeof(LocalHeavyQueries).FullName!));
     }
 
     ILogger ILoggerFactory.CreateLogger(string categoryName) => new Forwarding(_wire, categoryName);

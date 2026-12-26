@@ -23,17 +23,24 @@ public sealed class LyricsTagReaderTests(bool worker)
     private string _folder = null!;
     private LyricsTagReader _reader = null!;
     private readonly WorkerProcess _process = new();
+    private WorkerClient? _client;
     private RemoteFileFacts? _facts;
 
     [OneTimeSetUp]
-    public void StartTheWorker() => _facts = worker
-        ? new RemoteFileFacts(_process, new PocketMusic.Core.Platform.LocalFileSystem(), NullLoggerFactory.Instance, TimeProvider.System) : null;
+    public void StartTheWorker()
+    {
+        if (worker)
+        {
+            _client = new WorkerClient(_process, NullLoggerFactory.Instance, TimeProvider.System);
+            _facts = new RemoteFileFacts(_client, new PocketMusic.Core.Platform.LocalFileSystem(), NullLoggerFactory.Instance);
+        }
+    }
 
     [OneTimeTearDown]
     public void EndTheWorker()
     {
-        _facts?.Dispose();
-        Assert.That(_process.Starts, Is.EqualTo(worker ? 1 : 0));
+        _client?.Dispose();
+        Assert.That((_process.Starts, _process.WaitForEnd(TimeSpan.FromSeconds(20))), Is.EqualTo((worker ? 1 : 0, true)));
     }
 
     [SetUp]

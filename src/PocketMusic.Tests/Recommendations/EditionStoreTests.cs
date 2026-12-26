@@ -6,14 +6,22 @@ using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Tests.Worker;
 
 namespace PocketMusic.Tests.Recommendations;
 
 /// <summary>
 /// When an edition comes out, what is shown until then, and how it is kept.
 /// </summary>
-public sealed class EditionStoreTests
+[TestFixture(false)]
+[TestFixture(true)]
+public sealed class EditionStoreTests(bool worker)
 {
+    private readonly ComparedWorker? _worker = worker ? new ComparedWorker() : null;
+
+    [OneTimeTearDown]
+    public void EndTheWorker() => _worker?.Dispose();
+
     [SetUICulture("ru-RU")]
     public Task LegacyRussianMixSubtitlesUseTheSavedArtistOrderWhenReadFromTheDatabase() => LegacyMixSubtitles(" и ");
 
@@ -21,9 +29,9 @@ public sealed class EditionStoreTests
     [SetUICulture("en-US")]
     public Task LegacyEnglishMixSubtitlesUseTheSavedArtistOrderWhenReadFromTheDatabase() => LegacyMixSubtitles(" and ");
 
-    private static async Task LegacyMixSubtitles(string conjunction)
+    private async Task LegacyMixSubtitles(string conjunction)
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var echo = await rig.ArtistAsync("Echo and the Bunnymen", EditionGenerators.MixMinimum);
         await rig.ArtistAsync("Iron Mirrors", 1);
         rig.At(3, 2, 12);
@@ -54,7 +62,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task TheNextNightBringsANewEditionAndThePreviousOneStaysWithinReach()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await ManyUnheardAsync(rig);
         var first = (await rig.MakeAsync(EditionCatalog.Discoveries))!;
         Assert.That(first.PreviousId, Is.Null);
@@ -74,7 +82,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task ALateEditionShowsThePreviousOneWithAMarkUntilItIsMade()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await ManyUnheardAsync(rig);
         var first = (await rig.MakeAsync(EditionCatalog.Discoveries))!;
 
@@ -93,7 +101,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AFlightChangesTheHourButNotTheNumberOfEditionsOfADay()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("А", 3, listens: 2);
         rig.At(3, 10, 12);
         var here = (await rig.MakeAsync(EditionCatalog.OnRepeat))!;
@@ -115,7 +123,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AGenerationThatBreaksInTheMiddleLeavesThePreviousEditionWhole()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await ManyUnheardAsync(rig);
         var first = (await rig.MakeAsync(EditionCatalog.Discoveries))!;
         var issues = rig.Count("SELECT count(*) FROM generated_issue WHERE generator = 'discoveries'");
@@ -142,7 +150,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AnEditionKeepsATrackWhoseFileIsGone()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await ManyUnheardAsync(rig);
         var edition = (await rig.MakeAsync(EditionCatalog.Discoveries))!;
         var gone = EditionRig.Tracks(edition)[0];
@@ -156,7 +164,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task OnlyTheLastEditionsKeepTheirPlaylists()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("А", 3, listens: 2);
         for (var day = 2; day <= 8; day++)
         {
@@ -173,7 +181,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AnEmptyLibraryWaitsForItsFirstTrack()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
 
         Assert.That(await rig.Service.RunDueAsync(ahead: true), Is.Zero);
         Assert.That((await rig.Store.StatesAsync()).Select(s => s.Hint), Is.All.EqualTo(EditionHint.NotReady));
@@ -226,7 +234,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AFlightToTheWestBeforeTheHourMovesTheHourAndOneAfterItHidesNothing()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await ManyUnheardAsync(rig);
         var first = (await rig.MakeAsync(EditionCatalog.Discoveries))!;
 
@@ -250,7 +258,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task TheAppThatComesToTheFrontMakesOnlyWhatShouldBeOut()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await ManyUnheardAsync(rig);
         var first = (await rig.MakeAsync(EditionCatalog.Discoveries))!;
 
@@ -267,7 +275,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AnOldEditionShowsAReleaseAsItWasAndWhatHappenedToItSince()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         ReleaseOffer Offer(string title) => new(0, "mbrg:g1", "Чужой", title) { Date = "2026-02-20", Reason = new(ExplanationKind.NewRelease, "Чужой", "Чужой") };
         Task PublishAsync(int day, int month, string title) => rig.Store.PublishAsync([new EditionDraft(EditionCatalog.ReleaseRadar, 0, new DateOnly(2026, month, day),
             [new DraftRow(new ExposureEntry("follow", 1, null, Offer(title).Reason), 0, Offer(title))])]);
@@ -315,7 +323,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task OnceTheMixesHaveFamiliesTheOnesMadeBeforeNoLongerStandInAndAShortMixShowsTheLastOfItsFamily()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var tracks = new List<(long Track, long Recording)>();
         for (var i = 0; i < 30; i++)
         {
@@ -354,7 +362,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task TheMixesMadeBeforeTheFamiliesStayOnHomeUntilTheFirstOnesWithAFamilyAreOut()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var tracks = new List<(long Track, long Recording)>();
         for (var i = 0; i < 30; i++)
         {
@@ -380,7 +388,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task ATrackThatLeftTheStoreOfTheNetworkSinceItWasChosenStaysOutOfTheEdition()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var kept = await rig.Taste.NetworkTrackAsync("Осталась", "Чужой");
         var gone = await rig.Taste.NetworkTrackAsync("Ушла", "Чужой");
         var own = await rig.Taste.TrackAsync("Своя", "Свой");
@@ -396,7 +404,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AMixThatFellBelowItsMinimumSinceItWasChosenLeavesTheOneBeforeIt()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var gone = await rig.Taste.NetworkTrackAsync("Ушла", "Чужой");
         var rows = new List<DraftRow> { new(new ExposureEntry("network", 1, null, null, gone), gone) };
         for (var i = 0; i < 20; i++)
@@ -433,7 +441,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AMixCountsOnlyTheTracksItWillShow([Values("refused", "hidden", "disliked", "hidden after its download")] string change)
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var rows = new List<DraftRow>();
         for (var i = 0; i < 20; i++)
         {
@@ -499,7 +507,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AMixWithoutAnEditionTodayShowsTheOneOfYesterdayAndAShortOneIsNoEdition()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var publish = await MixesAsync(rig);
         var yesterday = await publish(1, [(1, 30), (2, 30), (3, 1)]);
 
@@ -534,7 +542,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task TheMixesShownAreCalledOneTwoThreeWhateverTheirSlotsAndASlotThatIsNotShownKeepsItsNumber()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var publish = await MixesAsync(rig);
         var changes = 0;
         rig.Store.NumbersChanged += () => changes++;
@@ -574,7 +582,7 @@ public sealed class EditionStoreTests
     [Test]
     public async Task AfterTheUpdateAShortOrAnEmptyMixOfTheLatestRunGivesWayToItsLastFullEdition()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var publish = await MixesAsync(rig);
         var full = await publish(1, [(1, 30), (2, 30)]);
 

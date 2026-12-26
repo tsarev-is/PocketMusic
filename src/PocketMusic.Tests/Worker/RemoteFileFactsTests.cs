@@ -85,7 +85,8 @@ public sealed class RemoteFileFactsTests
     {
         var worker = new WorkerProcess();
         // This process could not open the file: whatever is right came from the other one.
-        using var facts = new RemoteFileFacts(worker, new Shut(), _log, _time);
+        using var client = new WorkerClient(worker, _log, _time);
+        var facts = new RemoteFileFacts(client, new Shut(), _log);
         var here = new LocalFileFacts(new LocalFileSystem(), _log);
 
         var sniff = facts.Sniff(_file);
@@ -105,7 +106,8 @@ public sealed class RemoteFileFactsTests
     [Test]
     public void AFileTheWorkerCannotOpen_IsReadHere()
     {
-        using var facts = new RemoteFileFacts(new InThisProcess(new Shut()), new LocalFileSystem(), _log, _time);
+        using var client = new WorkerClient(new InThisProcess(new Shut()), _log, _time);
+        var facts = new RemoteFileFacts(client, new LocalFileSystem(), _log);
 
         var sniff = facts.Sniff(_file);
 
@@ -124,7 +126,8 @@ public sealed class RemoteFileFactsTests
     public void ThreeLossesTurnTheWorkerOff_AndEveryFileIsStillRead()
     {
         var worker = new WorkerProcess(1, 1, 1, 1, 1);
-        using var facts = new RemoteFileFacts(worker, new LocalFileSystem(), _log, _time);
+        using var client = new WorkerClient(worker, _log, _time);
+        var facts = new RemoteFileFacts(client, new LocalFileSystem(), _log);
 
         var read = Enumerable.Range(0, 5).Select(_ => facts.Sniff(_file).Status).ToList();
 
@@ -137,7 +140,8 @@ public sealed class RemoteFileFactsTests
     public void LossesFarApart_DoNotTurnTheWorkerOff()
     {
         var worker = new WorkerProcess(1, 1, 1, 1);
-        using var facts = new RemoteFileFacts(worker, new LocalFileSystem(), _log, _time);
+        using var client = new WorkerClient(worker, _log, _time);
+        var facts = new RemoteFileFacts(client, new LocalFileSystem(), _log);
         for (var i = 0; i < 2; i++)
         {
             facts.Sniff(_file);
@@ -153,7 +157,8 @@ public sealed class RemoteFileFactsTests
     public void AWorkerThatDoesNotStart_CostsNoFile()
     {
         var launcher = new Broken(() => null);
-        using var facts = new RemoteFileFacts(launcher, new LocalFileSystem(), _log, _time);
+        using var client = new WorkerClient(launcher, _log, _time);
+        var facts = new RemoteFileFacts(client, new LocalFileSystem(), _log);
 
         var read = Enumerable.Range(0, 5).Select(_ => facts.Sniff(_file).Status).ToList();
 
@@ -171,10 +176,11 @@ public sealed class RemoteFileFactsTests
             others.Add(there);
             return new NetworkStream(here, ownsSocket: true);
         });
-        using var facts = new RemoteFileFacts(launcher, new LocalFileSystem(), _log, _time) { AnswerLimit = TimeSpan.FromMilliseconds(100) };
+        using var client = new WorkerClient(launcher, _log, _time) { AnswerLimit = TimeSpan.FromMilliseconds(100) };
+        var facts = new RemoteFileFacts(client, new LocalFileSystem(), _log);
 
         Assert.That(facts.Sniff(_file).Status, Is.EqualTo(SniffStatus.Supported));
-        Assert.That(launcher.Starts, Is.EqualTo(2));
+        Assert.That(launcher.Starts, Is.EqualTo(1));
         others.ForEach(socket => socket.Dispose());
     }
 
@@ -182,15 +188,16 @@ public sealed class RemoteFileFactsTests
     public void AnIdleWorkerEnds_AndTheNextRequestStartsAnother()
     {
         var worker = new WorkerProcess();
-        using var facts = new RemoteFileFacts(worker, new LocalFileSystem(), _log, _time);
+        using var client = new WorkerClient(worker, _log, _time);
+        var facts = new RemoteFileFacts(client, new LocalFileSystem(), _log);
         for (var i = 1; i <= 4; i++)
         {
             facts.Sniff(_file);
-            _time.Advance(RemoteFileFacts.IdleTime - TimeSpan.FromSeconds(1));
+            _time.Advance(WorkerClient.IdleTime - TimeSpan.FromSeconds(1));
             facts.Sniff(_file);
             Assert.That(worker.Starts, Is.EqualTo(i), "it stays while it is asked");
-            _time.Advance(RemoteFileFacts.IdleTime);
-            Assert.That(Directory.Exists($"/proc/{worker.Ids[^1]}"), Is.False);
+            _time.Advance(WorkerClient.IdleTime);
+            Assert.That(worker.WaitForEnd(TimeSpan.FromSeconds(20)), Is.True, "the worker ends when the app is gone");
         }
 
         Assert.That(facts.Sniff(_file).Status, Is.EqualTo(SniffStatus.Supported), "the end of an idle worker is no loss");
@@ -201,7 +208,8 @@ public sealed class RemoteFileFactsTests
     public void AnIdleWorkerTheSystemTook_IsNoLoss()
     {
         var worker = new WorkerProcess();
-        using var facts = new RemoteFileFacts(worker, new LocalFileSystem(), _log, _time);
+        using var client = new WorkerClient(worker, _log, _time);
+        var facts = new RemoteFileFacts(client, new LocalFileSystem(), _log);
         for (var i = 1; i <= 5; i++)
         {
             facts.Sniff(_file);
@@ -228,7 +236,8 @@ public sealed class RemoteFileFactsTests
         try
         {
             var launcher = new InThisProcess(new LocalFileSystem());
-            using var facts = new RemoteFileFacts(launcher, new LocalFileSystem(), _log, _time);
+            using var client = new WorkerClient(launcher, _log, _time);
+            var facts = new RemoteFileFacts(client, new LocalFileSystem(), _log);
             using var stop = new CancellationTokenSource(300);
             var started = Stopwatch.GetTimestamp();
 
@@ -248,7 +257,8 @@ public sealed class RemoteFileFactsTests
     public void TheThreadOfTheInterfaceAndACover_DoNotWaitForAStart()
     {
         var launcher = new Broken(() => null);
-        using var facts = new RemoteFileFacts(launcher, new LocalFileSystem(), _log, _time);
+        using var client = new WorkerClient(launcher, _log, _time);
+        var facts = new RemoteFileFacts(client, new LocalFileSystem(), _log);
         var here = new LocalFileFacts(new LocalFileSystem(), NullLoggerFactory.Instance);
 
         Assert.That(facts.ReadPicture(_file, here.Read(_file, here.Sniff(_file), true).Artwork!.Sha256), Is.Not.Empty);
@@ -261,7 +271,8 @@ public sealed class RemoteFileFactsTests
     public void ALineOfTheWorker_ReachesTheLogWithItsPathApart()
     {
         var log = new TestLog();
-        using var facts = new RemoteFileFacts(new WorkerProcess(), new LocalFileSystem(), log, _time);
+        using var client = new WorkerClient(new WorkerProcess(), log, _time);
+        var facts = new RemoteFileFacts(client, new LocalFileSystem(), log);
         var file = AudioFiles.Fixture("broken-tags.mp3");
 
         var tags = facts.Read(file, ContainerSniffer.Sniff(file), withArtwork: true);
@@ -273,7 +284,7 @@ public sealed class RemoteFileFactsTests
 
     private async Task<List<string>> ScanAsync(WorkerProcess? worker)
     {
-        await using var library = await TempLibrary.CreateAsync(facts: worker is null ? null : lib => new RemoteFileFacts(worker, new LocalFileSystem(), lib.Log, lib.Time));
+        await using var library = await TempLibrary.CreateAsync(facts: worker is null ? null : lib => new RemoteFileFacts(new WorkerClient(worker, lib.Log, lib.Time), new LocalFileSystem(), lib.Log));
         var fixtures = Directory.EnumerateFiles(Path.GetDirectoryName(_file)!).Order(StringComparer.Ordinal).ToList();
         fixtures = [.. fixtures, .. fixtures, .. fixtures];
         for (var i = 0; i < fixtures.Count; i++)
@@ -347,6 +358,8 @@ public sealed class RemoteFileFactsTests
         public void Stop()
         {
         }
+
+        public bool WaitForEnd(TimeSpan limit) => true;
     }
 
     // The host with a file system of the test.
@@ -368,6 +381,8 @@ public sealed class RemoteFileFactsTests
         public void Stop()
         {
         }
+
+        public bool WaitForEnd(TimeSpan limit) => true;
     }
 
     private sealed class Shut : LocalFileSystem

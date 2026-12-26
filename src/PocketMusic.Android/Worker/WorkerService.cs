@@ -7,8 +7,8 @@ using PocketMusic.Core.Worker;
 namespace PocketMusic.Android.Worker;
 
 /// <summary>
-/// The process that reads the files, with a runtime and a heap of its own: its collections do not stop the interface. It lives while
-/// <see cref="AndroidWorkerLauncher"/> is bound to it.
+/// The process that reads the files and does the large calculations, with a runtime and a heap of its own: its collections do not stop the
+/// interface. It lives while <see cref="AndroidWorkerLauncher"/> is bound to it.
 /// </summary>
 [Service(Name = "com.pocketmusic.worker.WorkerService", Process = ProcessSuffix, Exported = false)]
 internal sealed class WorkerService : Service

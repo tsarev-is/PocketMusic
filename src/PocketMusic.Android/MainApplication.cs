@@ -256,10 +256,13 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Sync.RemoteOffers>();
         services.AddSingleton<AndroidPublishFileSystem>();
         services.AddSingleton<IPublishFileSystem>(sp => sp.GetRequiredService<AndroidPublishFileSystem>());
-        // The switch of the worker: without this registration the app reads the files in its own process, as the desktop client does.
-        services.AddSingleton<PocketMusic.Core.Worker.IFileFacts>(sp => new PocketMusic.Core.Worker.RemoteFileFacts(
+        // The switch of the worker: without these registrations the app reads the files and calculates in its own process, as the desktop client does.
+        services.AddSingleton(sp => new PocketMusic.Core.Worker.WorkerClient(
             new Worker.AndroidWorkerLauncher(context, sp.GetRequiredService<ILogger<Worker.AndroidWorkerLauncher>>()),
-            sp.GetRequiredService<IPublishFileSystem>(), sp.GetRequiredService<ILoggerFactory>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<ILoggerFactory>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<PocketMusic.Core.DataSafety.Restore.IRestoreParticipant>(sp => sp.GetRequiredService<PocketMusic.Core.Worker.WorkerClient>());
+        services.AddSingleton<PocketMusic.Core.Worker.IFileFacts, PocketMusic.Core.Worker.RemoteFileFacts>();
+        services.AddSingleton<PocketMusic.Core.Worker.IHeavyQueries, PocketMusic.Core.Worker.RemoteHeavyQueries>();
 #if DEBUG
         services.AddSingleton<ICrashPoint, AndroidCrashPoint>();
 #else

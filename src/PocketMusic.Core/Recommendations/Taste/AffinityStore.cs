@@ -59,6 +59,21 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
     /// </returns>
     public async Task<TasteProfile> LoadAsync(CancellationToken cancellationToken = default)
     {
+        var now = await RefreshAsync(cancellationToken).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => Read(c, now), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Brings the saved taste up to date, for whoever reads it after that with <see cref="Read"/>.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Cancels the work.
+    /// </param>
+    /// <returns>
+    /// The moment to read it as of, Unix milliseconds.
+    /// </returns>
+    internal async Task<long> RefreshAsync(CancellationToken cancellationToken)
+    {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
         if (await writer.Database.ReadAsync(HasWork, cancellationToken).ConfigureAwait(false))
@@ -66,7 +81,7 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
             await writer.ExecuteAsync(c => Refresh(c, now), cancellationToken).ConfigureAwait(false);
         }
 
-        return await writer.Database.ReadAsync(c => Read(c, now), cancellationToken).ConfigureAwait(false);
+        return now;
     }
 
     /// <summary>
@@ -267,7 +282,7 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
         return sums.Count;
     }
 
-    private static TasteProfile Read(SqliteConnection connection, long now)
+    internal static TasteProfile Read(SqliteConnection connection, long now)
     {
         var recordings = new Dictionary<long, RecordingSums>();
         foreach (var row in connection.Query(

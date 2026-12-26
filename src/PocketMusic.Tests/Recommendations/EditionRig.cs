@@ -2,6 +2,7 @@ using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Tests.Worker;
 
 namespace PocketMusic.Tests.Recommendations;
 
@@ -15,7 +16,7 @@ internal sealed class EditionRig : IAsyncDisposable
         Taste = taste;
         Store = new EditionStore(taste.Library.Writer, taste.Library.Time);
         Service = new EditionService(taste.Library.Writer, Store, taste.Affinities, taste.Graph, taste.Settings, taste.Library.Time, taste.Library.Log.For<EditionService>(), taste.Services,
-            Model, taste.Facets, taste.Network, Switches);
+            Model, taste.Facets, taste.Network, Switches, heavy: taste.Library.Heavy);
     }
 
     internal TasteRig Taste { get; }
@@ -30,7 +31,12 @@ internal sealed class EditionRig : IAsyncDisposable
 
     internal LibraryDbWriter Writer => Taste.Library.Writer;
 
-    internal static async Task<EditionRig> CreateAsync() => new(await TasteRig.CreateAsync());
+    internal static async Task<EditionRig> CreateAsync(ComparedWorker? worker = null)
+    {
+        var taste = await TasteRig.CreateAsync();
+        taste.Library.Heavy = worker?.For(taste.Library);
+        return new EditionRig(taste);
+    }
 
     /// <summary>
     /// Moves the clock to a local moment, always forward.

@@ -1,8 +1,10 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Worker;
 
 namespace PocketMusic.Core.Library.Health;
 
@@ -10,8 +12,10 @@ namespace PocketMusic.Core.Library.Health;
 /// The categories of «Здоровье библиотеки» as queries of the library database on a reading connection: no table
 /// of results is kept, so a fix shows in the counts as soon as it is committed.
 /// </summary>
-public sealed class HealthQueries(LibraryDatabase database, QualitySettings? quality = null)
+public sealed class HealthQueries(LibraryDatabase database, QualitySettings? quality = null, IHeavyQueries? heavy = null)
 {
+    private readonly IHeavyQueries _heavy = heavy ?? new LocalHeavyQueries(database, NullLogger.Instance);
+
     /// <summary>
     /// The categories that depend on the analysis of the files: they say «проверено N из M» until it is complete.
     /// </summary>
@@ -45,13 +49,24 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
     /// <returns>
     /// The counts, the size of the library and the analysis progress.
     /// </returns>
-    public Task<HealthReport> ReadReportAsync(CancellationToken token = default) => database.ReadAsync(c =>
+    public async Task<HealthReport> ReadReportAsync(CancellationToken token = default)
+    {
+        var duplicates = await ReadDuplicatesAsync(token).ConfigureAwait(false);
+        return await database.ReadAsync(c => ReadReport(c, duplicates), token).ConfigureAwait(false);
+    }
+
+    private HealthReport ReadReport(SqliteConnection c, IReadOnlyList<DuplicateGroup> duplicates)
     {
         // The rules over the names of the whole library run once for both the count and the pass.
         var names = TidyNames.Read(c);
         var counts = Enum.GetValues<HealthCategory>().Select(category =>
         {
-            var count = category == HealthCategory.UntidyNames ? names.Count(name => name.Offered) : Count(c, category, Goal);
+            var count = category switch
+            {
+                HealthCategory.UntidyNames => names.Count(name => name.Offered),
+                HealthCategory.Duplicates => duplicates.Sum(group => group.Copies.Count),
+                _ => Count(c, category, Goal),
+            };
             return new HealthCount(category, count, AnalysisCategories.Contains(category),
                 category == HealthCategory.NoLyrics ? UncheckedLyrics(c) : 0);
         }).ToList();
@@ -60,7 +75,7 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
             TidyDue = names.Any(name => name.Due) || TidyCovers.Candidates(c).Count > 0 || AlbumRegroups.HasChanged(c),
             Questions = HealthQuestions.Read(c).CountBy(question => question.Category).ToDictionary(),
         };
-    }, token);
+    }
 
     /// <summary>
     /// Reads the rows of one category (every category but <see cref="HealthCategory.Duplicates"/>, which has groups).
@@ -102,7 +117,7 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
     /// The groups.
     /// </returns>
     public Task<IReadOnlyList<DuplicateGroup>> ReadDuplicatesAsync(CancellationToken token = default) =>
-        database.ReadAsync(DuplicateFinder.Find, token);
+        Task.Run(() => _heavy.FindDuplicates(token).Groups, token);
 
     /// <summary>
     /// Reads what waits for a decision of the owner.
@@ -162,7 +177,8 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
     };
 
     /// <summary>
-    /// The count of one category: an aggregate where the category is a query, the rows where they need the rules of the analysis.
+    /// The count of one category (every one but <see cref="HealthCategory.Duplicates"/>): an aggregate where the category is a query, the rows where they
+    /// need the rules of the analysis.
     /// </summary>
     internal static int Count(SqliteConnection c, HealthCategory category, QualityGoal goal = QualityGoal.Standard) => category switch
     {
@@ -173,7 +189,6 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         HealthCategory.NoLyrics => CountOf(c, NoLyricsSql),
         HealthCategory.AutoFixed => CountOf(c, AutoFixedNamesSql) + CountOf(c, AutoFixedCoversSql) + CountOf(c, GatheredAlbumsSql) + CountOf(c, MergedCopiesSql),
         HealthCategory.ScatteredAlbums => CountOf(c, ScatteredAlbumsSql),
-        HealthCategory.Duplicates => DuplicateFinder.Find(c).Sum(group => group.Copies.Count),
         _ => Items(c, category, goal).Count,
     };
 

@@ -39,9 +39,13 @@ internal sealed class WorkerChannel : IDisposable
         _waiting[id] = answer;
         try
         {
+            if (!_wire.Send(kind, id, request, WorkerJson.Default.WorkerRequest))
+            {
+                _lost = true;
+            }
+
             // The look at IsLost comes after the request is in the list: the thread that takes the answers empties it once.
-            return _wire.Send(kind, id, request, WorkerJson.Default.WorkerRequest) && !_lost && answer.Task.Wait(limit, cancellationToken)
-                ? answer.Task.Result : null;
+            return !_lost && answer.Task.Wait(limit, cancellationToken) ? answer.Task.Result : null;
         }
         catch (OperationCanceledException)
         {

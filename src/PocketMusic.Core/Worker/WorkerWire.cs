@@ -4,8 +4,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Recommendations.Editions;
 
 namespace PocketMusic.Core.Worker;
 
@@ -20,6 +22,8 @@ internal enum WorkerMessage : byte
     Picture,
     LegacyFields,
     Hash,
+    Editions,
+    Duplicates,
 
     /// <summary>
     /// The app no longer waits for the request with this number.
@@ -39,9 +43,10 @@ internal enum WorkerMessage : byte
 }
 
 /// <summary>
-/// The arguments of any request.
+/// The arguments of any request; the path is that of the file to read, the library itself for a calculation. The culture is that of the
+/// interface: the name of a mood is kept as it was made, and the copies come in the order of the language.
 /// </summary>
-internal sealed record WorkerRequest(string Path, SniffResult? Sniff = null, bool WithArtwork = false, string? Sha256 = null);
+internal sealed record WorkerRequest(string Path, SniffResult? Sniff = null, bool WithArtwork = false, string? Sha256 = null, EditionRequest? Editions = null, string? Culture = null);
 
 /// <summary>
 /// A log line with its values apart from the text: the log hides paths and names by the names of the values.
@@ -167,3 +172,9 @@ internal sealed class WorkerWire(Stream stream) : IDisposable
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(string))]
 internal sealed partial class WorkerJson : JsonSerializerContext;
+
+// Every value is written: some of these records begin with others than the defaults of the types.
+[JsonSourceGenerationOptions(IncludeFields = true, IgnoreReadOnlyProperties = true)]
+[JsonSerializable(typeof(IReadOnlyList<EditionDraft>[]))]
+[JsonSerializable(typeof(DuplicateReport))]
+internal sealed partial class HeavyJson : JsonSerializerContext;

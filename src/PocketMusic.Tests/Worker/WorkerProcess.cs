@@ -13,7 +13,7 @@ namespace PocketMusic.Tests.Worker;
 /// </param>
 internal sealed class WorkerProcess(params int[] requests) : IWorkerLauncher
 {
-    private Process? _process;
+    private readonly List<Process> _processes = [];
 
     public int Starts { get; private set; }
 
@@ -46,7 +46,8 @@ internal sealed class WorkerProcess(params int[] requests) : IWorkerLauncher
                 start.ArgumentList.Add(argument);
             }
 
-            var process = _process = Process.Start(start)!;
+            var process = Process.Start(start)!;
+            _processes.Add(process);
             Ids.Add(process.Id);
             var stream = new NetworkStream(listener.Accept(), ownsSocket: true);
             return Starts++ < requests.Length ? new Deadly(stream, requests[Starts - 1], process.Kill) : stream;
@@ -60,13 +61,9 @@ internal sealed class WorkerProcess(params int[] requests) : IWorkerLauncher
     // As on Android, where the process ends by itself once nobody is bound to it.
     public void Stop()
     {
-        if (_process is { } process)
-        {
-            _process = null;
-            Assert.That(process.WaitForExit(20_000), Is.True, "the worker ends when the app is gone");
-            process.Dispose();
-        }
     }
+
+    public bool WaitForEnd(TimeSpan limit) => _processes.TrueForAll(process => process.WaitForExit(limit));
 
     private sealed class Deadly(Stream inner, int requests, Action kill) : Stream
     {

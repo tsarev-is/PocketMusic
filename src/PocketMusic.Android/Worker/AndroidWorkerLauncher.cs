@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using Android.App;
 using Android.Content;
 using Android.OS;
 using Java.Util.Concurrent;
@@ -69,6 +70,25 @@ internal sealed class AndroidWorkerLauncher(Context context, ILogger<AndroidWork
         {
             // It was never bound.
         }
+    }
+
+    /// <inheritdoc />
+    public bool WaitForEnd(TimeSpan limit)
+    {
+        using var manager = (ActivityManager)context.GetSystemService(Context.ActivityService)!;
+        for (var started = Stopwatch.GetTimestamp(); Stopwatch.GetElapsedTime(started) < limit; System.Threading.Thread.Sleep(20))
+        {
+            // Only the processes of the app itself are listed.
+            if (manager.RunningAppProcesses?.FirstOrDefault(process => process.ProcessName == context.PackageName + WorkerService.ProcessSuffix) is not { } worker)
+            {
+                return true;
+            }
+
+            // Nobody is bound to it any more, so the system does not start it again.
+            global::Android.OS.Process.KillProcess(worker.Pid);
+        }
+
+        return false;
     }
 
     // The callbacks run on the thread that brings them: at the start of the app the main thread is busy for seconds.

@@ -9,6 +9,7 @@ using PocketMusic.Core.Recommendations.Fragments;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Settings;
+using PocketMusic.Core.Worker;
 
 namespace PocketMusic.Core.Recommendations.Editions;
 
@@ -55,10 +56,14 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// <param name="partner">
 /// The owner's other device, when it makes the same lists.
 /// </param>
+/// <param name="heavy">
+/// Chooses the tracks, or <see langword="null"/> to do it here.
+/// </param>
 public sealed class EditionService(LibraryDbWriter writer, EditionStore store, AffinityStore affinities, ArtistGraphStore graph, ISettingsStore settings, TimeProvider clock,
     ILogger<EditionService> logger, ExternalServices? services = null, ICandidateSound? sound = null, Facets.FacetStore? facets = null,
-    NetworkTracks.INetworkTrackAccess? streams = null, BackgroundSwitches? switches = null, IEditionPartner? partner = null)
+    NetworkTracks.INetworkTrackAccess? streams = null, BackgroundSwitches? switches = null, IEditionPartner? partner = null, IHeavyQueries? heavy = null)
 {
+    private readonly IHeavyQueries _heavy = heavy ?? new LocalHeavyQueries(writer.Database, logger);
     private readonly SemaphoreSlim _turn = new(1, 1);
 
     /// <summary>
@@ -175,7 +180,7 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
             }
 
             var started = clock.GetTimestamp();
-            var profile = await affinities.LoadAsync(cancellationToken).ConfigureAwait(false);
+            var taste = await affinities.RefreshAsync(cancellationToken).ConfigureAwait(false);
             await graph.EnsureFreshAsync(cancellationToken).ConfigureAwait(false);
             if (facets is not null && missing.Any(m => m.List == EditionCatalog.Mix))
             {
@@ -190,19 +195,18 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
                 }
             }
 
-            var (network, preferences) = (graph.NetworkAllowed, RecommendationSettings.Read(settings));
             var now = clock.GetUtcNow();
-            var offset = clock.LocalTimeZone.GetUtcOffset(now);
-            var hasModel = sound is { IsReady: true };
 
             // Asked before the releases are read: a feed that comes in between makes the radar again.
             var radar = missing.Where(m => m.List == EditionCatalog.ReleaseRadar).Select(m => (DateOnly?)DateOnly.FromDateTime(m.At)).FirstOrDefault();
             var waitsForFeed = radar is { } friday && !await writer.Database.ReadAsync(c => HasFeed(c, friday), cancellationToken).ConfigureAwait(false);
-            var data = await QuietlyAsync(() => writer.Database.Read(c =>
-                EditionData.Read(c, now.ToUnixTimeMilliseconds(), offset, profile, ArtistGraphStore.Load(c, network), preferences, hasModel,
-                    services?.IsOperationEnabled(OutboundOperation.DiscoveryCandidates) != false && streams is not null && streams.Refusal != NetworkTracks.NetworkTrackRefusal.Off))).ConfigureAwait(false);
+            var request = new EditionRequest(now.ToUnixTimeMilliseconds(), taste, clock.LocalTimeZone.GetUtcOffset(now), RecommendationSettings.Read(settings), graph.NetworkAllowed,
+                sound is { IsReady: true },
+                services?.IsOperationEnabled(OutboundOperation.DiscoveryCandidates) != false && streams is not null && streams.Refusal != NetworkTracks.NetworkTrackRefusal.Off,
+                remake, [.. missing.Select(m => new AskedEdition(m.List.Generator, m.At))]);
+            using var choosing = _heavy.MakeEditions(request, cancellationToken).GetEnumerator();
             var made = 0;
-            foreach (var (list, at) in missing)
+            foreach (var (list, _) in missing)
             {
                 ScheduledRun.Check(cancellationToken);
                 if (IsOff)
@@ -210,19 +214,24 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
                     break;
                 }
 
+                if (await QuietlyAsync(() => choosing.MoveNext() ? choosing.Current : null).ConfigureAwait(false) is not { } drafts)
+                {
+                    continue;
+                }
+
                 try
                 {
-                    var drafts = await QuietlyAsync(() => writer.Database.Read(c =>
+                    if (list == EditionCatalog.ReleaseRadar && waitsForFeed && !remake)
                     {
-                        var drafts = EditionGenerators.Make(c, data, list, at, cancellationToken, remake);
-                        return list == EditionCatalog.ReleaseRadar && waitsForFeed && !remake ? drafts.Select(draft => draft with { Provisional = true }).ToArray() : drafts;
-                    })).ConfigureAwait(false);
+                        drafts = [.. drafts.Select(draft => draft with { Provisional = true })];
+                    }
+
                     made += await store.PublishAsync(drafts, cancellationToken, remake, published).ConfigureAwait(false) ? 1 : 0;
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
                 {
                     // One list that cannot be made does not hold back the others; it is tried again at the next occasion.
-                    logger.LogError(exception, "The edition of {List} could not be made.", list.Generator);
+                    logger.LogError(exception, $"The edition of {list.Generator} could not be written.");
                 }
             }
 

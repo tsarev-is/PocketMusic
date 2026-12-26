@@ -6,21 +6,29 @@ using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Tests.Metadata;
+using PocketMusic.Tests.Worker;
 
 namespace PocketMusic.Tests.Recommendations;
 
 /// <summary>
 /// «Радар релизов»: the subscriptions, the common feed read on the phone, and what came into the collection this week.
 /// </summary>
-public sealed class ReleaseRadarTests
+[TestFixture(false)]
+[TestFixture(true)]
+public sealed class ReleaseRadarTests(bool worker)
 {
+    private readonly ComparedWorker? _worker = worker ? new ComparedWorker() : null;
+
+    [OneTimeTearDown]
+    public void EndTheWorker() => _worker?.Dispose();
+
     // The clock stands on 1 March 2026.
     private const string Fresh = "2026-02-20";
 
     [Test]
     public async Task ANewReleaseOfASubscriptionStandsFirstWithItsReason()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var artist = await FollowedAsync(rig, "Подписка", 1);
         await ReleasedAsync(rig, artist, "group-1", "Альбом", Fresh);
         await ReleasedAsync(rig, artist, "group-2", "Старый", "2026-01-10");
@@ -35,7 +43,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task AReleaseThatIsDownloadedStandsWithOneOrTwoOfItsTracks()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var artist = await FollowedAsync(rig, "Подписка", 1);
         await ReleasedAsync(rig, artist, "group-1", "Альбом", Fresh);
         var edition = (await rig.MakeAsync(EditionCatalog.ReleaseRadar))!;
@@ -66,7 +74,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task TheFeedGivesTheReleasesOfLovedArtistsAndTheirNeighboursOnly()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.Taste.ArtistAsync("Любимый", ArtistGraphTests.Mbid(1));
         await rig.Taste.ArtistAsync("Случайный", ArtistGraphTests.Mbid(2));
         await rig.ArtistAsync("Любимый", 3, listens: 6);
@@ -83,7 +91,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task AnArtistExcludedFromThePageOfTheNetworkHasNoNewsInTheRadar()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.Taste.ArtistAsync("Любимый", ArtistGraphTests.Mbid(1));
         await rig.ArtistAsync("Любимый", 3, listens: 6);
         foreach (var neighbour in new[] { 7, 8, 9 })
@@ -104,7 +112,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task AnArtistExcludedFromThePageOfTheNetworkStaysOutWhenItIsFollowedWithoutTracks()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("Любимый", 3, listens: 6);
         await rig.Taste.Reactions.NeverArtistAsync("Сосед", ArtistGraphTests.Mbid(8), null, "artist_page");
         foreach (var (name, mbid) in new[] { ("Сосед", 8), ("Другой", 9) })
@@ -124,7 +132,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task AJointReleaseWithAnExcludedArtistStaysOutWhoeverElseMadeIt([Values] bool ofTheLibrary)
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var artist = await FollowedAsync(rig, "Подписка", 1);
         await ReleasedAsync(rig, artist, "joint", "Вместе", Fresh);
         await ReleasedAsync(rig, artist, "alone", "Один", Fresh);
@@ -146,7 +154,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task AJointReleaseTwoSubscriptionsFoundStaysOutWhenOneOfThemIsExcluded([Values] bool ofTheLibrary)
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var artist = await FollowedAsync(rig, "Подписка", 1);
         if (!ofTheLibrary)
         {
@@ -173,7 +181,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task AJointReleaseWithAnExcludedArtistDoesNotComeBackAsAnAlbumAddedThisWeek([Values] bool byItsGroup)
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var artist = await rig.Taste.ArtistAsync("Любимый", ArtistGraphTests.Mbid(1));
         await rig.Taste.Reactions.NeverArtistAsync("Лишний", ArtistGraphTests.Mbid(8), null, "artist_page");
         var (joint, alone) = (await rig.Taste.ReleaseAsync("Вместе", "Любимый"), await rig.Taste.ReleaseAsync("Один", "Любимый"));
@@ -203,7 +211,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task WhatWasAddedThisWeekStandsInTheRadarAndNothingNewLeavesAHint()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var old = await rig.Taste.TrackAsync("Давняя", "А");
         await rig.Service.RunDueAsync(ahead: true);
         Assert.That((await rig.Store.StateAsync(EditionCatalog.ReleaseRadar, 0)).Hint, Is.EqualTo(EditionHint.NoReleases));
@@ -269,7 +277,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task ARadarMadeBeforeTheFeedOfItsDayIsMadeAgainWhenTheFeedComesBeforeSix()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.Taste.ArtistAsync("Любимый", ArtistGraphTests.Mbid(1));
         await rig.ArtistAsync("Любимый", 3, listens: 6);
         await FeedAsync(rig, (1, "Любимый", "Сингл"));
@@ -295,7 +303,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task ARadarThatIsOutDoesNotChangeWhenTheFeedComesLate()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.Taste.ArtistAsync("Любимый", ArtistGraphTests.Mbid(1));
         await rig.ArtistAsync("Любимый", 3, listens: 6);
         await FeedAsync(rig, (1, "Любимый", "Сингл"));
@@ -334,7 +342,7 @@ public sealed class ReleaseRadarTests
     [Test]
     public async Task AReleaseTheOwnerRefusedDoesNotComeBack()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var artist = await FollowedAsync(rig, "Подписка", 1);
         await ReleasedAsync(rig, artist, "group-1", "Альбом", "2026-02-27");
         var offer = (await rig.MakeAsync(EditionCatalog.ReleaseRadar))!.Rows.Single().Offer!;

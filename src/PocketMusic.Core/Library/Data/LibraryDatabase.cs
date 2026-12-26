@@ -40,6 +40,25 @@ public sealed class LibraryDatabase
         _existingOnly = settings.ToString();
     }
 
+    private LibraryDatabase(string path, string connectionString) => (Path, _connectionString, _existingOnly) = (path, connectionString, connectionString);
+
+    /// <summary>
+    /// The library of another process: it is only read, and no connection stays open after a read.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path of <c>library.db</c>.
+    /// </param>
+    /// <returns>
+    /// The factory; it creates neither the file nor its folder.
+    /// </returns>
+    internal static LibraryDatabase ForReading(string path) => new(path, new SqliteConnectionStringBuilder
+    {
+        DataSource = path,
+        Mode = SqliteOpenMode.ReadOnly,
+        Pooling = false,
+        DefaultTimeout = 30,
+    }.ToString());
+
     /// <summary>
     /// Absolute path of the database file.
     /// </summary>

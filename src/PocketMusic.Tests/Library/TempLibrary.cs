@@ -79,6 +79,11 @@ internal sealed class TempLibrary : IAsyncDisposable
 
     public LibraryDatabase Database { get; }
 
+    /// <summary>
+    /// Who does the large calculations; nobody but the services themselves, unless a test sets it.
+    /// </summary>
+    public IHeavyQueries? Heavy { get; set; }
+
     public LibraryDbWriter Writer { get; }
 
     public AppStateStore AppState { get; }

@@ -7,21 +7,29 @@ using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Sources.Imports;
+using PocketMusic.Tests.Worker;
 
 namespace PocketMusic.Tests.Recommendations;
 
 /// <summary>
 /// What stands in each generated list made of the collection, and what it says when there is nothing.
 /// </summary>
-public sealed class EditionGeneratorTests
+[TestFixture(false)]
+[TestFixture(true)]
+public sealed class EditionGeneratorTests(bool worker)
 {
+    private readonly ComparedWorker? _worker = worker ? new ComparedWorker() : null;
+
+    [OneTimeTearDown]
+    public void EndTheWorker() => _worker?.Dispose();
+
     [TestCase("skip_next", 0.01, 200, true)]
     [TestCase("completed", 0.5, 200, true)]
     [TestCase("completed", 0.5, 400, false)]
     [TestCase("completed", 1.0, 200, false)]
     public async Task OnlyTheFinishedShareOfImportsWarmsDiscoveries(string reason, double weight, int count, bool cold)
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("Unheard", 12);
         await rig.WarmUpAsync(count);
         await rig.Writer.ExecuteAsync(c => c.Execute(
@@ -39,7 +47,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task HeardIsHalfATrackOrFourMinutesOfALongOne()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var longOne = await rig.Taste.TrackAsync("Длинный", "А", durationMs: 12 * 60_000);
         var skipped = await rig.Taste.TrackAsync("Скип", "Б", durationMs: 3 * 60_000);
         var untouched = await rig.Taste.TrackAsync("Новый", "В");
@@ -52,7 +60,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task DiscoveriesTakeTwoTracksOfAnArtistFromDifferentAlbumsNearestToTheTasteOfTheMonth()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         await rig.ArtistAsync("Любимый", 4, listens: 5, style: "рок");
         var one = await rig.Taste.ReleaseAsync("Первый", "Плодовитый");
@@ -81,7 +89,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task ADiscoveryNobodyTouchedRestsForFourWeeks()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         for (var i = 0; i < 40; i++)
         {
             await rig.Taste.TrackAsync("Новая " + i, "Исполнитель " + i);
@@ -105,7 +113,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task WhenEverythingWasHeardDiscoveriesSaySo()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("А", 3, listens: 1);
         await rig.Service.RunDueAsync(ahead: true);
 
@@ -115,7 +123,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task OnRepeatPutsTheMostPlayedOfTheMonthFirstAndTheFreshOneAtATie()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var old = await rig.Taste.TrackAsync("Месяц назад", "А");
         var fresh = await rig.Taste.TrackAsync("На неделе", "Б");
         var rare = await rig.Taste.TrackAsync("Редкий", "В");
@@ -137,7 +145,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task FavoritesPutWhatHasRestedForAWeekFirstAndAreShortWhenThereAreFew()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var yesterday = await rig.Taste.TrackAsync("Вчера", "А");
         var rested = await rig.Taste.TrackAsync("Отдохнул", "Б");
         var unloved = await rig.Taste.TrackAsync("Ровно", "В");
@@ -158,7 +166,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task ForgottenFavoritesReturnAfterSixtySilentDays()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var back = await rig.Taste.TrackAsync("Вернулся", "А");
         var sounding = await rig.Taste.TrackAsync("Звучит", "Б");
         for (var i = 0; i < 15; i++)
@@ -177,7 +185,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task WithAShortHistoryThereIsNothingToForget()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("А", 3, listens: 3);
         await rig.Service.RunDueAsync(ahead: true);
 
@@ -187,7 +195,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task TwoTastesMakeTwoMixesThatKeepTheirNumbers()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         foreach (var (style, count) in new[] { ("инди-рок", 3), ("электроника", 2) })
         {
@@ -226,7 +234,7 @@ public sealed class EditionGeneratorTests
     public async Task TastesTheTagsAndTheGraphJoinAreSplitByTheirKindAndASmallKindStaysOut(bool firstWeeks)
     {
         // Rap and dubstep share a tag and their artists are connected; two jazz artists are too few for a mix of their own.
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         if (!firstWeeks)
         {
             await rig.WarmUpAsync();
@@ -270,7 +278,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task ASmallCollectionHasNoMixes()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("А", 10, listens: 1, style: "рок");
         await rig.Service.RunDueAsync(ahead: true);
 
@@ -280,7 +288,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task InTheFirstWeeksTheCollectionSpeaksForTheTaste()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         for (var i = 0; i < 4; i++)
         {
             await rig.ArtistAsync("Много " + i, 15, style: "рок");
@@ -302,7 +310,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task LessLikeThisLeavesTheEditionAloneAndTheTrackOutOfTheNextOnes()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var tracks = await rig.ArtistAsync("А", 2, listens: 3);
         tracks.AddRange(await rig.ArtistAsync("Б", 2, listens: 3));
         var edition = (await rig.MakeAsync(EditionCatalog.OnRepeat))!;
@@ -320,7 +328,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task ATrackDislikedBeforeAnEditionThatIsAlreadyMadeComesOutIsNotInIt()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var tracks = await rig.ArtistAsync("А", 2, listens: 3);
         tracks.AddRange(await rig.ArtistAsync("Б", 2, listens: 3));
         rig.At(3, 2, 3, 30);
@@ -339,7 +347,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task AnImportedListenCountsAsHeardOnlyWithAKnownShareOfMoreThanHalf()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var unknown = await rig.Taste.TrackAsync("Unknown Length", "Band A", durationMs: 0);
         var half = await rig.Taste.TrackAsync("Exactly Half", "Band B", durationMs: 200_000);
         var more = await rig.Taste.TrackAsync("More Than Half", "Band C", durationMs: 200_000);
@@ -360,7 +368,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task DiscoveriesThatWereTouchedButNotHeardDoNotMakeTheSameEditionAgain()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var tracks = new List<long>();
         for (var i = 0; i < 20; i++)
         {
@@ -406,7 +414,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task ADiscoveryThatWasRecognisedSinceStillRests()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         for (var i = 0; i < 40; i++)
         {
             await rig.Taste.TrackAsync("Новая " + i, "Исполнитель " + i);
@@ -429,7 +437,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task TheSameCollectionIsOrderedByItsArtistsBeforeTwoHundredListensAndByTheTasteAfter()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
 
         // Four tracks of the artist the collection has most of, each loved a little; one track of another who is loved much more.
         var many = await rig.ArtistAsync("Много", 4, listens: 1, firstDaysAgo: 10);
@@ -469,7 +477,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task ForgottenFavoritesOfTheFirstWeeksAreOrderedByTheArtistsOfTheCollection()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var dear = (await rig.ArtistAsync("Дорогой", 1, listens: 12, firstDaysAgo: 120)).Single();
         var many = await rig.ArtistAsync("Много", 4, listens: 3, firstDaysAgo: 120);
         for (var i = 0; i < 8; i++)
@@ -492,7 +500,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task OnRepeatIsFullAlsoWhenOneArtistSoundsMoreThanAllTheOthers()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("Любимец", 70, listens: 2);
         for (var i = 0; i < 10; i++)
         {
@@ -509,7 +517,7 @@ public sealed class EditionGeneratorTests
     [TestCase(12, 8)]
     public async Task FavoritesHoldTwentyFiveWhenThereAreSoMany(int loved, int expected)
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         for (var i = 0; i < loved; i++)
         {
             foreach (var track in await rig.ArtistAsync("Исполнитель " + i, 1, listens: 1))
@@ -524,7 +532,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task TheTasteOfTheMonthIsWhatWasSaidInItAndNothingElse()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("Давний", 5, listens: 40, style: "рок", firstDaysAgo: 100);
         for (var i = 0; i < 40; i++)
         {
@@ -554,7 +562,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task SixTastesMakeSixMixesOfSevenFamiliarToThree()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         string[] styles = ["рок", "джаз", "техно", "фолк", "метал", "соул"];
         foreach (var style in styles)
@@ -618,7 +626,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task AnArtistWithoutConnectionsMakesNoMixAndTheOthersComeOutAsUsual()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await RapAsync(rig);
         var schokk = await SchokkAsync(rig, 40, ofRap: 0);
 
@@ -633,7 +641,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task AnArtistWithAStyleOfAClusterJoinsItsMixAndItsTracksStandApart()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await RapAsync(rig);
         var schokk = await SchokkAsync(rig, 40, ofRap: 1);
 
@@ -702,7 +710,7 @@ public sealed class EditionGeneratorTests
     [TestCase(4)]
     public async Task TheShortMixesOfTheFirstWeeksDoNotComeOut(int others)
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("SCHOKK", 40 - others, style: "баттл-рэп");
         for (var i = 0; i < others; i++)
         {
@@ -721,7 +729,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task AnArtistThatPrevailsLeavesAMixOfFifteenAndMoreWithItsTracksApart()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.ArtistAsync("SCHOKK", 36, style: "рэп");
         for (var i = 0; i < 4; i++)
         {
@@ -741,7 +749,7 @@ public sealed class EditionGeneratorTests
     [Test]
     public async Task AMixNobodyPlaysDoesNotTakeTurnsWithTheOneOfTwoDaysBefore()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         for (var i = 0; i < 24; i++)
         {
@@ -776,7 +784,7 @@ public sealed class EditionGeneratorTests
         var made = new List<(string?, long[])[]>();
         for (var run = 0; run < 2; run++)
         {
-            await using var rig = await EditionRig.CreateAsync();
+            await using var rig = await EditionRig.CreateAsync(_worker);
             await RapAsync(rig);
             await SchokkAsync(rig, 40, ofRap: 1);
             for (var i = 0; i < 4; i++)

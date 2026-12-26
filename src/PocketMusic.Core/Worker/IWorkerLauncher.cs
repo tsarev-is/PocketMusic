@@ -22,4 +22,15 @@ public interface IWorkerLauncher
     /// Lets the process end; it may have ended already.
     /// </summary>
     void Stop();
+
+    /// <summary>
+    /// Waits until no process that was started is left, and may end it by force. Called after <see cref="Stop"/>.
+    /// </summary>
+    /// <param name="limit">
+    /// How long to wait.
+    /// </param>
+    /// <returns>
+    /// Whether there is none.
+    /// </returns>
+    bool WaitForEnd(TimeSpan limit);
 }

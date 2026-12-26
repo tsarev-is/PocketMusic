@@ -5,18 +5,29 @@ using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Platform;
 using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Metadata;
+using PocketMusic.Tests.Worker;
 
 namespace PocketMusic.Tests.Health;
 
 /// <summary>
 /// «Возможные дубликаты»: the fingerprint codec, the groups, their merge with undo, and the refused replacement candidates.
 /// </summary>
-public sealed class DuplicateTests
+[TestFixture(false)]
+[TestFixture(true)]
+public sealed class DuplicateTests(bool worker)
 {
+    private readonly ComparedWorker? _worker = worker ? new ComparedWorker() : null;
     private TempLibrary _library = null!;
 
     [SetUp]
-    public async Task Create() => _library = await TempLibrary.CreateAsync();
+    public async Task Create()
+    {
+        _library = await TempLibrary.CreateAsync();
+        _library.Heavy = _worker?.For(_library);
+    }
+
+    [OneTimeTearDown]
+    public void EndTheWorker() => _worker?.Dispose();
 
     [TearDown]
     public async Task Dispose() => await _library.DisposeAsync();

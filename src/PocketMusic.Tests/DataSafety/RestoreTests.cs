@@ -45,7 +45,7 @@ internal sealed class IoFailureAt(string step) : ICrashPoint
 /// </summary>
 internal sealed class RestoreRig
 {
-    private RestoreRig(BackupFixture fixture, ICrashPoint crash, IReadOnlyList<Migration>? migrations)
+    private RestoreRig(BackupFixture fixture, ICrashPoint crash, IReadOnlyList<Migration>? migrations, IRestoreParticipant? last)
     {
         Fixture = fixture;
         var files = fixture.Data.Files;
@@ -56,7 +56,7 @@ internal sealed class RestoreRig
             fixture.Data.Library.Time, NullLogger<RestoreBuilder>.Instance, new Core.Platform.LocalFileSystem());
         Switcher = new RestoreSwitcher(
             fixture.Data.Library.Writer, fixture.Data.Directories, fixture.Keys,
-            [new RecordingParticipant("one", Log), new RecordingParticipant("two", Log)], crash, NullLogger<RestoreSwitcher>.Instance);
+            [new RecordingParticipant("one", Log), new RecordingParticipant("two", Log), .. last is null ? [] : new[] { last }], crash, NullLogger<RestoreSwitcher>.Instance);
         Service = new RestoreService(
             fixture.Catalog, Builder, Switcher, fixture.Data.Library.Storage, fixture.Data.Directories, files, fixture.Data.Library.Database);
     }
@@ -71,9 +71,9 @@ internal sealed class RestoreRig
 
     public List<string> Log { get; } = [];
 
-    public static RestoreRig For(BackupFixture fixture, ICrashPoint? crash = null, IReadOnlyList<Migration>? migrations = null)
+    public static RestoreRig For(BackupFixture fixture, ICrashPoint? crash = null, IReadOnlyList<Migration>? migrations = null, IRestoreParticipant? last = null)
     {
-        return new RestoreRig(fixture, crash ?? new NoCrashPoint(), migrations);
+        return new RestoreRig(fixture, crash ?? new NoCrashPoint(), migrations, last);
     }
 
     public SnapshotEntry Latest()
