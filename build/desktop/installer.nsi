@@ -130,6 +130,8 @@ Section
     SetErrorLevel 5
     Quit
     room:
+    ; The one file of .NET with its version in the name: the new one does not replace the old one.
+    Delete "$INSTDIR\mscordaccore_amd64_amd64_*.dll"
     SetOutPath "$INSTDIR"
     File /r "app\*.*"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -152,6 +154,7 @@ SectionEnd
 Section Uninstall
     Call un.WaitForApp
     !include uninstall.nsh
+    Delete "$INSTDIR\mscordaccore_amd64_amd64_*.dll"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
     Delete "$SMPROGRAMS\Pocket Music.lnk"
