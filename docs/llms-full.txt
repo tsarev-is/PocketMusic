@@ -10,7 +10,7 @@ Music player for Android, Linux and Windows
 Pocket Music plays your collection, downloads the songs you are missing and makes mixes to your taste. Your phone and computer stay in sync by themselves.
 
 Download
-Version 1.1.0 · 26 December 2026 · All files
+Version 1.1.0 · 27 December 2026 · All files
 
 - Free
 
@@ -125,7 +125,7 @@ All questions and answers
 Take the app, bring your history from Spotify or YouTube Music, and the first mixes are on their way.
 
 Download
-Version 1.1.0 · 26 December 2026 · All files
+Version 1.1.0 · 27 December 2026 · All files
 
 ## Download Pocket Music for Android, Linux and Windows
 
