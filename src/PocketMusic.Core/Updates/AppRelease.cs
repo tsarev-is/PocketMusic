@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -32,7 +31,7 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
     internal const long MaximumSize = 500_000_000;
 
     /// <summary>
-    /// The description of the newest release, always one of the phone.
+    /// The description of the newest release with a package for the phone.
     /// </summary>
     internal static Uri Latest { get; } = new($"https://api.github.com/repos/{Repository}/releases/latest");
 
@@ -42,14 +41,8 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
     internal static Uri List { get; } = new($"https://api.github.com/repos/{Repository}/releases?per_page=100");
 
     /// <summary>
-    /// Reads a version <c>X.Y.Z</c>.
+    /// How many parts of the list are asked at most.
     /// </summary>
-    /// <param name="text">
-    /// The text.
-    /// </param>
-    /// <returns>
-    /// The version, or <see langword="null"/> for any other text.
-    /// </returns>
     internal const int ListPages = 10;
 
     /// <summary>
@@ -78,6 +71,15 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
         return document.RootElement.ValueKind == JsonValueKind.Array && document.RootElement.GetArrayLength() >= 100;
     }
 
+    /// <summary>
+    /// Reads a version <c>X.Y.Z</c>.
+    /// </summary>
+    /// <param name="text">
+    /// The text.
+    /// </param>
+    /// <returns>
+    /// The version, or <see langword="null"/> for any other text.
+    /// </returns>
     internal static Version? ParseVersion(string? text) =>
         text is not null && VersionPattern().IsMatch(text) ? Version.Parse(text) : null;
 
@@ -92,7 +94,7 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
     /// </returns>
     internal static bool IsPackagePath(string path) =>
         path.Split('/') is ["", var owner, var name, "releases", "download", var tag, var file] && $"{owner}/{name}" == Repository
-        && AppUpdateSource.All.Any(source => source.VersionOfTag(tag) is { } version && file == source.AssetOf(version));
+        && AppUpdateSource.All.Any(source => source.VersionOfAsset(tag, file) is not null);
 
     /// <summary>
     /// Reads the answer of GitHub.
@@ -104,42 +106,36 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
     /// Whose releases count.
     /// </param>
     /// <returns>
-    /// The release, the newest one of a list; <see langword="null"/> when the list holds none of this kind.
+    /// The newest package; <see langword="null"/> when the list holds none of this kind.
     /// </returns>
     /// <exception cref="InvalidDataException">
-    /// The answer names no version, no package or no hash of it.
+    /// A single release has no package, or the package is described without its address, size or hash.
     /// </exception>
     internal static AppRelease? Parse(ReadOnlyMemory<byte> json, AppUpdateSource source)
     {
         using var document = JsonDocument.Parse(json);
-        var release = document.RootElement;
-        if (release.ValueKind == JsonValueKind.Array)
-        {
-            var newest = release.EnumerateArray().Where(item => !IsSet(item, "draft") && !IsSet(item, "prerelease") && source.VersionOfTag(Text(item, "tag_name")) is not null)
-                .OrderByDescending(item => source.VersionOfTag(Text(item, "tag_name"))).Take(1).ToList();
-            if (newest.Count == 0)
-                return null;
-            release = newest[0];
-        }
+        var isList = document.RootElement.ValueKind == JsonValueKind.Array;
+        IEnumerable<JsonElement> releases = isList ? document.RootElement.EnumerateArray().Where(item => !IsSet(item, "draft") && !IsSet(item, "prerelease")) : [document.RootElement];
+        var packages = from release in releases
+                       from asset in Assets(release)
+                       let tag = Text(release, "tag_name")
+                       let version = source.VersionOfAsset(tag, Text(asset, "name"))
+                       where version is not null
+                       orderby version descending
+                       select (Tag: tag, Version: version, Asset: asset);
+        var newest = packages.FirstOrDefault();
+        if (newest.Version is null)
+            return isList ? null : throw new InvalidDataException("The release has no package.");
 
-        if (source.VersionOfTag(Text(release, "tag_name")) is not { } version ||
-            !release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException("The release has no version.");
-
-        var name = source.AssetOf(version);
-        var address = string.Create(CultureInfo.InvariantCulture, $"https://github.com/{Repository}/releases/download/{source.Tag}{version}/{name}");
-        foreach (var asset in assets.EnumerateArray())
-        {
-            if (Text(asset, "name") != name)
-                continue;
-            if (Text(asset, "browser_download_url") != address || Text(asset, "digest") is not { } digest || !DigestPattern().IsMatch(digest) ||
-                !asset.TryGetProperty("size", out var length) || !length.TryGetInt64(out var size) || size is <= 0 or > MaximumSize)
-                throw new InvalidDataException("The package of the release is not described as expected.");
-            return new AppRelease(version, new Uri(address), size, digest["sha256:".Length..]);
-        }
-
-        throw new InvalidDataException("The release has no package.");
+        var address = $"https://github.com/{Repository}/releases/download/{newest.Tag}/{source.AssetOf(newest.Version)}";
+        if (Text(newest.Asset, "browser_download_url") != address || Text(newest.Asset, "digest") is not { } digest || !DigestPattern().IsMatch(digest) ||
+            !newest.Asset.TryGetProperty("size", out var length) || !length.TryGetInt64(out var size) || size is <= 0 or > MaximumSize)
+            throw new InvalidDataException("The package of the release is not described as expected.");
+        return new AppRelease(newest.Version, new Uri(address), size, digest["sha256:".Length..]);
     }
+
+    private static IEnumerable<JsonElement> Assets(JsonElement release) =>
+        release.ValueKind == JsonValueKind.Object && release.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array ? assets.EnumerateArray() : [];
 
     private static bool IsSet(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 

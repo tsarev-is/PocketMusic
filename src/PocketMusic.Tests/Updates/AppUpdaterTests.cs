@@ -236,6 +236,11 @@ public sealed class AppUpdaterTests
     [TestCase("https://api.github.com/repos/other/PocketMusic/releases/latest", false)]
     [TestCase("https://github.com/other/PocketMusic/releases/download/v0.9.0/PocketMusic-0.9.0.apk", false)]
     [TestCase("https://github.com/tsarev-is/PocketMusic/releases/download/v0.9.0/PocketMusic-0.9.1.apk", false)]
+    [TestCase("https://github.com/tsarev-is/PocketMusic/releases/download/v0.9.0/PocketMusic-0.2.0-x86_64.AppImage", true)]
+    [TestCase("https://github.com/tsarev-is/PocketMusic/releases/download/v0.9.0/PocketMusic-0.2.0-x64-Setup.exe", true)]
+    [TestCase("https://github.com/tsarev-is/PocketMusic/releases/download/desktop-v0.2.0/PocketMusic-0.2.0-x86_64.AppImage", true)]
+    [TestCase("https://github.com/tsarev-is/PocketMusic/releases/download/desktop-v0.2.0/PocketMusic-0.2.1-x86_64.AppImage", false)]
+    [TestCase("https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-x86_64.AppImage", false)]
     [TestCase("https://release-assets.githubusercontent.com/file", false)]
     public void OnlyTheReleasesOfTheAppCanBeAsked(string address, bool allowed) =>
         Assert.That(OutboundRegistry.HttpProvider(OutboundOperation.AppUpdate, new Uri(address), HttpMethod.Get, redirect: false),
@@ -371,15 +376,19 @@ public sealed class AppUpdaterTests
     }
 
     [Test]
-    public async Task AComputer_TakesTheNewestReleaseOfItsOwn_WhateverThePhoneHas()
+    public async Task AComputer_TakesTheNewestPackageOfItsOwn_FromAReleaseWithThePhoneAndFromOneWithout()
     {
-        string Release(string tag, string more = "") => $$"""
-            {"tag_name":"{{tag}}"{{more}},"assets":[{{string.Join(",", new[] { "PocketMusic-x86_64.AppImage", "PocketMusic-Setup-x64.exe" }.Select(name => $$"""
-                {"name":"{{name}}","size":{{Package.Length}},"digest":"sha256:{{_gitHub.Digest}}",
-                 "browser_download_url":"https://github.com/tsarev-is/PocketMusic/releases/download/{{tag}}/{{name}}"}
+        // The phone alone, the computer alone, both together; the last one holds the newest package of the computer under the version of the phone.
+        string Alone(string version) => Release("desktop-v" + version, version);
+        string Release(string tag, string? version, string more = "") => $$"""
+            {"tag_name":"{{tag}}"{{more}},"assets":[{{string.Join(",", (version is null ? [tag[1..] + ".apk"] : new[] { "9.9.9.apk", version + "-x86_64.AppImage", version + "-x64-Setup.exe" })
+                .Select(name => $$"""
+                {"name":"PocketMusic-{{name}}","size":{{Package.Length}},"digest":"sha256:{{_gitHub.Digest}}",
+                 "browser_download_url":"https://github.com/tsarev-is/PocketMusic/releases/download/{{tag}}/PocketMusic-{{name}}"}
                 """))}}]}
             """;
-        _gitHub.List = $"[{Release("desktop-latest")},{Release("v9.9.9")},{Release("desktop-v0.4.0", ",\"prerelease\":true")},{Release("desktop-v0.2.0")},{Release("desktop-v0.10.0")},{Release("desktop-v0.3.0")}]";
+        var latest = """{"tag_name":"desktop-latest","assets":[{"name":"PocketMusic-x86_64.AppImage"},{"name":"PocketMusic-Setup-x64.exe"}]}""";
+        _gitHub.List = $"[{latest},{Release("v9.9.10", null)},{Release("desktop-v0.40.0", "0.40.0", ",\"prerelease\":true")},{Release("v9.9.9", "0.10.0")},{Alone("0.9.0")},{Alone("0.3.0")}]";
         foreach (var source in new[] { AppUpdateSource.Linux, AppUpdateSource.Windows })
         {
             _gitHub.Requests.Clear();
@@ -390,31 +399,47 @@ public sealed class AppUpdaterTests
 
             Assert.That((updater.State, updater.Version, Path.GetFileName(updater.Package)),
                 Is.EqualTo((AppUpdateState.Ready, "0.10.0", "PocketMusic-0.10.0" + source.Extension)));
-            Assert.That(_gitHub.Requests, Does.Contain("https://github.com/tsarev-is/PocketMusic/releases/download/desktop-v0.10.0/" + source.Asset));
+            Assert.That(_gitHub.Requests, Does.Contain("https://github.com/tsarev-is/PocketMusic/releases/download/v9.9.9/PocketMusic-0.10.0" + source.Ending));
             updater = Updater("0.10.0", source);
             await updater.CheckAsync();
             Assert.That(updater.State, Is.EqualTo(AppUpdateState.Current));
         }
 
-        // The phone has so many releases that the one of the computer stands in the next part of the list.
-        _gitHub.List = $"[{string.Join(",", Enumerable.Repeat(Release("v9.9.9"), 100))}]";
-        _gitHub.NextList = $"[{Release("desktop-v0.10.0")}]";
-        var far = Updater("0.2.0", AppUpdateSource.Linux);
-        await far.CheckAsync();
-        Assert.That((far.State, far.Version), Is.EqualTo((AppUpdateState.Ready, "0.10.0")).Or.EqualTo((AppUpdateState.Available, "0.10.0")));
+        _gitHub.List = $"[{Alone("0.11.0")},{Release("v9.9.9", "0.10.0")}]";
+        var alone = Updater("0.10.0", AppUpdateSource.Linux);
+        await alone.CheckAsync();
+        await alone.DownloadAsync();
+        Assert.That((alone.State, alone.Version), Is.EqualTo((AppUpdateState.Ready, "0.11.0")));
 
-        _gitHub.List = $"[{Release("v9.9.9")}]";
-        var none = Updater("0.2.0", AppUpdateSource.Linux);
+        // The phone has so many releases that the one of the computer stands in the next part of the list.
+        _gitHub.List = $"[{string.Join(",", Enumerable.Repeat(Release("v9.9.9", null), 100))}]";
+        _gitHub.NextList = $"[{Alone("0.12.0")}]";
+        var far = Updater("0.11.0", AppUpdateSource.Linux);
+        await far.CheckAsync();
+        Assert.That(far.Version, Is.EqualTo("0.12.0"));
+
+        _gitHub.List = $"[{latest},{Release("v9.9.9", null)}]";
+        var none = Updater("0.12.0", AppUpdateSource.Linux);
         await none.CheckAsync();
         Assert.That(none.State, Is.EqualTo(AppUpdateState.NotFound));
+    }
+
+    [Test]
+    public async Task ThePhone_TakesItsPackageFromAReleaseWithTheComputer()
+    {
+        _gitHub.More = """{"name":"PocketMusic-0.10.0-x86_64.AppImage"},{"name":"PocketMusic-0.10.0-x64-Setup.exe"},""";
+        var updater = Updater();
+        await updater.CheckAsync();
+        await updater.DownloadAsync();
+        Assert.That((updater.State, updater.Version), Is.EqualTo((AppUpdateState.Ready, "0.9.0")));
     }
 
     [Test]
     public async Task OnAComputer_APackageDamagedAfterTheDownload_IsNotInstalled()
     {
         _gitHub.List = $$"""
-            [{"tag_name":"desktop-v0.3.0","assets":[{"name":"PocketMusic-x86_64.AppImage","size":{{Package.Length}},"digest":"sha256:{{_gitHub.Digest}}",
-              "browser_download_url":"https://github.com/tsarev-is/PocketMusic/releases/download/desktop-v0.3.0/PocketMusic-x86_64.AppImage"}]}]
+            [{"tag_name":"desktop-v0.3.0","assets":[{"name":"PocketMusic-0.3.0-x86_64.AppImage","size":{{Package.Length}},"digest":"sha256:{{_gitHub.Digest}}",
+              "browser_download_url":"https://github.com/tsarev-is/PocketMusic/releases/download/desktop-v0.3.0/PocketMusic-0.3.0-x86_64.AppImage"}]}]
             """;
         var updater = Updater("0.2.0", AppUpdateSource.Linux);
         await updater.CheckAsync();
@@ -434,6 +459,7 @@ public sealed class AppUpdaterTests
     private sealed class GitHub : HttpMessageHandler
     {
         public string NextList { get; set; } = "[]";
+        public string More { get; set; } = "";
         public List<string> Requests { get; } = [];
         public string Version { get; set; } = "0.9.0";
         public string Digest { get; set; } = Convert.ToHexStringLower(SHA256.HashData(Package));
@@ -464,7 +490,7 @@ public sealed class AppUpdaterTests
             return Task.FromResult(new HttpResponseMessage(Status)
             {
                 Content = new StringContent($$"""
-                    {"tag_name":"{{tag}}","assets":[{"name":"{{name}}","size":{{Package.Length}},"digest":{{digest}},
+                    {"tag_name":"{{tag}}","assets":[{{More}}{"name":"{{name}}","size":{{Package.Length}},"digest":{{digest}},
                      "browser_download_url":"https://github.com/{{owner}}/PocketMusic/releases/download/{{tag}}/{{name}}"}]}
                     """),
             });

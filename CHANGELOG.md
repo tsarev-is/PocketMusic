@@ -15,6 +15,10 @@ Names of screens and buttons are quoted as they read in the English interface.
 - Home asks when your library needs a decision: a song that seems to be there more than once, an album that fits several editions, an untidy name. “Review” opens the list, “Later” puts the card away until there is something new.
 - “Possible duplicates” in “Library health” also finds copies by artist and name, not only by sound, such as the same song from two sites at slightly different speeds. The desktop client has the list too.
 
+### Changed
+
+- The app for the phone and the desktop client come in one release on GitHub when both are new. Version 0.1.0 of the desktop client does not find such a release by itself: download this one once from the README, and from then on it updates itself as before.
+
 ### Fixed
 
 - New music from the computer comes to the phone also while the phone plays. Before, the sync waited until the music was paused.
