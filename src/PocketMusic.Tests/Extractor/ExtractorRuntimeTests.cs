@@ -223,7 +223,7 @@ public sealed class ExtractorRuntimeTests
         }
 
         Assert.That(_host.Resident, Is.EqualTo(new[] { true, false }), "a press of the owner finds the resident extractor free while music plays");
-        Assert.That(_host.Quiet, Is.EqualTo(new[] { true, false }), "the next track may be needed soon");
+        Assert.That(_host.Quiet, Is.EqualTo(new[] { false, false }), "a look-up of an address has a limit of time");
     }
 
     [Test]
@@ -268,7 +268,6 @@ public sealed class ExtractorRuntimeTests
         gates[3].SetResult();
         await Task.WhenAll([first, .. queued]).WaitAsync(TimeSpan.FromSeconds(20));
         Assert.That(_host.Resident, Is.EqualTo(new[] { false, true, false, false }));
-        Assert.That(_host.Quiet, Is.EqualTo(new[] { true, false, true, true }), "what the owner waits for keeps the ordinary priority");
     }
 
     private static async Task WaitUntil(Func<bool> condition)

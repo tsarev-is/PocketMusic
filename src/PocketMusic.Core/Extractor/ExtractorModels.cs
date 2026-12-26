@@ -88,7 +88,7 @@ internal interface IExtractorHost
     /// Hears that yt-dlp has the run: its process has started, or the resident extractor has taken the command.
     /// </param>
     /// <param name="quiet">
-    /// Whether a process of its own gives way to the interface: a download, which nobody waits for by the second.
+    /// Whether a process of its own gives way to the interface: a download, which has no limit of time.
     /// </param>
     /// <returns>
     /// The exit code.

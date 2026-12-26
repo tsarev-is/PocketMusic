@@ -85,7 +85,7 @@ internal sealed partial class ExtractorRuntime
                     if (line.Text.StartsWith(ExtractorResultHosts.Redirect, StringComparison.Ordinal) &&
                         !resultHosts.AllowsRedirect(line.Text[ExtractorResultHosts.Redirect.Length..]))
                         throw new OutboundBlockedException();
-                }, stop.Token, CheckAtLaunch, ExtractorStopMode.Immediate, quiet: intent.IsBackground || !intent.Interactive && output is not null).ConfigureAwait(false);
+                }, stop.Token, CheckAtLaunch, ExtractorStopMode.Immediate, quiet: !intent.Interactive && output is not null).ConfigureAwait(false);
                 stop.Token.ThrowIfCancellationRequested();
                 if (exit != 0)
                     throw new ExtractorProcessException(exit);
