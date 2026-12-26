@@ -98,6 +98,7 @@ public sealed class NowPlayingView : Grid
     private readonly Button _collapse, _share;
     private readonly Grid _header, _transport;
     private readonly Button _speed;
+    private readonly Button? _toPlaylist;
     private bool _episodeTransport;
     private TrackSwipe? _entering;
     private readonly DoubleTapDetector _doubleTap = new(TimeSpan.FromMilliseconds(300));
@@ -122,14 +123,31 @@ public sealed class NowPlayingView : Grid
         Children.Add(_backdrop);
         Children.Add(_layout);
 
-        // Header: «⌄», «Играет из ...», «Поделиться», «⋮». A computer closes it with a cross in the corner, as it closes a window.
+        // Header: «⌄», «Играет из ...», «Поделиться», «⋮». A computer closes it with a cross in the corner, as it closes a window, and has the menu
+        // under the right button anywhere on the page: only «В плейлист...» of it has no button elsewhere.
         var phone = HostFeatures.Current.IsPhone;
         var collapse = _collapse = Ui.IconButton(phone ? Icons.KeyboardArrowDown : Icons.Close, phone ? ShellTexts.Collapse : ShellTexts.Close, model.Close);
         collapse.Name = "CollapseButton";
         ActionMarker.Set(collapse, phone ? ShellTexts.Collapse : ShellTexts.Close);
-        var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu);
-        more.Name = "NowPlayingMenuButton";
-        MenuButton = more;
+        var more = phone ? Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu) : Ui.IconButton(Icons.PlaylistAdd, ShellTexts.ToPlaylist, model.AddToPlaylist);
+        more.Name = phone ? "NowPlayingMenuButton" : "NowPlayingToPlaylist";
+        if (!phone)
+        {
+            _toPlaylist = more;
+            PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(this).Properties.IsRightButtonPressed) return;
+                e.Handled = true;
+                ShowMenu();
+            };
+            KeyDown += (_, e) =>
+            {
+                if (!ItemSurface.IsMenuKey(e)) return;
+                e.Handled = true;
+                ShowMenu();
+            };
+        }
+        MenuButton = phone ? more : collapse;
         _share = Ui.IconButton(Icons.Share, ShellTexts.Share, model.Share);
         _share.Name = "NowPlayingShare";
         _source.Classes.Add("link");
@@ -185,7 +203,7 @@ public sealed class NowPlayingView : Grid
         _titleButton.Click += (_, _) =>
         {
             // On a computer the name of a track leads to its album; a long one is told under the pointer.
-            if (_wide && model.CanOpenAlbum) model.OpenAlbum();
+            if (!phone && model.CanOpenAlbum) model.OpenAlbum();
             else model.ShowTitleTip();
         };
         // Before the buttons see the press: the right button opens the correction at once.
@@ -347,7 +365,7 @@ public sealed class NowPlayingView : Grid
     public event Action? LyricsRequested;
 
     /// <summary>
-    /// Gets the button «⋮».
+    /// Gets the button the focus comes back to from the menu: «⋮», on a computer the cross.
     /// </summary>
     public Button MenuButton { get; }
 
@@ -810,6 +828,7 @@ public sealed class NowPlayingView : Grid
     // A track outside the collection has «Не рекомендовать такое» or the ♥ it was given beside «Скачать», one of the collection only ♥.
     private void ShowAnswer()
     {
+        if (_toPlaylist is not null) _toPlaylist.IsVisible = _model.CanAddToPlaylist;
         var isTrack = !_wide && _model.Session.Radio is null && _model.Session.State.Episode is null;
         var outside = _model.Network is null ? null : _model.NetworkTrack;
         _favorite.IsVisible = isTrack && (outside is not { } id || _model.Network!.ShowsHeart(id));
@@ -1031,7 +1050,7 @@ public sealed class NowPlayingView : Grid
     internal Action? OpenCarMode { get; set; }
 
     /// <summary>
-    /// Opens the menu of what plays; the bar of a wide window asks for it too.
+    /// Opens the menu of what plays.
     /// </summary>
     internal void ShowMenu()
     {
@@ -1042,7 +1061,6 @@ public sealed class NowPlayingView : Grid
 
         if (_model.NetworkTrack is { } outside && _model.Network is { } network)
         {
-            // The bar of a wide window asks for the menu while the player is closed.
             bool IsOpen() => this.FindAncestorOfType<ShellView>()?.DataContext is ShellViewModel { IsNowPlayingOpen: true };
             var open = IsOpen();
             network.Try(async () =>

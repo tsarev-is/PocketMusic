@@ -21,6 +21,7 @@ namespace PocketMusic.Player;
 
 /// <summary>
 /// The list of the queue sheet. Rows have no swipe; each has «⋮» with the menu of its track, a row of «Далее» also the drag handle and «Убрать», «Выше», «Ниже».
+/// On a computer the menu is under the right button, and a row of «Далее» has a cross instead: Delete and Alt with the arrows do the same from the keyboard.
 /// </summary>
 public sealed class QueueSheetView : ItemsControl
 {
@@ -70,7 +71,7 @@ public sealed class QueueSheetView : ItemsControl
     internal BottomSheet? Sheet { get; set; }
 
     /// <summary>
-    /// Raised when a row's «⋮» opens its menu.
+    /// Raised when the menu of a row is asked for.
     /// </summary>
     public event Action<QueueRow, Control>? RowMenuRequested;
 
@@ -267,7 +268,7 @@ public sealed class QueueSheetView : ItemsControl
     }
 
     /// <summary>
-    /// Returns the focus to a moved row: to its «⋮», so that the next «Выше» or «Ниже» is one step away.
+    /// Returns the focus to a moved row: to its «⋮», so that the next «Выше» or «Ниже» is one step away, on a computer to the row itself.
     /// </summary>
     /// <param name="entryId">
     /// The entry of the row.
@@ -284,7 +285,7 @@ public sealed class QueueSheetView : ItemsControl
 
             ScrollIntoView(index);
             UpdateLayout();
-            var target = ContainerFromIndex(index)?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "QueueRowMenu");
+            var target = ContainerFromIndex(index)?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == (HostFeatures.Current.IsPhone ? "QueueRowMenu" : "QueuePlay"));
             target?.Focus(_keyboardInput ? NavigationMethod.Directional : NavigationMethod.Unspecified);
         }, DispatcherPriority.Loaded);
     }
@@ -443,8 +444,14 @@ public sealed class QueueSheetView : ItemsControl
             // Beside the cover, the handle and «⋮» a second button would leave no room for the title: a row of «Далее» has the answers in its menu.
             if (network is not null) actions.Children.Add(network);
             void Menu() => owner.RowMenuRequested?.Invoke(row, this);
-            var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More + ": " + row.Text, Menu);
-            more.Name = "QueueRowMenu";
+            var phone = HostFeatures.Current.IsPhone;
+            void AddMenu()
+            {
+                if (!phone) return;
+                var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More + ": " + row.Text, Menu);
+                more.Name = "QueueRowMenu";
+                actions.Children.Add(more);
+            }
 
             // Only the rows around the screen exist, and a cover loads when its row does.
             var cover = new Artwork { Fallback = row.Placeholder };
@@ -480,7 +487,7 @@ public sealed class QueueSheetView : ItemsControl
                     e.Handled = true;
                     Menu();
                 };
-                actions.Children.Add(more);
+                AddMenu();
                 this.Place(actions, 1);
                 return;
             }
@@ -497,7 +504,7 @@ public sealed class QueueSheetView : ItemsControl
             Children.Add(line);
             if (!row.IsUpcoming)
             {
-                actions.Children.Add(more);
+                AddMenu();
                 return;
             }
 
@@ -516,7 +523,25 @@ public sealed class QueueSheetView : ItemsControl
             handle.PointerReleased += OnHandleReleased;
             handle.PointerCaptureLost += (_, _) => owner.CancelDrag();
             actions.Children.Add(handle);
-            actions.Children.Add(more);
+            AddMenu();
+            if (phone) return;
+            var remove = Ui.IconButton(Icons.Close, ShellTexts.Remove + ": " + row.Text, () => model.Remove(row));
+            remove.Name = "QueueRowRemove";
+            ToolTip.SetTip(remove, ShellTexts.Remove);
+            actions.Children.Add(remove);
+            KeyDown += (_, e) =>
+            {
+                Action<QueueRow>? act = (e.Key, e.KeyModifiers) switch
+                {
+                    (Key.Delete, KeyModifiers.None) => model.Remove,
+                    (Key.Up, KeyModifiers.Alt) when row.CanMoveUp => model.MoveUp,
+                    (Key.Down, KeyModifiers.Alt) when row.CanMoveDown => model.MoveDown,
+                    _ => null,
+                };
+                if (act is null) return;
+                e.Handled = true;
+                act(row);
+            };
         }
 
         private void OnHandlePressed(object? sender, PointerPressedEventArgs e)

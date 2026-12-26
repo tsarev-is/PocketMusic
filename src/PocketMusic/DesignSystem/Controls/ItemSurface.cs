@@ -170,4 +170,27 @@ public class ItemSurface : Button
     }
 
     protected override void OnClick() { if (!held) base.OnClick(); }
+
+    /// <summary>
+    /// Whether the key opens the menu of what is focused, as the right button of a mouse does.
+    /// </summary>
+    /// <param name="e">
+    /// The key.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for the menu key and for Shift+F10.
+    /// </returns>
+    internal static bool IsMenuKey(KeyEventArgs e) => e.Key == Key.Apps || e is { Key: Key.F10, KeyModifiers: KeyModifiers.Shift };
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (MenuRequested is { } menu && IsMenuKey(e))
+        {
+            e.Handled = true;
+            menu();
+            return;
+        }
+
+        base.OnKeyDown(e);
+    }
 }

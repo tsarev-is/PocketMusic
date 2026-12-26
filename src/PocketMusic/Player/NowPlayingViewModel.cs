@@ -543,13 +543,13 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
-    /// «В плейлист...»: the track menu of the library screens.
+    /// «В плейлист...»: the playlists of the library to choose from.
     /// </summary>
     public void AddToPlaylist()
     {
-        if (!IsRadio && Session.State.Episode is null && Session.Queue.Current is { } current)
+        if (CanAddToPlaylist && Session.Queue.Current is { } current)
         {
-            _menu?.Show(current.TrackId, TrackMenuContext.NowPlaying);
+            _menu?.ChoosePlaylist(current.TrackId);
         }
     }
 

@@ -6,6 +6,12 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+### Changed
+
+- Desktop: the bottom bar, the full player and the queue have no “⋮” any more. The heart, “Download” and the thumb down stay in sight, “Add to playlist” has a button of its own in the full player, and a track that waits in the queue has a cross that removes it. The whole menu is under the right button of the mouse, on the menu key and on Shift+F10. Tracks in albums, playlists and mixes keep their “⋮”.
+- Desktop: in the queue, Delete removes the focused track, and Alt with the up and down arrows moves it. The name of the track in the full player leads to its album in a narrow window too.
+- “Add to playlist” in the menu of the player opens your playlists at once. It opened another menu, where it had to be pressed again.
+
 ### Fixed
 
 - “Library health” tells what it needs from you: what the card on Home asks about stands at the top under “Needs your decision”, with what to do in each line. Before, “Review” opened a report where the check of the names and covers turned green, and nothing said that a pair of copies or the edition of an album still waited for a choice.

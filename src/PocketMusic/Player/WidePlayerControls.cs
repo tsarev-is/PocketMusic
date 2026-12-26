@@ -22,7 +22,7 @@ namespace PocketMusic.Player;
 /// </summary>
 internal sealed class WidePlayerControls : Grid
 {
-    // Below this width the bar keeps what is pressed often: the menu has the rest.
+    // Below this width the bar keeps what is pressed often.
     private const double FullFrom = 1100;
     private const double ButtonSize = 40;
 
@@ -38,7 +38,7 @@ internal sealed class WidePlayerControls : Grid
     private readonly PlayPauseButton _playPause = new() { Name = "WidePlayPause" };
     private readonly DislikeButton _dislike = new() { IsVisible = false };
     private readonly DownloadButton _download = new() { Name = "WideDownload", IsVisible = false };
-    private readonly Button _previous, _next, _favorite, _menu, _lyrics, _queue, _output, _mute, _expand;
+    private readonly Button _previous, _next, _favorite, _lyrics, _queue, _output, _mute, _expand;
     private readonly Slider _level = new()
     {
         Name = "VolumeSlider", Minimum = 0, Maximum = 1, SmallChange = .05, LargeChange = .1, Width = 112, VerticalAlignment = VerticalAlignment.Center,
@@ -73,7 +73,6 @@ internal sealed class WidePlayerControls : Grid
         MinHeight = 88;
 
         _favorite = Tool("WideFavorite", Icons.Favorite, Strings.FavoriteAddAction, () => _ = player?.Favorite.ToggleAsync());
-        _menu = Tool("WideMenu", Icons.MoreVert, ShellTexts.More, () => MenuRequested?.Invoke());
         _download.Click += (_, _) =>
         {
             if (player?.NetworkTrack is { } outside) player.Network?.Download(outside);
@@ -82,8 +81,8 @@ internal sealed class WidePlayerControls : Grid
         _dislike.Disliked += track => player?.Network?.Dislike(track, Core.Playback.PlaybackSurfaces.NowPlaying, this.FindAncestorOfType<SheetHost>());
         Shrink(_dislike);
         Shrink(_download);
-        // The row ends at one place: «Скачать» stands where the heart comes when the track is in the collection, and the menu never moves.
-        _answers.Children.AddRange([_dislike, _favorite, _download, _menu]);
+        // The row ends at one place: «Скачать» stands where the heart comes when the track is in the collection. The menu is under the right button.
+        _answers.Children.AddRange([_dislike, _favorite, _download]);
         _track = new TrackZone(mini, _answers);
 
         _previous = Tool("WidePrevious", Icons.SkipPrevious, ShellTexts.Previous, () => _ = session.SkipAsync(next: false));
@@ -145,11 +144,6 @@ internal sealed class WidePlayerControls : Grid
     }
 
     /// <summary>
-    /// Raised by «Ещё».
-    /// </summary>
-    internal event Action? MenuRequested;
-
-    /// <summary>
     /// Raised by «Текст».
     /// </summary>
     internal event Action? LyricsRequested;
@@ -198,7 +192,7 @@ internal sealed class WidePlayerControls : Grid
         {
             _full = full;
             ColumnDefinitions = new(columns);
-            _menu.IsVisible = _expand.IsVisible = full;
+            _expand.IsVisible = full;
             _level.Width = full ? 112 : 72;
             Render();
         }
@@ -270,7 +264,6 @@ internal sealed class WidePlayerControls : Grid
         // Open lyrics can be closed again, also when nothing was found.
         _lyrics.IsVisible = track && (player.HasLyrics || player.IsLyricsOpen);
         Mark(_lyrics, player.IsLyricsOpen, ShellTexts.Lyrics);
-        _menu.IsVisible = _full && !_session.IsPreview;
         if (_shuffle.Shuffling != player.Shuffle)
             _shuffle.Shuffling = player.Shuffle;
         var mode = player.Repeat switch { CoreRepeat.All => RepeatMode.All, CoreRepeat.One => RepeatMode.One, _ => RepeatMode.Off };
