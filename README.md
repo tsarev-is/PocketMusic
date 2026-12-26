@@ -12,7 +12,8 @@
 
 <p align="center">
   <a href="https://github.com/tsarev-is/PocketMusic/releases/latest"><img src="https://img.shields.io/github/v/release/tsarev-is/PocketMusic?label=Download%20APK&style=for-the-badge&color=3D7BF7" alt="Download APK"></a>
-  <a href="#desktop-client"><img src="https://img.shields.io/github/v/release/tsarev-is/PocketMusic?filter=desktop-v*&label=Linux%20and%20Windows&style=for-the-badge&color=3D7BF7" alt="Download for Linux and Windows"></a>
+  <a href="https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-x86_64.AppImage"><img src="https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftsarev-is%2FPocketMusic%2Fmain%2Fsrc%2FPocketMusic.Desktop%2FPocketMusic.Desktop.csproj&query=%2F%2FVersion&prefix=v&label=Linux&style=for-the-badge&color=3D7BF7" alt="Download for Linux"></a>
+  <a href="https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-Setup-x64.exe"><img src="https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftsarev-is%2FPocketMusic%2Fmain%2Fsrc%2FPocketMusic.Desktop%2FPocketMusic.Desktop.csproj&query=%2F%2FVersion&prefix=v&label=Windows&style=for-the-badge&color=3D7BF7" alt="Download for Windows"></a>
 </p>
 
 <p align="center">
