@@ -508,7 +508,7 @@ Radio and mixes include tracks that are not in your collection yet. They play fr
 
 - The heart in the player tells the app what you love.
 
-- Don't recommend this, the last item in the menu of a track, stops the app from suggesting it and lowers what is like it.
+- Don't recommend this, the last item in the menu of a track and a thumb down beside Download of a suggested one, stops the app from suggesting it and lowers what is like it.
 
 - Exclude artist, just above it, removes the artist from everything the app picks by itself.
 

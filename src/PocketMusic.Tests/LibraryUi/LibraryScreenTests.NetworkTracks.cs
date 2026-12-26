@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.NetworkTracks;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.DesignSystem.Controls;
@@ -23,7 +24,7 @@ namespace PocketMusic.Tests.LibraryUi;
 public sealed partial class LibraryScreenTests
 {
     [AvaloniaTest]
-    public async Task ATrackOfTheNetworkHasItsMarkItsHeartAndItsDownload()
+    public async Task ATrackOfTheNetworkHasItsMarkTheThumbDownAndItsDownload()
     {
         await using var h = StartEditions(network: true);
         var page = await MixAsync(h);
@@ -38,17 +39,23 @@ public sealed partial class LibraryScreenTests
         var markBounds = new Rect(mark.TranslatePoint(default, row)!.Value, mark.Bounds.Size);
         Assert.That(markBounds.Center.Y, Is.EqualTo(row.Bounds.Height / 2).Within(2));
         Assert.That(subtitle.TranslatePoint(new Point(subtitle.Bounds.Width, 0), row)!.Value.X, Is.LessThanOrEqualTo(markBounds.Left));
-        var heart = Find<Button>(row, b => b.Name == "NetworkFavorite")!;
+        var heart = row.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NetworkFavorite");
         var download = Find<DownloadButton>(row, _ => true)!;
-        Assert.That(AutomationProperties.GetName(heart), Is.EqualTo("Добавить в любимое: Из сети 1"));
+        var dislike = Find<Button>(row, b => b.Name == "NetworkDislike")!;
+        Assert.That((dislike.IsVisible, heart.IsVisible), Is.EqualTo((true, false)), "an empty heart would download as well: the menu has it");
+        Assert.That(AutomationProperties.GetName(dislike), Is.EqualTo("Не рекомендовать такое: Из сети 1"));
         Assert.That(AutomationProperties.GetName(download), Is.EqualTo("Скачать: Из сети 1"));
-        Assert.That(new[] { heart.Bounds.Width, heart.Bounds.Height, download.Bounds.Width, download.Bounds.Height }, Is.All.GreaterThanOrEqualTo(48));
+        Assert.That(new[] { dislike.Bounds.Width, dislike.Bounds.Height, download.Bounds.Width, download.Bounds.Height }, Is.All.GreaterThanOrEqualTo(48));
         var library = page.GetVisualDescendants().OfType<TrackRow>().First(r => r.Model.Title == "Song 000001");
         Assert.That(library.GetVisualDescendants().OfType<PmIcon>().Any(i => i.Name == "NetworkMark"), Is.False);
 
+        // The heart of the menu or of the player then stands where the thumb was.
+        await h.Favorites.ToggleAsync(-1, "mix");
+        ShellHarness.PumpUntil(() => heart.IsVisible);
+        Assert.That((heart.IsVisible, dislike.IsVisible, AutomationProperties.GetName(heart)), Is.EqualTo((true, false, "Убрать из любимого: Из сети 1")));
         h.Click(heart);
-        ShellHarness.PumpUntil(() => AutomationProperties.GetName(heart) == "Убрать из любимого: Из сети 1");
-        Assert.That(h.Favorites.Tracks, Is.EqualTo(new long[] { -1 }));
+        ShellHarness.PumpUntil(() => dislike.IsVisible);
+        Assert.That((h.Favorites.Tracks.Count(), dislike.IsVisible, heart.IsVisible), Is.EqualTo((0, true, false)));
 
         h.Click(download);
         ShellHarness.PumpUntil(() => download.State == DownloadButtonState.Waiting);
@@ -56,6 +63,27 @@ public sealed partial class LibraryScreenTests
         Assert.That((await h.Network!.Jobs.GetAllAsync()).Single().ProvenanceId, Is.EqualTo("YouTubeMusic:Из сети 1"));
         ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Добавлено в загрузки"));
+    }
+
+    [AvaloniaTest]
+    public async Task TheThumbDownOfARowIsAnsweredAndTakenBackByTheSameButton()
+    {
+        await using var h = StartEditions(network: true);
+        var page = await MixAsync(h);
+        Button Dislike() => Find<Button>(NetworkRow(page, "Из сети 1"), b => b.Name == "NetworkDislike")!;
+        bool Filled() => ((PmIcon)Dislike().Content!).IsFilled;
+        Assert.That(Filled(), Is.False);
+
+        h.Click(Dislike());
+        ShellHarness.PumpUntil(() => Filled() && h.Snackbars.Current is not null);
+        Assert.That((h.Snackbars.Current!.Text, h.Snackbars.Current.Operation is not null), Is.EqualTo(("Учтём", true)));
+        Assert.That((await h.Recommendations!.Reactions.GivenAsync(-1))?.Reaction, Is.EqualTo(TasteReaction.LessLike));
+        Assert.That((Filled(), Dislike().IsVisible), Is.EqualTo((true, true)));
+
+        h.Click(Dislike());
+        ShellHarness.PumpUntil(() => !Filled());
+        Assert.That(Filled(), Is.False);
+        Assert.That(await h.Recommendations.Reactions.GivenAsync(-1), Is.Null);
     }
 
     [AvaloniaTest]

@@ -640,7 +640,7 @@ public sealed class QueueSheetViewTests
         var row = Row(shell, current.EntryId);
         var buttons = row.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Name);
         Assert.That(buttons, Does.Not.Contain("QueuePlay"));
-        if (network) Assert.That(buttons, Does.Contain("NetworkDownload").And.Contain("NetworkFavorite"));
+        if (network) Assert.That(buttons, Does.Contain("NetworkDownload").And.Contain("NetworkDislike").And.Not.Contain("NetworkFavorite"));
         var info = row.GetVisualDescendants().OfType<RowInfo>().Single();
         var peer = ControlAutomationPeer.CreatePeerForElement(info);
         Assert.That(peer.GetAutomationControlType(), Is.EqualTo(AutomationControlType.Text));
@@ -686,7 +686,7 @@ public sealed class QueueSheetViewTests
         ShellHarness.PumpUntil(() => shell.Queue.Rows.Single(r => r.EntryId == row.EntryId).Entry!.TrackId == 5);
         shell.Pump();
 
-        Assert.That(Buttons(), Does.Not.Contain("NetworkDownload").And.Not.Contain("NetworkFavorite").And.Contain("QueueRowMenu"));
+        Assert.That(Buttons(), Does.Not.Contain("NetworkDownload").And.Not.Contain("NetworkDislike").And.Not.Contain("NetworkFavorite").And.Contain("QueueRowMenu"));
         Assert.That(Row(shell, row.EntryId).GetVisualDescendants().OfType<PmIcon>().Any(i => i.Name == "NetworkMark"), Is.False);
         Assert.That(shell.Queue.Rows.Single(r => r.EntryId == row.EntryId).Entry!.TrackId, Is.EqualTo(5));
         Assert.That(Row(shell, shell.Queue.Rows.Last(r => r.IsUpcoming).EntryId), Is.SameAs(other), "the other rows keep their controls");

@@ -196,7 +196,7 @@ public sealed class NowPlayingViewTests
     }
 
     [AvaloniaTest]
-    public async Task ATrackOfTheNetworkHasItsMarkTheHeartAndTheDownload()
+    public async Task ATrackOfTheNetworkHasItsMarkTheThumbDownAndTheDownload()
     {
         await using var shell = ShellHarness.Create(network: true, recommendations: true);
         Assert.That(shell.Network!.Add("Чужая песня", "Чужой"), Is.EqualTo(-1));
@@ -209,7 +209,11 @@ public sealed class NowPlayingViewTests
         var download = shell.Get<DownloadButton>("NetworkDownload");
         Assert.That((mark.IsEffectivelyVisible, AutomationProperties.GetName(mark), AutomationProperties.GetAccessibilityView(mark)), Is.EqualTo((true, "из сети", AccessibilityView.Content)));
         Assert.That(AutomationProperties.GetName(download), Is.EqualTo("Скачать: Трек сети 1"));
-        Assert.That(AutomationProperties.GetName(shell.Get<Button>("FavoriteToggle")), Is.EqualTo("Добавить в любимое"));
+        var (dislike, heart) = (shell.Get<Button>("NetworkDislike"), shell.Get<Button>("FavoriteToggle"));
+        Assert.That((dislike.IsVisible, heart.IsVisible), Is.EqualTo((true, false)), "an empty heart would download as well: the menu has it");
+        Assert.That(AutomationProperties.GetName(dislike), Is.EqualTo("Не рекомендовать такое: Трек сети 1"));
+        var place = shell.BoundsInWindow(download);
+        Assert.That(shell.BoundsInWindow(dislike).Right, Is.LessThanOrEqualTo(place.X));
         Assert.That(view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t is not PmIcon).Select(t => t.Text ?? ""),
             Has.None.Contains("—").And.None.Contains("→").And.None.Contains("✓"));
 
@@ -229,7 +233,55 @@ public sealed class NowPlayingViewTests
 
         await shell.Playback.Next();
         shell.Pump();
-        Assert.That((mark.IsVisible, download.IsVisible), Is.EqualTo((false, false)), "a track of the collection has neither");
+        Assert.That((mark.IsVisible, download.IsVisible, dislike.IsVisible, heart.IsVisible), Is.EqualTo((false, false, false, true)), "a track of the collection has only its heart");
+        Assert.That(shell.BoundsInWindow(heart).Center.X, Is.EqualTo(place.Center.X).Within(1), "and it stands where the download was");
+    }
+
+    [AvaloniaTest]
+    public async Task TheThumbDownSkipsTheTrack_AndASecondQuickPressDoesNotAnswerAboutTheNextOne()
+    {
+        await using var shell = ShellHarness.Create(network: true, recommendations: true);
+        Assert.That((shell.Network!.Add("Первая", "Чужой"), shell.Network.Add("Вторая", "Другой")), Is.EqualTo((-1L, -2L)));
+        shell.Playback.Engine.PlayContext(new(new(Core.Recommendations.RecommendationSurfaces.MyRadio, null, "Моё радио"), [-1, -2, 2]));
+        shell.OpenNowPlaying();
+        Settle(shell);
+        var dislike = shell.Get<Button>("NetworkDislike");
+
+        shell.Tap(dislike);
+        ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == -2 && shell.Snackbars.Current is not null);
+        Assert.That((shell.Session.Current?.TrackId, shell.Snackbars.Current?.Text), Is.EqualTo((-2L, "Учтём")));
+
+        shell.Click(dislike);
+        await shell.Network.Actions.Answering;
+        shell.Pump();
+        Assert.That(shell.Session.Current?.TrackId, Is.EqualTo(-2), "the second press of a double click");
+        Assert.That((await shell.Recommendations!.Reactions.GivenAsync(-1))?.Reaction, Is.EqualTo(Core.Recommendations.Control.TasteReaction.LessLike));
+        Assert.That(await shell.Recommendations.Reactions.GivenAsync(-2), Is.Null);
+    }
+
+    [AvaloniaTest]
+    public void APressBegunOnOneTrackDoesNotAnswerAboutAnother()
+    {
+        var button = new PocketMusic.NetworkTracks.DislikeButton();
+        var window = new Window { Content = button, Width = 200, Height = 200 };
+        window.Show();
+        var told = new List<long>();
+        button.Disliked += told.Add;
+        button.Show(-1, on: false, "Первая");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var inside = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+
+        window.MouseDown(inside, MouseButton.Left);
+        button.Show(-2, on: false, "Вторая");
+        window.MouseUp(inside, MouseButton.Left);
+        Assert.That(told, Is.Empty, "the track changed under the finger");
+
+        window.MouseDown(inside, MouseButton.Left);
+        window.MouseUp(new Point(-50, -50), MouseButton.Left);
+        button.Show(-3, on: false, "Третья");
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.That(told, Is.EqualTo(new[] { -3L }), "a press let go beside the button holds nothing back");
+        window.Close();
     }
 
     [AvaloniaTest]
@@ -249,7 +301,7 @@ public sealed class NowPlayingViewTests
         Assert.That(AutomationProperties.GetName(control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueuePlay")), Is.EqualTo("Трек сети 1, Чужой, из сети"));
         Assert.That(control.GetVisualDescendants().OfType<PmIcon>().Any(i => i.Name == "NetworkMark"), Is.True);
         Assert.That(control.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Name),
-            Is.SupersetOf(new[] { "NetworkDownload", "QueueRowMenu" }).And.None.EqualTo("NetworkFavorite"), "♥ is in the menu: the title needs the room");
+            Is.SupersetOf(new[] { "NetworkDownload", "QueueRowMenu" }).And.None.EqualTo("NetworkFavorite").And.None.EqualTo("NetworkDislike"), "the answers are in the menu: the title needs the room");
         Assert.That(shell.Window.GetVisualDescendants().OfType<PmIcon>().Count(i => i.Name == "NetworkMark" && i.IsEffectivelyVisible), Is.EqualTo(1));
 
         shell.Click(control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueueRowMenu"));

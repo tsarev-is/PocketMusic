@@ -79,6 +79,7 @@ public sealed class NowPlayingView : Grid
     private readonly Button _favorite = new() { Name = "FavoriteToggle" };
     private readonly PmIcon _favoriteIcon = new() { Text = Icons.Favorite };
     private readonly PmIcon _networkMark = NetworkTrackButtons.Cloud(20);
+    private readonly DislikeButton _dislike = new() { IsVisible = false };
     private readonly DownloadButton _download = new() { Name = "NetworkDownload", IsVisible = false };
     private long? _followed;
     private readonly SeekBar _seek = new() { Name = "NowPlayingSeek" };
@@ -200,11 +201,14 @@ public sealed class NowPlayingView : Grid
         {
             if (model.NetworkTrack is { } outside) model.Network?.Download(outside);
         };
-        var titleRow = _titleRow = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(24, 8, 12, 0) };
+        _dislike.Disliked += track => model.Network?.Dislike(track, Core.Playback.PlaybackSurfaces.NowPlaying, this.FindAncestorOfType<SheetHost>());
+        // «Скачать» stands last, where ♥ comes when the track is in the collection.
+        var titleRow = _titleRow = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto,Auto"), Margin = new Thickness(24, 8, 12, 0) };
         titleRow.Place(_titleButton, 0);
         titleRow.Place(_networkMark, 1);
-        titleRow.Place(_download, 2);
+        titleRow.Place(_dislike, 2);
         titleRow.Place(_favorite, 3);
+        titleRow.Place(_download, 4);
         _layout.Place(titleRow, 0, 2);
         _artist.Classes.Remove("row");
         _artist.Classes.Add("link");
@@ -717,7 +721,7 @@ public sealed class NowPlayingView : Grid
             AutomationProperties.SetName(_next, _episodeTransport ? Strings.Player_Forward30 : ShellTexts.Next);
         }
         _shuffleBox.IsVisible = _repeatBox.IsVisible = !on;
-        _favorite.IsVisible = !on && !_wide;
+        ShowAnswer();
         _source.IsVisible = !on;
         _lyrics.IsVisible = !on && !_wide && _model.HasLyrics;
         _queue.IsVisible = !on && !_wide;
@@ -803,13 +807,25 @@ public sealed class NowPlayingView : Grid
         }
     }
 
-    // A track outside the collection carries the mark of the network and «Скачать» beside its ♥.
+    // A track outside the collection has «Не рекомендовать такое» or the ♥ it was given beside «Скачать», one of the collection only ♥.
+    private void ShowAnswer()
+    {
+        var isTrack = !_wide && _model.Session.Radio is null && _model.Session.State.Episode is null;
+        var outside = _model.Network is null ? null : _model.NetworkTrack;
+        _favorite.IsVisible = isTrack && (outside is not { } id || _model.Network!.ShowsHeart(id));
+        _dislike.IsVisible = isTrack && !_favorite.IsVisible;
+        if (outside is { } track)
+            _dislike.Show(track, _model.Network!.IsDisliked(track), _model.Session.Title);
+    }
+
+    // A track outside the collection carries the mark of the network, too.
     private void UpdateNetworkTrack()
     {
         var track = _model.NetworkTrack;
         _networkMark.IsVisible = track is not null;
         _download.IsVisible = !_wide && track is not null && _model.Network is not null;
         Follow(track);
+        ShowAnswer();
         if (track is { } id && _model.Network is { } network)
         {
             NetworkTrackButtons.Show(_download, network.StateOf(id), _model.Session.Title);

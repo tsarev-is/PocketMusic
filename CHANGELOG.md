@@ -6,6 +6,14 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+### Added
+
+- A thumb down, “Don't recommend this”, stands beside “Download” of a suggested track that is not in your collection: in the player, in the bottom bar of the desktop client, in mixes and at the current track of the queue. The app no longer suggests the track, and goes on to the next one when it plays. The same press again takes it back.
+
+### Changed
+
+- The heart of a suggested track comes in place of “Download” once the track is in your collection. An empty heart beside “Download” did the same thing, because a heart downloads the track as well. It is still in the menu, and by a double tap on the cover; a heart you gave shows in place of the thumb down.
+
 ### Fixed
 
 - The card on Home that asks for a decision about your library also appears right after the first start of a new version. It waited for the next change in the library.

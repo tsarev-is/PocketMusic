@@ -438,12 +438,11 @@ public sealed class QueueSheetView : ItemsControl
             }
 
             var network = row is { IsNetwork: true, Entry: { } entry } && (row.IsUpcoming || row.Kind == QueueRowKind.Current) && model.Network is { } tracks
-                ? new NetworkTrackButtons(tracks, entry.TrackId, row.Text, PlaybackSurfaces.QueueManual) : null;
+                ? new NetworkTrackButtons(tracks, entry.TrackId, row.Text, PlaybackSurfaces.QueueManual, answers: !row.IsUpcoming) : null;
             var actions = row.IsUpcoming || network is not null ? new StackPanel { Orientation = Orientation.Horizontal } : null;
             if (network is not null)
             {
-                // Beside the cover, the handle and «⋮» a second button would leave no room for the title: ♥ of a row of «Далее» is in its menu.
-                network.Favorite.IsVisible = !row.IsUpcoming;
+                // Beside the cover, the handle and «⋮» a second button would leave no room for the title: a row of «Далее» has the answers in its menu.
                 actions!.Children.Add(network);
             }
 

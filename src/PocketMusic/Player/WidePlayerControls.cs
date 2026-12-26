@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem.Controls;
@@ -35,6 +36,7 @@ internal sealed class WidePlayerControls : Grid
     private readonly ShuffleButton _shuffle = new() { Name = "WideShuffle" };
     private readonly RepeatModeButton _repeat = new() { Name = "WideRepeat" };
     private readonly PlayPauseButton _playPause = new() { Name = "WidePlayPause" };
+    private readonly DislikeButton _dislike = new() { IsVisible = false };
     private readonly DownloadButton _download = new() { Name = "WideDownload", IsVisible = false };
     private readonly Button _previous, _next, _favorite, _menu, _lyrics, _queue, _output, _mute, _expand;
     private readonly Slider _level = new()
@@ -76,8 +78,12 @@ internal sealed class WidePlayerControls : Grid
         {
             if (player?.NetworkTrack is { } outside) player.Network?.Download(outside);
         };
-        // What not every track has stands first: the row ends at one place, so the heart and the menu never move.
-        _answers.Children.AddRange([_download, _favorite, _menu]);
+        _dislike.Name = "WideDislike";
+        _dislike.Disliked += track => player?.Network?.Dislike(track, Core.Playback.PlaybackSurfaces.NowPlaying, this.FindAncestorOfType<SheetHost>());
+        Shrink(_dislike);
+        Shrink(_download);
+        // The row ends at one place: «Скачать» stands where the heart comes when the track is in the collection, and the menu never moves.
+        _answers.Children.AddRange([_dislike, _favorite, _download, _menu]);
         _track = new TrackZone(mini, _answers);
 
         _previous = Tool("WidePrevious", Icons.SkipPrevious, ShellTexts.Previous, () => _ = session.SkipAsync(next: false));
@@ -256,7 +262,11 @@ internal sealed class WidePlayerControls : Grid
         // A station and an episode are no track of a list: nothing to like, to shuffle or to read along.
         var track = !_session.IsPreview && !player.IsRadio && _session.State.Episode is null;
         _shuffle.IsVisible = _repeat.IsVisible = _queue.IsVisible = track;
-        _favorite.IsVisible = track;
+        var outside = track && player.Network is not null ? player.NetworkTrack : null;
+        _favorite.IsVisible = track && (outside is not { } id || player.Network!.ShowsHeart(id));
+        _dislike.IsVisible = track && !_favorite.IsVisible;
+        if (outside is { } shown)
+            _dislike.Show(shown, player.Network!.IsDisliked(shown), _session.Title);
         // Open lyrics can be closed again, also when nothing was found.
         _lyrics.IsVisible = track && (player.HasLyrics || player.IsLyricsOpen);
         Mark(_lyrics, player.IsLyricsOpen, ShellTexts.Lyrics);
@@ -269,9 +279,9 @@ internal sealed class WidePlayerControls : Grid
         ToolTip.SetTip(_shuffle, AutomationProperties.GetName(_shuffle));
         ToolTip.SetTip(_repeat, AutomationProperties.GetName(_repeat));
         ShowOutput(player);
-        _download.IsVisible = track && player.NetworkTrack is not null && player.Network is not null;
-        if (_download.IsVisible)
-            NetworkTrackButtons.Show(_download, player.Network!.StateOf(player.NetworkTrack!.Value), _session.Title);
+        _download.IsVisible = outside is not null;
+        if (outside is { } waiting)
+            NetworkTrackButtons.Show(_download, player.Network!.StateOf(waiting), _session.Title);
         ShowFavorite();
     }
 
