@@ -124,13 +124,14 @@ def inline_md(text):
 
 
 def read_changelog():
+    # A version of the computer alone is headed "## [Desktop 1.0.1] - date"; the other headings are versions of the phone.
     releases, current, section = [], None, None
     with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
         for line in f:
             line = line.rstrip("\n")
-            m = re.match(r"^## \[(\d+\.\d+\.\d+)\](?: - (\d{4}-\d{2}-\d{2}))?", line)
+            m = re.match(r"^## \[((?:Desktop )?\d+\.\d+\.\d+)\](?: - (\d{4}-\d{2}-\d{2}))?", line)
             if m:
-                current = {"version": m.group(1), "date": m.group(2), "sections": []}
+                current = {"version": m.group(1), "anchor": "v" + m.group(1).lower().replace(" ", "-"), "date": m.group(2), "sections": []}
                 releases.append(current)
                 section = None
                 continue
@@ -148,6 +149,10 @@ def read_changelog():
             elif line.startswith("  ") and section is not None and section["items"]:
                 section["items"][-1] += " " + line.strip()
     return [r for r in releases if r["date"]]
+
+
+def latest_phone(changelog):
+    return next(r for r in changelog if not r["version"].startswith("Desktop"))
 
 
 # ---------- pages ----------
@@ -191,7 +196,7 @@ def expand(body, page, pages, changelog):
     body = re.sub(r"\{\{shot:([^}]+?)\}\}(?:\{\.([\w-]+)\})?", shot, body)
     body = re.sub(r"\{\{icon:(\w+)\}\}", lambda m: icon(m.group(1)), body)
     body = body.replace('<div class="table-wrap">', '<div class="table-wrap" tabindex="0">')
-    latest = changelog[0]
+    latest = latest_phone(changelog)
     body = body.replace("{{version}}", latest["version"])
     body = body.replace("{{version_date}}", human_date(latest["date"], lang))
     body = body.replace("{{download}}", download_block(lang, changelog))
@@ -213,7 +218,7 @@ def expand(body, page, pages, changelog):
 
 
 def download_block(lang, changelog):
-    t, latest = T[lang], changelog[0]
+    t, latest = T[lang], latest_phone(changelog)
     return (f'<div class="cta"><a class="button" href="{RELEASES}" data-download>{icon("download")}{t["download"]}</a>'
             f'<a class="button quiet" href="{url(lang, "guides/install")}">{"Как установить" if lang == "ru" else "How to install"}</a>'
             f'<span class="meta" data-download-meta>{t["version"]} {latest["version"]} · {human_date(latest["date"], lang)} · {t["req"]}</span></div>')
@@ -230,7 +235,7 @@ def changes_teaser(lang, changelog, count):
             if not items:
                 items = [i for s in r["sections"] for i in s["items"]][:2]
             lis = "".join(f"<li>{inline_md(first_sentence(i))}</li>" for i in items)
-        out.append(f'<a class="card" href="{url(lang, "changelog")}#v{r["version"]}"><h3>{t["version"]} {r["version"]}</h3>'
+        out.append(f'<a class="card" href="{url(lang, "changelog")}#{r["anchor"]}"><h3>{t["version"]} {r["version"]}</h3>'
                    f'<p class="meta">{human_date(r["date"], lang)}</p><ul class="ticks" style="margin-top:10px">{lis}</ul></a>')
     return '<div class="cards">' + "".join(out) + "</div>"
 
@@ -251,7 +256,7 @@ def changelog_body(lang, changelog):
             label = t.get(s["kind"], s["kind"].title())
             secs += f'<h3 class="{s["kind"]}">{label}</h3><ul>' + "".join(f"<li>{inline_md(i)}</li>" for i in s["items"]) + "</ul>"
         en = ' lang="en"' if lang != "en" else ""
-        parts.append(f'<article class="release" id="v{r["version"]}"{en}><h2>{t["version"]} {r["version"]} '
+        parts.append(f'<article class="release" id="{r["anchor"]}"{en}><h2>{t["version"]} {r["version"]} '
                      f'<time datetime="{r["date"]}">{human_date(r["date"], lang)}</time></h2>{secs}</article>')
     return "\n".join(parts)
 
@@ -285,7 +290,7 @@ def json_ld(page, pages, changelog):
         graph.append({
             "@type": "SoftwareApplication", "name": "Pocket Music", "operatingSystem": "Android 14 or newer",
             "applicationCategory": "MultimediaApplication", "applicationSubCategory": "Music player",
-            "description": page["description"], "url": full, "downloadUrl": RELEASES, "softwareVersion": changelog[0]["version"],
+            "description": page["description"], "url": full, "downloadUrl": RELEASES, "softwareVersion": latest_phone(changelog)["version"],
             "datePublished": changelog[-1]["date"], "dateModified": changelog[0]["date"], "license": "https://opensource.org/licenses/MIT",
             "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
             "inLanguage": ["en", "ru"], "image": SITE + BASE + "assets/social-preview.png",
@@ -470,7 +475,7 @@ def atom(changelog):
     entries = []
     for r in changelog[:30]:
         content = "".join(f'<h3>{s["kind"].title()}</h3><ul>' + "".join(f"<li>{inline_md(i)}</li>" for i in s["items"]) + "</ul>" for s in r["sections"])
-        link = f'{SITE}{BASE}en/changelog/#v{r["version"]}'
+        link = f'{SITE}{BASE}en/changelog/#{r["anchor"]}'
         entries.append(f"""  <entry>
     <title>Pocket Music {r["version"]}</title>
     <id>{link}</id>
@@ -519,7 +524,7 @@ def llms(pages, changelog):
         "phone, searches and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek, and makes recommendations (My Radio, "
         "mixes, new releases, weekly discoveries) from the listening history on the phone itself. No ads, no subscription, no server of "
         "its own. Interface in English and Russian.", "",
-        f"Latest version: {changelog[0]['version']} ({changelog[0]['date']}). Installed from an APK on GitHub releases, not from Google Play; "
+        f"Latest version: {latest_phone(changelog)['version']} ({latest_phone(changelog)['date']}). Installed from an APK on GitHub releases, not from Google Play; "
         "it updates itself from the releases.", "",
         "## Pages", "",
     ]

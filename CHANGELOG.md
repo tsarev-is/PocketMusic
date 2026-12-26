@@ -4,18 +4,21 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 Names of screens and buttons are quoted as they read in the English interface.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-26
 
 ### Added
 
 - A thumb down, “Don't recommend this”, stands beside “Download” of a suggested track that is not in your collection: in the player, in the bottom bar of the desktop client, in mixes and at the current track of the queue. The app no longer suggests the track, and goes on to the next one when it plays. The same press again takes it back.
+- Every track of the queue has a menu, also the one that plays and those under “Played”. It is the same menu as in the library: to the album and the artist, to a playlist, share, “Don't recommend this” and the rest. A track of your collection that waits in the queue had only “Remove”, “Move up” and “Move down”.
 
 ### Changed
 
+- The app for the phone and the desktop client both have the version 1.0.0. A release brings what is new in it: a file for Android, for Linux and for Windows, or only some of them, with a link to the current version of the rest.
 - The heart of a suggested track comes in place of “Download” once the track is in your collection. An empty heart beside “Download” did the same thing, because a heart downloads the track as well. It is still in the menu, and by a double tap on the cover; a heart you gave shows in place of the thumb down.
 
 ### Fixed
 
+- A page opened from the menu of a track in the queue no longer stays behind the queue.
 - The card on Home that asks for a decision about your library also appears right after the first start of a new version. It waited for the next change in the library.
 - Desktop: in the bottom bar the cover and the name of the track light up as one rounded card under the pointer. The fill used to touch the edges of the window and end right behind the last letter.
 
