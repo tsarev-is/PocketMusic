@@ -96,6 +96,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         Shell.AndroidLanguage.Apply(this);
         // Library reads start below, before Avalonia claims the UI thread. Hold their updates until it has.
         App.HoldInterfaceUpdates();
+        // Thread.Priority of .NET does nothing on Android.
+        QuietThreads.Use(() => global::Android.OS.Process.SetThreadPriority(global::Android.OS.ThreadPriority.Background));
         App.Services ??= BuildServices(this);
         Shell.AndroidLanguage.Changed += (_, _) => OnLanguageChanged(this, Services);
         // First, so that a crash anywhere below still reaches the diagnostic log.

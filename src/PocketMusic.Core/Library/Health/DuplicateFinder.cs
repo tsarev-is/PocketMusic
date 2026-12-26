@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Text;
 
@@ -162,12 +163,13 @@ public static class DuplicateFinder
             || (a.ReleaseMbid is not null && b.ReleaseMbid is not null && !string.Equals(a.ReleaseMbid, b.ReleaseMbid, StringComparison.OrdinalIgnoreCase))
             || (dismissed.Count > 0 && (dismissed.Contains(PairKey(a.Copy, b.Copy)) || dismissed.Contains(FilePairKey(a.Copy, b.Copy))));
 
-        // The fingerprints are compared first, on every core: the comparisons are the cost of the report (5 000 files make about
+        // The fingerprints are compared first, on every core the interface leaves free: the comparisons are the cost of the report (5 000 files make about
         // 275 000 pairs within the window). The groups are then built in the order of the durations, as one pass would build them.
+        var quiet = new ParallelOptions { TaskScheduler = QuietThreads.Scheduler };
         var decoded = new uint[rows.Count][];
-        Parallel.For(0, rows.Count, i => decoded[i] = ChromaprintCodec.Decode(rows[i].Fingerprint) ?? []);
+        Parallel.For(0, rows.Count, quiet, i => decoded[i] = ChromaprintCodec.Decode(rows[i].Fingerprint) ?? []);
         var similar = new List<int>?[rows.Count];
-        Parallel.For(0, rows.Count, i => similar[i] = SimilarAfter(rows, decoded, i, Apart));
+        Parallel.For(0, rows.Count, quiet, i => similar[i] = SimilarAfter(rows, decoded, i, Apart));
         var sure = Named(rows, decoded, similar, Apart);
 
         for (var i = 0; i < rows.Count; i++)

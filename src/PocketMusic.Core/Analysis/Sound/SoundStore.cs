@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Analysis.Sound;
 
@@ -476,7 +477,7 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
         if (sample is null) return null;
 
         // Read back from the stored form, so that the rows packed now and the rows saved later go through the same numbers.
-        var fitted = await Task.Run(() => SoundBasis.Fit(sample, SoundTuning.BasisSize, token), token).ConfigureAwait(false);
+        var fitted = await QuietThreads.RunAsync(() => SoundBasis.Fit(sample, SoundTuning.BasisSize, token), token).ConfigureAwait(false);
         var stored = fitted.Pack();
         var basis = SoundBasis.Unpack(stored, fitted.Dims);
         var rows = await writer.Database.ReadAsync(c => c.Query(

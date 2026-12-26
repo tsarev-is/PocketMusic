@@ -11,6 +11,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 - Desktop: the bottom bar, the full player and the queue have no “⋮” any more. The heart, “Download” and the thumb down stay in sight, “Add to playlist” has a button of its own in the full player, and a track that waits in the queue has a cross that removes it. The whole menu is under the right button of the mouse, on the menu key and on Shift+F10. Tracks in albums, playlists and mixes keep their “⋮”.
 - Desktop: in the queue, Delete removes the focused track, and Alt with the up and down arrows moves it. The name of the track in the full player leads to its album in a narrow window too.
 - “Add to playlist” in the menu of the player opens your playlists at once. It opened another menu, where it had to be pressed again.
+- The phone gives the interface and the music the processor first. Downloads from YouTube and other sites, reading the tags of your files, the lyrics in them and the search for possible duplicates take what is left, so lists scroll more evenly meanwhile. What you wait for on the screen, such as a suggested track you started, is as fast as before.
 
 ### Fixed
 

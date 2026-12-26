@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Lyrics;
 
@@ -76,7 +77,7 @@ public sealed class LyricsIndexer : IDisposable
                 return _pass;
             }
 
-            _pass = Task.Factory.StartNew(PassLoopAsync, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+            _pass = Task.Run(PassLoopAsync);
             return _pass;
         }
     }
@@ -100,15 +101,6 @@ public sealed class LyricsIndexer : IDisposable
 
     private async Task PassLoopAsync()
     {
-        try
-        {
-            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
-        }
-        catch (Exception exception) when (exception is PlatformNotSupportedException or ThreadStateException)
-        {
-            _logger.LogDebug(exception, "The lyrics pass runs at the normal priority.");
-        }
-
         while (true)
         {
             try
@@ -149,7 +141,7 @@ public sealed class LyricsIndexer : IDisposable
         var changed = false;
         foreach (var file in due.DistinctBy(f => f.File))
         {
-            var read = _reader.TryRead(file.Path);
+            var read = await QuietThreads.RunAsync(() => _reader.TryRead(file.Path)).ConfigureAwait(false);
             FilesRead++;
             if (!read.Readable)
             {

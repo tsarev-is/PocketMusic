@@ -1,4 +1,4 @@
 # The collector of the .NET heap. The serial major collector: see AndroidEnableSGenConcurrent in the project file.
-# New objects get 16 MB instead of 4: scrolling a list then meets a collection four times less often, and the old generation is collected
-# after 64 MB of growth instead of 16. A collection in the middle of a fling is seen as a jerk.
-MONO_GC_PARAMS=major=marksweep,nursery-size=16m
+# New objects get 32 MB instead of 4: scrolling a list then meets a collection eight times less often, and the old generation is collected
+# after 128 MB of growth instead of 16. A collection in the middle of a fling is seen as a jerk.
+MONO_GC_PARAMS=major=marksweep,nursery-size=32m

@@ -12,7 +12,7 @@ namespace PocketMusic.Tests;
 public sealed class NativeMemoryTests
 {
     private const string Setting = "AndroidEnableSGenConcurrent";
-    private const string Collector = "major=marksweep,nursery-size=16m";
+    private const string Collector = "major=marksweep,nursery-size=32m";
 
     // Every place where memory or a callback of the app reaches native code, one entry per declaration or call site. Each one was
     // reviewed: managed memory is pinned only for the call (fixed, LibraryImport) and native code keeps no
