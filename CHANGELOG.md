@@ -6,6 +6,10 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+### Fixed
+
+- The card on Home that asks for a decision about your library also appears right after the first start of a new version. It waited for the next change in the library.
+
 ## [0.23.0] - 2026-12-26
 
 ### Added
