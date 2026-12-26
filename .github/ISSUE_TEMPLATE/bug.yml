@@ -1,0 +1,24 @@
+# "Report a bug" in the settings of the app opens this form (bug-en.yml in the English interface) with
+# `environment` filled in from the link (src/PocketMusic.Core/Diagnostics/BugReport.cs). Installed versions
+# keep that link: keep the file names, that id and its label.
+name: Ошибка
+description: Что-то в Pocket Music работает не так, на телефоне или на компьютере
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Отчёт будет публичным. Не добавляйте личные данные: имена, адреса, пароли.
+  - type: textarea
+    id: what
+    attributes:
+      label: Описание
+      placeholder: Что произошло? Как повторить ошибку? Что вы ожидали?
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Версия и система
+    validations:
+      required: true

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Analysis.Sound;
 
@@ -178,7 +179,7 @@ internal sealed class SoundBasis
         for (var round = 0; round < 12; round++)
         {
             var next = new float[dims][];
-            Parallel.For(0, dims, new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token }, k =>
+            Parallel.For(0, dims, new ParallelOptions { MaxDegreeOfParallelism = 2, TaskScheduler = QuietThreads.Scheduler, CancellationToken = token }, k =>
             {
                 var sum = new float[size];
                 foreach (var vector in vectors) AddScaled(sum, vector, (float)SoundMath.Dot(vector, basis[k]));

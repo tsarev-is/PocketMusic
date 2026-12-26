@@ -18,8 +18,11 @@ public static class HealthTexts
         Health.HealthTidyState.Off => Strings.Health_TidyOff,
         Health.HealthTidyState.Due => Strings.Health_TidyDue,
         Health.HealthTidyState.Analyzing => Strings.Health_TidyAnalyzing,
+        Health.HealthTidyState.Asks => Strings.Health_TidyAsks,
         _ => Strings.Health_TidyOk,
     };
+    internal static string Asked => Strings.Health_Asked;
+    internal static string KeepAsTheyAre => Strings.Health_KeepAsTheyAre;
     internal static string Ok => Strings.Health_Ok;
     internal static string Clean => Strings.Health_Clean;
     internal static string CleanHint => Strings.Health_CleanHint;
@@ -252,6 +255,22 @@ public static class HealthTexts
     internal static string FileMissing => Strings.Health_FileMissing;
     internal static string FindFile => Strings.Health_FindFile;
     internal static string NotAnImage => Strings.Health_NotAnImage;
+
+    /// <summary>
+    /// What the owner has to do in a category that waits for a decision.
+    /// </summary>
+    /// <param name="category">
+    /// The category.
+    /// </param>
+    /// <returns>
+    /// «Послушайте копии и выберите, какую оставить»...
+    /// </returns>
+    internal static string Ask(HealthCategory category) => category switch
+    {
+        HealthCategory.Duplicates => Strings.Health_Ask_Duplicates,
+        HealthCategory.ScatteredAlbums => Strings.Health_Ask_ScatteredAlbums,
+        _ => Strings.Health_Ask_UntidyNames,
+    };
 
     /// <summary>
     /// The second line of a category row: what it checks. Every row has two lines, so that the skeletons and the counts are of one height.

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Fragments;
 using PocketMusic.Core.Recommendations.Graph;
@@ -247,6 +248,7 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
         var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
+            QuietThreads.LowerCurrent();
             try
             {
                 result.SetResult(work());
@@ -263,7 +265,6 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
         {
             IsBackground = true,
             Name = "Editions",
-            Priority = ThreadPriority.Lowest,
         };
         thread.Start();
         return result.Task;

@@ -42,6 +42,14 @@ public interface ITrackMenuPresenter
     void Show(long trackId, TrackMenuContext context);
 
     /// <summary>
+    /// Asks for the playlist the track is added to.
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    void ChoosePlaylist(long trackId);
+
+    /// <summary>
     /// Reads the actions of a track for the menu of its row in the queue, which has actions of its own above them.
     /// </summary>
     /// <param name="trackId">

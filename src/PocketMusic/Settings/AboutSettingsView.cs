@@ -1,9 +1,12 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
+using PocketMusic.Core.Diagnostics;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Settings;
 using PocketMusic.Core.Sharing;
+using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
@@ -16,7 +19,7 @@ namespace PocketMusic.Settings;
 /// </summary>
 internal sealed class AboutSettingsView : SettingsPageView
 {
-    internal AboutSettingsView(SettingsViewModel model, ISourceLinkLauncher? browser = null) : base(model, SettingsParts.None)
+    internal AboutSettingsView(SettingsViewModel model, ISourceLinkLauncher? browser = null, ISystemFacts? system = null) : base(model, SettingsParts.None)
     {
         var version = new SettingsCard(Row(Strings.SettingsVersion, Strings.SettingsInfo, value: model.Version));
         if (model.Updates is { } updates)
@@ -32,11 +35,21 @@ internal sealed class AboutSettingsView : SettingsPageView
         SettingsRow diagnostics = null!;
         diagnostics = new SettingsRow(DiagnosticsTexts.Title, Strings.SettingsAction, () => OpenExport(diagnostics))
             { OpensPage = true };
+        var help = new SettingsCard(diagnostics);
+        if (browser is not null)
+        {
+            SettingsRow report = null!;
+            report = new SettingsRow(Strings.Report_Title, Strings.SettingsAction, () => OpenReport(report, browser, system))
+                { Name = "ReportBug", Description = Strings.Report_Hint, OpensPage = true };
+            help.Children.Insert(0, report);
+        }
+
+        help.Children.Insert(0, Link(Strings.SettingsLicenses, new SettingsLicensesRef()));
         Content = SettingsLayout.CardPage(Strings.SettingsAbout, version,
             SettingsLayout.SectionHeading(Strings.SettingsPrivacy),
             new SettingsCard(Link(Strings.PrivacyServicesTitle, new SettingsExternalServicesRef()),
                 Link(Strings.PrivacyLogTitle, new SettingsOutboundLogRef())),
-            new SettingsCard(Link(Strings.SettingsLicenses, new SettingsLicensesRef()), diagnostics));
+            help);
     }
 
     private static SettingsRow[] UpdateRows(AppUpdateViewModel updates)
@@ -67,6 +80,52 @@ internal sealed class AboutSettingsView : SettingsPageView
             updates.StopObserving();
         };
         return [update, automatic];
+    }
+
+    // Everybody can read an issue: this is said before the browser opens it with the version and the system filled in.
+    private void OpenReport(SettingsRow source, ISourceLinkLauncher browser, ISystemFacts? system)
+    {
+        if (SheetHost is not { } host) return;
+        var russian = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == UiLanguage.Russian;
+        var address = BugReport.Address(russian, Strings.Report_System, Model.Version, HostFeatures.Current.IsPhone, system?.Describe() ?? "");
+        var warning = SettingsLayout.Text(Strings.Report_Public, "Subhead");
+        warning.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        var result = SettingsLayout.Text("", "Subhead");
+        result.Name = "ReportResult";
+        result.IsVisible = false;
+        AutomationProperties.SetLiveSetting(result, AutomationLiveSetting.Polite);
+        void Tell(string text)
+        {
+            result.Text = text;
+            result.IsVisible = true;
+        }
+
+        var open = SettingsLayout.Button(Strings.Report_Open, () =>
+        {
+            if (browser.Open(address)) host.TryCloseTop();
+            else Tell(Strings.Report_NoBrowser);
+        }, "primary");
+        open.Name = "ReportOpen";
+        // A browser that was asked may still not come up: the link can be taken elsewhere.
+        var copy = SettingsLayout.Button(Strings.Report_CopyLink, async () => Tell(await CopyAsync(address.AbsoluteUri) ? Strings.Share_LinkCopied : Strings.Transfer_CopyFailed), "secondary");
+        copy.Name = "ReportCopy";
+        host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Report_Title),
+            new StackPanel { Spacing = 12, Children = { SettingsLayout.Text(Strings.Report_Intro), warning, result } }, SettingsLayout.Answers(open, copy)), source.FocusTarget);
+    }
+
+    private async Task<bool> CopyAsync(string text)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return false;
+        try
+        {
+            await clipboard.SetTextAsync(text);
+            return true;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Another program may hold the clipboard.
+            return false;
+        }
     }
 
     private void OpenExport(SettingsRow source)

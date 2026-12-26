@@ -177,6 +177,7 @@ public sealed class DuplicateTests
         var copies = Copies(new HealthSignals());
         _playing.Play(alone.Track);
         Assert.That(await copies.RunAsync(() => true, default), Is.Zero, "a song that plays waits");
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Is.Empty, "it joins by itself a little later");
         _playing.Release();
 
         Assert.That(await copies.RunAsync(() => true, default), Is.EqualTo(1));
@@ -256,6 +257,23 @@ public sealed class DuplicateTests
 
         Assert.That(await Copies(new HealthSignals()).RunAsync(() => true, default), Is.Zero);
         Assert.That(await _library.Queries().ReadDuplicatesAsync(), Has.Count.EqualTo(1));
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Is.Empty);
+    }
+
+    // The list compares anew and shows nothing: the card of Home stayed until the next look in the background.
+    [Test]
+    public async Task HomeStopsAskingAsSoonAsTheSongsAreNoLongerCopies()
+    {
+        var one = await _library.TrackAsync("Song", album: "A");
+        var two = await _library.TrackAsync("Song", album: "B");
+        await LengthAsync(one.File, 206_141);
+        await LengthAsync(two.File, 200_567);
+        await Copies(new HealthSignals()).RunAsync(() => true, default);
+        Assert.That(await _library.Queries().ReadQuestionsAsync(), Has.Count.EqualTo(1));
+
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET title_override = 'Another song' WHERE id = @t", ("@t", two.Track)));
+
+        Assert.That(await _library.Queries().ReadDuplicatesAsync(), Is.Empty);
         Assert.That(await _library.Queries().ReadQuestionsAsync(), Is.Empty);
     }
 

@@ -1,30 +1,35 @@
 # Pocket Music
 
-> Pocket Music is a free, open source (MIT) music player for Android 14 and newer (arm64). It plays the music files kept on the phone, searches and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek, and makes recommendations (My Radio, mixes, new releases, weekly discoveries) from the listening history on the phone itself. No ads, no subscription, no server of its own. Interface in English and Russian.
+> Pocket Music is a free, open source (MIT) music player for Android 14 and newer (arm64), 64-bit Linux and 64-bit Windows. It plays your own music files, searches and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek, and makes recommendations (My Radio, mixes, new releases, weekly discoveries) from the listening history on your own devices. The phone and the computer sync directly in the local network, and each can control the music on the other. No ads, no subscription, no account, no server. Interface in English and Russian.
 
-Latest version: 1.0.0 (2026-12-26). Installed from an APK on GitHub releases, not from Google Play; it updates itself from the releases.
+Latest version: 1.0.0 for Android (2026-12-26), 1.0.0 for Linux and Windows. The files are on GitHub releases, not in Google Play; the app updates itself from there.
 
 ## Pages
 
-- [Pocket Music: free music player and downloader for Android](https://tsarev-is.github.io/PocketMusic/en/): Pocket Music plays the music on your phone, downloads what is missing from YouTube Music, SoundCloud, Bandcamp and Soulseek, and makes mixes to your taste.
-- [What's new in Pocket Music](https://tsarev-is.github.io/PocketMusic/en/changelog/): Every release of Pocket Music: new features, changes and fixes by version.
-- [Pocket Music questions and answers](https://tsarev-is.github.io/PocketMusic/en/faq/): Answers to common questions about Pocket Music: price, install, updates, music downloads, recommendations, privacy, backups and troubleshooting.
-- [Pocket Music features](https://tsarev-is.github.io/PocketMusic/en/features/): What Pocket Music can do: the player and sound, music search and downloads, recommendations and mixes, the library, imports and privacy.
-- [Pocket Music guides](https://tsarev-is.github.io/PocketMusic/en/guides/): Step by step guides: install and update Pocket Music, move from Spotify and YouTube Music, backups and moving to a new phone, Soulseek.
-- [Download music on Android from YouTube Music, SoundCloud, Bandcamp and Soulseek](https://tsarev-is.github.io/PocketMusic/en/features/downloads/): How Pocket Music finds and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek: quality, formats, discographies, Wishlist and links.
-- [How to install Pocket Music from an APK and keep it updated](https://tsarev-is.github.io/PocketMusic/en/guides/install/): Install Pocket Music on Android from an APK step by step: requirements, the install permission, the first start, the Music/PocketMusic folder and updates.
-- [Music mixes and recommendations without the cloud: how Pocket Music works](https://tsarev-is.github.io/PocketMusic/en/features/recommendations/): My Radio, mixes, New Releases and Weekly Discoveries in Pocket Music: how they are made on the phone, when they update and how to steer them.
+- [Pocket Music: free music player for Android, Linux and Windows](https://tsarev-is.github.io/PocketMusic/en/): A free music player for your phone and computer. It plays your files, downloads the songs you are missing and makes mixes to your taste. No ads, no account.
+- [What's new in Pocket Music](https://tsarev-is.github.io/PocketMusic/en/changelog/): Every release of Pocket Music for the phone and the computer: new features, changes and fixes.
+- [Download Pocket Music for Android, Linux and Windows](https://tsarev-is.github.io/PocketMusic/en/download/): Download the free music player Pocket Music: an APK for Android 14 and newer, an AppImage for 64-bit Linux and an installer for 64-bit Windows.
+- [Pocket Music questions and answers](https://tsarev-is.github.io/PocketMusic/en/faq/): Short answers about Pocket Music on the phone and the computer: price, install, sync, music downloads, recommendations, privacy and troubleshooting.
+- [Pocket Music features](https://tsarev-is.github.io/PocketMusic/en/features/): What Pocket Music can do on the phone and the computer: music search and downloads, mixes, the player, the library, sync between devices and privacy.
+- [Pocket Music guides](https://tsarev-is.github.io/PocketMusic/en/guides/): Step by step guides: install Pocket Music on Android, Linux and Windows, move from Spotify and YouTube Music, backups and moving to a new phone, Soulseek.
+- [Download music from YouTube Music, SoundCloud, Bandcamp and Soulseek](https://tsarev-is.github.io/PocketMusic/en/features/downloads/): How Pocket Music finds and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek: quality, formats, discographies, Wishlist and links.
+- [How to install and update Pocket Music on Android, Linux and Windows](https://tsarev-is.github.io/PocketMusic/en/guides/install/): Install Pocket Music step by step: an APK on Android, an AppImage on Linux, an installer on Windows. The first start, yt-dlp, updates and common problems.
+- [Music mixes and recommendations without the cloud: how Pocket Music works](https://tsarev-is.github.io/PocketMusic/en/features/recommendations/): My Radio, mixes, New Releases and Weekly Discoveries in Pocket Music: how they are made on your device, when they update and how to steer them.
 - [How to move playlists, liked songs and history from Spotify to Pocket Music](https://tsarev-is.github.io/PocketMusic/en/guides/spotify/): Move your Spotify playlists, saved tracks and listening history to Pocket Music: request your data, import the archive and download what is missing.
-- [Android music player with equalizer, crossfade, lyrics and Android Auto](https://tsarev-is.github.io/PocketMusic/en/features/player/): The Pocket Music player: gapless playback, crossfade, volume levelling, a 10-band equalizer, synced lyrics, Android Auto, internet radio and podcasts.
+- [Music player with equalizer, crossfade, lyrics and Android Auto](https://tsarev-is.github.io/PocketMusic/en/features/player/): The Pocket Music player: gapless playback, crossfade, volume levelling, a 10-band equalizer, synced lyrics, Android Auto, internet radio and podcasts.
 - [How to move history and playlists from YouTube Music with Google Takeout](https://tsarev-is.github.io/PocketMusic/en/guides/youtube-music/): Move your YouTube Music listening history, playlists and library to Pocket Music with Google Takeout, and import M3U, CSV and plain text lists.
-- [Music library on your phone: playlists, smart playlists, tags and search](https://tsarev-is.github.io/PocketMusic/en/features/library/): The Pocket Music library: artists, albums, folders, playlists and smart playlists, a search that forgives typos, tags, covers and library health.
+- [Music library with playlists, smart playlists, tags and offline search](https://tsarev-is.github.io/PocketMusic/en/features/library/): The Pocket Music library: artists, albums, folders, playlists and smart playlists, a search that forgives typos, tags, covers and library health.
 - [Pocket Music backups and moving to a new phone](https://tsarev-is.github.io/PocketMusic/en/guides/backups/): How Pocket Music backups work: what they keep, how to set a password, restore the library and move your collection and history to a new phone.
-- [Pocket Music privacy: what the app sends to the network and what stays on the phone](https://tsarev-is.github.io/PocketMusic/en/features/privacy/): What Pocket Music sends to the network and what stays on the phone: external services, the network journal, encrypted backups. No analytics, ads or account.
-- [Soulseek in Pocket Music: sign in, share and download FLAC on Android](https://tsarev-is.github.io/PocketMusic/en/guides/soulseek/): How to use Soulseek in Pocket Music: create an account, share your collection, find FLAC and rare editions, and what other users can see.
+- [Music player for Linux and Windows: the desktop client of Pocket Music](https://tsarev-is.github.io/PocketMusic/en/features/desktop/): Pocket Music for Linux and Windows: a free desktop music player with your library, search and downloads, mixes, lyrics, a tray icon and keyboard shortcuts.
+- [Soulseek in Pocket Music: sign in, share and download FLAC](https://tsarev-is.github.io/PocketMusic/en/guides/soulseek/): How to use Soulseek in Pocket Music: create an account, share your collection, find FLAC and rare editions, and what other users can see.
+- [Sync music between a phone and a computer over your own Wi-Fi](https://tsarev-is.github.io/PocketMusic/en/features/sync/): Pocket Music syncs music, playlists, likes and history between an Android phone and a Linux or Windows computer over your own network, with no cloud or account.
+- [Pocket Music privacy: what the app sends to the network and what stays with you](https://tsarev-is.github.io/PocketMusic/en/features/privacy/): What Pocket Music sends to the network and what stays on your devices: external services, the network journal, sync, encrypted backups. No analytics or account.
 
 ## Optional
 
 - [Full text of the site in one file](https://tsarev-is.github.io/PocketMusic/llms-full.txt)
-- [Download the latest APK](https://github.com/tsarev-is/PocketMusic/releases/latest)
+- [Download the latest APK for Android](https://github.com/tsarev-is/PocketMusic/releases/latest)
+- [Download the latest AppImage for Linux](https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-x86_64.AppImage)
+- [Download the latest installer for Windows](https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-Setup-x64.exe)
 - [Source code](https://github.com/tsarev-is/PocketMusic)
 - [Russian version of the site](https://tsarev-is.github.io/PocketMusic/)

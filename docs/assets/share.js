@@ -32,7 +32,7 @@
   if (!ru) {
     document.documentElement.lang = "en";
     document.querySelector("[data-home]").href = "/PocketMusic/en/";
-    document.querySelector("[data-get]").href = "/PocketMusic/en/#download";
+    document.querySelector("[data-get]").href = "/PocketMusic/en/download/";
   }
 
   var $ = function (name) { return document.querySelector("[data-" + name + "]"); };
@@ -82,7 +82,7 @@
       var open = $("open");
       open.textContent = words.open;
       open.href = "intent://tsarev-is.github.io/PocketMusic/t/?c=" + code + "#Intent;scheme=https;package=com.pocketmusic;S.browser_fallback_url=" +
-        encodeURIComponent(location.origin + (ru ? "/PocketMusic/#download" : "/PocketMusic/en/#download")) + ";end";
+        encodeURIComponent(location.origin + (ru ? "/PocketMusic/download/" : "/PocketMusic/en/download/")) + ";end";
       open.hidden = false;
     }
 

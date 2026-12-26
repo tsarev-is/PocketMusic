@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Text;
 
@@ -118,11 +119,25 @@ public static class DuplicateFinder
     /// <returns>
     /// The groups and the sure pairs; every track is in one pair at most.
     /// </returns>
-    internal static (IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure) FindAll(SqliteConnection c)
+    internal static (IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure) FindAll(SqliteConnection c) => FindAmong(c, "");
+
+    /// <summary>
+    /// Finds the groups among the tracks the owner was asked about: only these are compared, so it is cheap enough for Home.
+    /// </summary>
+    /// <param name="c">
+    /// The connection.
+    /// </param>
+    /// <returns>
+    /// The groups that are still a question.
+    /// </returns>
+    internal static IReadOnlyList<DuplicateGroup> FindOffered(SqliteConnection c) => c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM duplicate_offer)") == 0 ? []
+        : [.. FindAmong(c, " WHERE t.id IN (SELECT track_id FROM duplicate_offer)").Groups.Where(group => group.IsQuestion)];
+
+    private static (IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure) FindAmong(SqliteConnection c, string condition)
     {
         var credits = c.Query("SELECT ra.recording_id, a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE a.kind <> 'unknown' ORDER BY ra.position",
             r => (Recording: r.GetInt64(0), Name: r.GetString(1))).ToLookup(r => r.Recording, r => r.Name);
-        var rows = c.Query(CandidateSql, r => new Candidate(
+        var rows = c.Query(CandidateSql + condition, r => new Candidate(
             new DuplicateCopy(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5),
                 r.GetInt32OrNull(6), r.GetString(7), r.GetString(8)) { Sha256 = r.GetStringOrNull(9) },
             r.GetInt64OrNull(10) ?? 0, r.GetStringOrNull(11), r.GetStringOrNull(12))
@@ -148,12 +163,13 @@ public static class DuplicateFinder
             || (a.ReleaseMbid is not null && b.ReleaseMbid is not null && !string.Equals(a.ReleaseMbid, b.ReleaseMbid, StringComparison.OrdinalIgnoreCase))
             || (dismissed.Count > 0 && (dismissed.Contains(PairKey(a.Copy, b.Copy)) || dismissed.Contains(FilePairKey(a.Copy, b.Copy))));
 
-        // The fingerprints are compared first, on every core: the comparisons are the cost of the report (5 000 files make about
+        // The fingerprints are compared first, on every core the interface leaves free: the comparisons are the cost of the report (5 000 files make about
         // 275 000 pairs within the window). The groups are then built in the order of the durations, as one pass would build them.
+        var quiet = new ParallelOptions { TaskScheduler = QuietThreads.Scheduler };
         var decoded = new uint[rows.Count][];
-        Parallel.For(0, rows.Count, i => decoded[i] = ChromaprintCodec.Decode(rows[i].Fingerprint) ?? []);
+        Parallel.For(0, rows.Count, quiet, i => decoded[i] = ChromaprintCodec.Decode(rows[i].Fingerprint) ?? []);
         var similar = new List<int>?[rows.Count];
-        Parallel.For(0, rows.Count, i => similar[i] = SimilarAfter(rows, decoded, i, Apart));
+        Parallel.For(0, rows.Count, quiet, i => similar[i] = SimilarAfter(rows, decoded, i, Apart));
         var sure = Named(rows, decoded, similar, Apart);
 
         for (var i = 0; i < rows.Count; i++)

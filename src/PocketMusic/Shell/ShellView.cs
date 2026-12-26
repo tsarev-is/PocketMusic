@@ -383,7 +383,6 @@ public sealed class ShellView : UserControl, IShellSurface
                 _wideControls = new WidePlayerControls(_mini, mini.Session, model.NowPlaying, Ui.Service<IPlayerVolume>()) { IsVisible = false };
                 _wideControls.LyricsRequested += OpenLyricsFromBar;
                 _wideControls.QueueRequested += ToggleQueue;
-                _wideControls.MenuRequested += () => _nowPlaying?.ShowMenu();
                 _mini.ArtistRequested += () => _nowPlaying?.OpenArtist(_mini);
                 // The cover in the bar and the button at its other end open the full player and close it again.
                 _mini.Toggle = () =>

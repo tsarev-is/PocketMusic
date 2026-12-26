@@ -71,6 +71,11 @@ internal enum HealthTidyState
     Analyzing,
 
     /// <summary>
+    /// The work has done what it could by itself: the rest waits for the owner.
+    /// </summary>
+    Asks,
+
+    /// <summary>
     /// Nothing is left.
     /// </summary>
     Tidy,
@@ -83,7 +88,7 @@ internal enum HealthTidyState
 /// The category and its count.
 /// </param>
 /// <param name="Caption">
-/// «проверено 1 240 из 5 000», «Не проверено: 40», «Обложки: 5 из 12», «Ждёт сети» or <see langword="null"/>.
+/// «проверено 1 240 из 5 000», «Не проверено: 40», «Обложки: 5 из 12», «Ждёт сети», what the owner has to decide, or <see langword="null"/>.
 /// </param>
 /// <param name="Opens">
 /// Whether a touch opens the list (a category with problems).
@@ -137,7 +142,7 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     /// </summary>
     internal HealthTidyState? Tidy => background is null || !HostFeatures.Current.IsPhone ? null
         : !background.Switches.Tidy ? HealthTidyState.Off
-        : !(Report?.TidyDue ?? LastTidyDue) ? HealthTidyState.Tidy
+        : !(Report?.TidyDue ?? LastTidyDue) ? (Report is null ? LastAsked.Count : Asked.Count) > 0 ? HealthTidyState.Asks : HealthTidyState.Tidy
         : (Report is { } report ? !report.Analysis.Complete : LastAnalysisPending) ? HealthTidyState.Analyzing : HealthTidyState.Due;
 
     /// <summary>
@@ -159,6 +164,11 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     /// </summary>
     internal static IReadOnlyList<HealthCategory> LastOrder { get; private set; } = Enum.GetValues<HealthCategory>();
 
+    /// <summary>
+    /// The categories that waited for the owner in the last report read.
+    /// </summary>
+    internal static IReadOnlyList<HealthCategory> LastAsked { get; private set; } = [];
+
     // On the first open allow for pending work. Later skeletons follow the last successful count.
     internal static bool LastAnalysisPending { get; private set; } = true;
 
@@ -170,6 +180,7 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     internal static void ForgetLast()
     {
         LastOrder = Enum.GetValues<HealthCategory>();
+        LastAsked = [];
         LastAnalysisPending = true;
         LastTidyDue = false;
     }
@@ -178,6 +189,13 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     /// «Анализ библиотеки: N из M, часть проверок ещё не готова», or the reason it waits; <see langword="null"/> once it is complete.
     /// </summary>
     public string? AnalysisLine => Report?.Analysis is { Complete: false } analysis ? HealthTexts.Analysis(analysis.Done, analysis.Total, wait?.Reason) : null;
+
+    /// <summary>
+    /// «Нужно ваше решение»: the categories Home asks about, each with the number of decisions. They stand above the others and not among them.
+    /// </summary>
+    public IReadOnlyList<HealthRow> Asked => Report is not { } report ? []
+        : [.. HealthQuestion.Order.Where(category => report.Questions.GetValueOrDefault(category) > 0)
+            .Select(category => new HealthRow(report[category] with { Count = report.Questions[category] }, HealthTexts.Ask(category), Opens: true))];
 
     /// <summary>
     /// The rows: the categories with problems first, those still being checked next, «В порядке» last.
@@ -192,7 +210,7 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
             }
 
             var analysis = report.Analysis;
-            return report.Counts.Select(count =>
+            return report.Counts.Where(count => report.Questions.GetValueOrDefault(count.Category) == 0).Select(count =>
             {
                 var waiting = count.NeedsAnalysis && !analysis.Complete;
                 string? caption = waiting ? HealthTexts.Checked(analysis.Done, analysis.Total)
@@ -377,6 +395,7 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
             _batches = batches;
             Failed = false;
             LastOrder = Rows.Select(row => row.Count.Category).ToList();
+            LastAsked = Asked.Select(row => row.Count.Category).ToList();
             LastAnalysisPending = !report.Analysis.Complete;
             LastTidyDue = report.TidyDue;
         }
@@ -470,6 +489,8 @@ public sealed class HealthReportView : UserControl
 {
     private readonly HealthReportViewModel _model;
     private readonly StackPanel _list = new() { Margin = new Thickness(16, 8, 16, 0), Spacing = 0 };
+    private readonly TextBlock _askedHeading = SettingsLayout.SectionHeading(HealthTexts.Asked);
+    private readonly SettingsCard _asked = new() { Name = "HealthAsked", Margin = new Thickness(0, 0, 0, 12) };
     private readonly SettingsCard _categories = new();
     private readonly TextBlock _analysis = SettingsLayout.Text(string.Empty, "Subhead");
     private readonly TextRoom _analysisRoom;
@@ -496,6 +517,7 @@ public sealed class HealthReportView : UserControl
     {
         _model = model;
         Name = "HealthReport";
+        _askedHeading.Margin = new Thickness(0, 0, 0, 8);
         _analysis.Name = "HealthAnalysisLine";
         _analysis.Margin = new Thickness(0, 0, 0, 8);
 
@@ -561,6 +583,7 @@ public sealed class HealthReportView : UserControl
     private void Update()
     {
         var children = new List<Control>();
+        var asked = new List<Control>();
         var categories = new List<Control>();
         switch (_model.State)
         {
@@ -570,14 +593,15 @@ public sealed class HealthReportView : UserControl
                     // Match both the analysis line and the row order of the previous report.
                     SetAnalysisLine(null, reserve: HealthReportViewModel.LastAnalysisPending);
                     children.Add(_analysisRoom);
+                    ShowAsked(HealthReportViewModel.LastAsked.Count);
                     ShowTidy(children);
-                    foreach (var category in HealthReportViewModel.LastOrder)
+                    foreach (var category in HealthReportViewModel.LastAsked.Concat(HealthReportViewModel.LastOrder))
                     {
                         var (skeletonRow, reserve) = _skeletons[category];
                         var last = LastTexts.TryGetValue(category, out var texts) ? texts : (Description: HealthTexts.Hint(category), Value: HealthTexts.Ok);
                         skeletonRow.Description = last.Description;
                         reserve.Text = last.Value;
-                        categories.Add(skeletonRow);
+                        (HealthReportViewModel.LastAsked.Contains(category) ? asked : categories).Add(skeletonRow);
                     }
                 }
 
@@ -595,6 +619,8 @@ public sealed class HealthReportView : UserControl
             default:
                 SetAnalysisLine(_model.AnalysisLine);
                 children.Add(_analysisRoom);
+                asked.AddRange(_model.Asked.Select(Row));
+                ShowAsked(asked.Count);
                 ShowTidy(children);
                 foreach (var row in _model.Rows)
                 {
@@ -604,12 +630,25 @@ public sealed class HealthReportView : UserControl
                 break;
         }
 
+        // A decided category goes back to the others: its row leaves one card before the other takes it.
+        _asked.Children.RemoveAll(_asked.Children.Except(asked).ToList());
+        _categories.Children.RemoveAll(_categories.Children.Except(categories).ToList());
+        _asked.Children.SetTo(asked);
         _categories.Children.SetTo(categories);
         if (categories.Count > 0) children.Add(_categories);
         _list.SetChildren(children);
+
+        void ShowAsked(int count)
+        {
+            if (count > 0)
+            {
+                children.Add(_askedHeading);
+                children.Add(_asked);
+            }
+        }
     }
 
-    // Green when nothing is left to tidy, yellow while something is or the work is off.
+    // Green when nothing is left to tidy, yellow while something is, the owner is asked or the work is off.
     private void ShowTidy(List<Control> children)
     {
         if (_model.Tidy is not { } state)
@@ -623,7 +662,7 @@ public sealed class HealthReportView : UserControl
             _tidy.Icon = state == HealthTidyState.Tidy ? Icons.CheckCircle : Icons.Warning;
             _tidy.IconRole = state == HealthTidyState.Tidy ? "State.Success" : "State.Warning";
             _tidy.Description = HealthTexts.Tidy(state);
-            _tidyStart.IsVisible = state != HealthTidyState.Tidy;
+            _tidyStart.IsVisible = state is not (HealthTidyState.Tidy or HealthTidyState.Asks);
             var label = state == HealthTidyState.Off ? Strings.Recheck_TurnOn : Strings.Health_TidyStart;
             _tidyStart.Content = label;
             AutomationProperties.SetName(_tidyStart, label + ": " + BackgroundTexts.Tidy);
@@ -647,7 +686,7 @@ public sealed class HealthReportView : UserControl
         var categories = Enum.GetValues<HealthCategory>();
         return (
             Longest(categories.Select(HealthTexts.Name)),
-            Longest(categories.Select(HealthTexts.Hint).Concat(new[]
+            Longest(categories.Select(HealthTexts.Hint).Concat(HealthQuestion.Order.Select(HealthTexts.Ask)).Concat(new[]
             {
                 HealthTexts.Unchecked(Large), HealthTexts.WaitingNetwork, HealthTexts.BatchProgress(HealthBatchKind.Covers, Large, Large),
                 HealthTexts.BatchProgress(HealthBatchKind.Lyrics, Large, Large),

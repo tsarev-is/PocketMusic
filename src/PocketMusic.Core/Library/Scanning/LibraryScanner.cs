@@ -594,7 +594,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 var items = new ScannedFile?[batch.Length];
                 await Parallel.ForEachAsync(
                     Enumerable.Range(0, batch.Length),
-                    new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, CancellationToken = cancellationToken },
+                    new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, TaskScheduler = QuietThreads.Scheduler, CancellationToken = cancellationToken },
                     (i, _) =>
                     {
                         items[i] = reader.Read(batch[i], disk[batch[i]]);
@@ -1006,7 +1006,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             var read = new TagFacts?[batch.Count];
             await Parallel.ForEachAsync(
                 Enumerable.Range(0, batch.Count),
-                new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, CancellationToken = cancellationToken },
+                new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, TaskScheduler = QuietThreads.Scheduler, CancellationToken = cancellationToken },
                 (i, _) =>
                 {
                     read[i] = TagFacts.TryRead(_tags, batch[i].Path);
@@ -1055,7 +1055,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             var unread = new ConcurrentBag<long>(portion.Where(artist => artist.Away).Select(artist => artist.Id));
             await Parallel.ForEachAsync(
                 portion.Where(artist => artist.Path is not null),
-                new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, CancellationToken = cancellationToken },
+                new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, TaskScheduler = QuietThreads.Scheduler, CancellationToken = cancellationToken },
                 (artist, _) =>
                 {
                     if (!reader.TryReadCredit(artist.Path!, artist.Name, out var credit))

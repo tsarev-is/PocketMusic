@@ -158,6 +158,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         _ => throw new ArgumentOutOfRangeException(nameof(context)),
     });
 
+    public void ChoosePlaylist(long trackId) => Run(() => PlaylistSheets.ChoosePlaylistAsync([trackId]));
+
     public void ReadForQueue(long trackId, bool played, SheetHost host, Action<IReadOnlyList<IEnumerable<MenuAction>>> show) => Run(async () =>
     {
         var row = await TrackRowAsync(trackId);

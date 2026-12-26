@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Pocket Music releases</title>
-  <subtitle>New versions of Pocket Music, a free music player for Android</subtitle>
+  <subtitle>New versions of Pocket Music, a free music player for Android, Linux and Windows</subtitle>
   <link href="https://tsarev-is.github.io/PocketMusic/en/changelog/"/>
   <link rel="self" href="https://tsarev-is.github.io/PocketMusic/en/changelog/feed.xml"/>
   <id>https://tsarev-is.github.io/PocketMusic/en/changelog/</id>

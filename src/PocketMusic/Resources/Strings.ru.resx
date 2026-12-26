@@ -3122,7 +3122,7 @@
   <data name="Settings.Filters" xml:space="preserve"><value>Фильтры</value></data>
   <data name="Settings.SourcesHint" xml:space="preserve"><value>YouTube, SoundCloud и другие</value></data>
   <data name="Settings.More" xml:space="preserve"><value>Дополнительно</value></data>
-  <data name="Settings.AboutHint" xml:space="preserve"><value>Версия, приватность, лицензии</value></data>
+  <data name="Settings.AboutHint" xml:space="preserve"><value>Версия, приватность, сообщить об ошибке</value></data>
   <data name="Settings.CoversAndAnalysis" xml:space="preserve"><value>Обложки и анализ</value></data>
   <data name="Settings.Autoplay" xml:space="preserve"><value>Автопродолжение</value></data>
   <data name="Settings.CoverAccentHint" xml:space="preserve"><value>Фон, кнопки и переключатели берут цвет из обложки трека</value></data>
@@ -3222,6 +3222,12 @@
   <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Приложение делает это и само, в фоне, по мере анализа библиотеки</value></data>
   <data name="Health.TidyOk" xml:space="preserve"><value>Названия, обложки и папки альбомов в порядке, можно отдавать в Soulseek</value></data>
   <data name="Health.TidyStart" xml:space="preserve"><value>Разобрать</value></data>
+  <data name="Health.Asked" xml:space="preserve"><value>Нужно ваше решение</value></data>
+  <data name="Health.Ask.Duplicates" xml:space="preserve"><value>Послушайте копии и выберите, какую оставить</value></data>
+  <data name="Health.Ask.ScatteredAlbums" xml:space="preserve"><value>Выберите издание, и приложение соберёт альбом</value></data>
+  <data name="Health.Ask.UntidyNames" xml:space="preserve"><value>Проверьте названия, которые предлагает приложение</value></data>
+  <data name="Health.KeepAsTheyAre" xml:space="preserve"><value>Можно оставить как есть</value></data>
+  <data name="Health.TidyAsks" xml:space="preserve"><value>Приложение исправило всё, что могло само. Остальное ждёт вашего решения</value></data>
   <data name="Podcasts.YouTubeChannel" xml:space="preserve"><value>Канал YouTube</value></data>
   <data name="Podcasts.YouTubePlaylist" xml:space="preserve"><value>Плейлист YouTube</value></data>
   <data name="Podcasts.NewVideos.Few" xml:space="preserve"><value>новых видео</value></data>
@@ -3348,4 +3354,12 @@
   <data name="LibAddFolder" xml:space="preserve"><value>Добавить папку</value></data>
   <data name="Import.DropHere" xml:space="preserve"><value>Отпустите, чтобы добавить в библиотеку</value></data>
   <data name="Import.NothingNew" xml:space="preserve"><value>Новой музыки там нет</value></data>
+  <data name="Report.Title" xml:space="preserve"><value>Сообщить об ошибке</value></data>
+  <data name="Report.Hint" xml:space="preserve"><value>На GitHub, с версией и устройством</value></data>
+  <data name="Report.Intro" xml:space="preserve"><value>Отчёты об ошибках принимаются на GitHub, там нужна учётная запись. Опишите в форме, что пошло не так: версия приложения, система и устройство уже будут указаны.</value></data>
+  <data name="Report.Public" xml:space="preserve"><value>Отчёт будет публичным. Не добавляйте личные данные: имена, адреса, пароли.</value></data>
+  <data name="Report.Open" xml:space="preserve"><value>Открыть GitHub</value></data>
+  <data name="Report.CopyLink" xml:space="preserve"><value>Скопировать ссылку</value></data>
+  <data name="Report.NoBrowser" xml:space="preserve"><value>Не удалось открыть браузер. Скопируйте ссылку и откройте её сами</value></data>
+  <data name="Report.System" xml:space="preserve"><value>Версия и система</value></data>
 </root>

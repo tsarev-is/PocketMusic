@@ -32,6 +32,8 @@ public sealed class HealthCategoryView : UserControl
         FixAllNames,
         AcceptAll,
         Gathering,
+        Asked,
+        KeepAsTheyAre,
     }
 
     /// <summary>
@@ -134,7 +136,13 @@ public sealed class HealthCategoryView : UserControl
         }
 
         next.AddRange(_model.Items);
-        next.AddRange(_model.Groups);
+        // A song of an album that is on a collection as well is listed, but nobody has to decide about it.
+        foreach (var kind in _model.Groups.GroupBy(group => group.IsQuestion).OrderByDescending(kind => kind.Key))
+        {
+            next.Add(kind.Key ? Header.Asked : Header.KeepAsTheyAre);
+            next.AddRange(kind);
+        }
+
         if (_model.Items.Count == 0 && _model.Groups.Count == 0)
         {
             next.Add(_model.Category == HealthCategory.NoLyrics && _model.UncheckedLyrics > 0 ? new UncheckedRow(_model.UncheckedLyrics) : Header.Empty);
@@ -204,6 +212,8 @@ public sealed class HealthCategoryView : UserControl
         Header.FixAllNames => SettingsLayout.Button(HealthTexts.FixAllNames, () => _ = _model.FixNamesAsync(), "secondary"),
         Header.AcceptAll => SettingsLayout.Button(HealthTexts.AcceptAll, () => _ = _model.AcceptAllAsync(), "secondary"),
         Header.Gathering => ProgressLine(HealthTexts.AlbumGathering),
+        Header.Asked => SettingsLayout.SectionHeading(HealthTexts.Asked),
+        Header.KeepAsTheyAre => SettingsLayout.SectionHeading(HealthTexts.KeepAsTheyAre),
         HealthBatchProgress progress => Progress(progress),
         TagsFixRow fix => ProgressLine(HealthTexts.TagsFixing(fix.Done, fix.Total)),
         NamesFixRow names => ProgressLine(HealthTexts.NamesFixing(names.Done, names.Total)),

@@ -253,7 +253,64 @@ public sealed class BackupSettingsViewTests
     {
         public List<Uri> Opened { get; } = [];
 
-        public void Open(Uri address) => Opened.Add(address);
+        public bool Works { get; init; } = true;
+
+        public bool Open(Uri address)
+        {
+            Opened.Add(address);
+            return Works;
+        }
+    }
+
+    private sealed class Facts : PocketMusic.Core.Platform.ISystemFacts
+    {
+        public string Describe() => "Android 17 (API 37)\nNothing A069";
+    }
+
+    [AvaloniaTest]
+    [TestCase(true, "Android")]
+    [TestCase(false, "desktop")]
+    public void AReportAboutABugOpensOnGitHubWithTheVersionAndTheDevice(bool phone, string part)
+    {
+        HostFeatures.Current = new(IsPhone: phone);
+        using var fixture = new SettingsViewFixture();
+        var browser = new RecordingBrowser();
+        var page = new AboutSettingsView(fixture.Model, browser, new Facts());
+        var host = new SheetHost { Page = page };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            Click((Button)Row(page, "Сообщить об ошибке").FocusTarget);
+            Assert.That(browser.Opened, Is.Empty, "the owner is told first that the report is public");
+            Click(ButtonNamed(host, "Открыть GitHub"));
+            Assert.That(Uri.UnescapeDataString(browser.Opened.Single().Query), Does.StartWith("?template=bug.yml&environment=Pocket Music " + fixture.Model.Version + ", " + part)
+                .And.Contain("Android 17 (API 37)\nNothing A069"));
+            Assert.That(host.IsOpen, Is.False);
+        }
+        finally
+        {
+            window.Close();
+            HostFeatures.Current = new();
+        }
+    }
+
+    [AvaloniaTest]
+    public void AReportWithoutABrowserStaysOpenAndOffersTheLink()
+    {
+        using var fixture = new SettingsViewFixture();
+        var page = new AboutSettingsView(fixture.Model, new RecordingBrowser { Works = false }, new Facts());
+        var host = new SheetHost { Page = page };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            Click((Button)Row(page, "Сообщить об ошибке").FocusTarget);
+            Click(ButtonNamed(host, "Открыть GitHub"));
+            var result = host.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "ReportResult");
+            Assert.That((host.IsOpen, result.Text), Is.EqualTo((true, "Не удалось открыть браузер. Скопируйте ссылку и откройте её сами")));
+            Click(ButtonNamed(host, "Скопировать ссылку"));
+            Assert.That(result.Text, Is.EqualTo("Ссылка скопирована в буфер обмена"));
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaTest]

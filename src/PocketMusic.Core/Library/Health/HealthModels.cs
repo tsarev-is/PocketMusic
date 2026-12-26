@@ -121,6 +121,11 @@ public sealed record HealthReport(IReadOnlyList<HealthCount> Counts, long Tracks
     public bool TidyDue { get; init; }
 
     /// <summary>
+    /// How many decisions of the owner a category waits for, the same ones Home asks about; a category without any is not here.
+    /// </summary>
+    public IReadOnlyDictionary<HealthCategory, int> Questions { get; init; } = new Dictionary<HealthCategory, int>();
+
+    /// <summary>
     /// Whether no category has a problem.
     /// </summary>
     public bool Clean => Counts.All(count => count.Count == 0);

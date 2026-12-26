@@ -87,12 +87,16 @@ internal interface IExtractorHost
     /// <param name="started">
     /// Hears that yt-dlp has the run: its process has started, or the resident extractor has taken the command.
     /// </param>
+    /// <param name="quiet">
+    /// Whether a process of its own gives way to the interface: a download, which has no limit of time.
+    /// </param>
     /// <returns>
     /// The exit code.
     /// </returns>
     Task<int> RunAsync(string versionDirectory, bool compiled, IReadOnlyList<string> args,
         string stagingDir, Action<ExtractorLine> onLine, CancellationToken cancellationToken,
-        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false, Action? started = null);
+        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false, Action? started = null,
+        bool quiet = false);
 
     /// <summary>
     /// Starts the resident extractor of a version ahead, when the platform has one.

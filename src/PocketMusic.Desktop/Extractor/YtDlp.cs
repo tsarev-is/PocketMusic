@@ -184,7 +184,7 @@ internal sealed class YtDlpHost(YtDlpProgram program, string folder, Func<bool> 
     /// <inheritdoc />
     public async Task<int> RunAsync(string versionDirectory, bool compiled, IReadOnlyList<string> args, string stagingDir, Action<ExtractorLine> onLine,
         CancellationToken cancellationToken, Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false,
-        Action? started = null)
+        Action? started = null, bool quiet = false)
     {
         Directory.CreateDirectory(stagingDir);
         if (!File.Exists(program.Path))

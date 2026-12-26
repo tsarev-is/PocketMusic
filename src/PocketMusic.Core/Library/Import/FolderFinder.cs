@@ -123,15 +123,7 @@ public sealed class FolderFinder
         return Task.Factory.StartNew(
             () =>
             {
-                try
-                {
-                    Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
-                }
-                catch (Exception exception) when (exception is ThreadStateException or PlatformNotSupportedException)
-                {
-                    _logger.LogDebug(exception, "The priority of the search thread could not be lowered.");
-                }
-
+                QuietThreads.LowerCurrent();
                 Find(onFound, cancellationToken);
             },
             cancellationToken,

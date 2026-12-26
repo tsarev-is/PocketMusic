@@ -1,0 +1,2 @@
+# Blank issues stay allowed: "Report a bug" of installed versions falls back to one when its form is gone.
+blank_issues_enabled: true

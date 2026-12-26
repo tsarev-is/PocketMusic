@@ -3090,7 +3090,7 @@
   <data name="Settings.Filters" xml:space="preserve"><value>Filters</value></data>
   <data name="Settings.SourcesHint" xml:space="preserve"><value>YouTube, SoundCloud and others</value></data>
   <data name="Settings.More" xml:space="preserve"><value>More</value></data>
-  <data name="Settings.AboutHint" xml:space="preserve"><value>Version, privacy, licenses</value></data>
+  <data name="Settings.AboutHint" xml:space="preserve"><value>Version, privacy, report a bug</value></data>
   <data name="Settings.CoversAndAnalysis" xml:space="preserve"><value>Covers and analysis</value></data>
   <data name="Settings.Autoplay" xml:space="preserve"><value>Autoplay</value></data>
   <data name="Settings.CoverAccentHint" xml:space="preserve"><value>The background, buttons and switches take their color from the track artwork</value></data>
@@ -3190,6 +3190,12 @@
   <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Recommended: some names, covers or album folders can be put in order. The app also does it by itself in the background, as the library analysis reaches the tracks</value></data>
   <data name="Health.TidyOk" xml:space="preserve"><value>Names, covers and album folders are in order, ready for Soulseek</value></data>
   <data name="Health.TidyStart" xml:space="preserve"><value>Tidy now</value></data>
+  <data name="Health.Asked" xml:space="preserve"><value>Needs your decision</value></data>
+  <data name="Health.Ask.Duplicates" xml:space="preserve"><value>Listen to the copies and choose which one to keep</value></data>
+  <data name="Health.Ask.ScatteredAlbums" xml:space="preserve"><value>Choose the edition, and the app gathers the album</value></data>
+  <data name="Health.Ask.UntidyNames" xml:space="preserve"><value>Check the names the app suggests</value></data>
+  <data name="Health.KeepAsTheyAre" xml:space="preserve"><value>Fine to keep as they are</value></data>
+  <data name="Health.TidyAsks" xml:space="preserve"><value>The app has fixed what it could by itself. The rest waits for your decision</value></data>
   <data name="Podcasts.YouTubeChannel" xml:space="preserve"><value>YouTube channel</value></data>
   <data name="Podcasts.YouTubePlaylist" xml:space="preserve"><value>YouTube playlist</value></data>
   <data name="Podcasts.NewVideos.One" xml:space="preserve"><value>new video</value></data>
@@ -3314,4 +3320,12 @@
   <data name="LibAddFolder" xml:space="preserve"><value>Add a folder</value></data>
   <data name="Import.DropHere" xml:space="preserve"><value>Drop to add to the library</value></data>
   <data name="Import.NothingNew" xml:space="preserve"><value>No new music there</value></data>
+  <data name="Report.Title" xml:space="preserve"><value>Report a bug</value></data>
+  <data name="Report.Hint" xml:space="preserve"><value>On GitHub, with the version and the device</value></data>
+  <data name="Report.Intro" xml:space="preserve"><value>Bug reports are filed on GitHub, where you need an account. Tell in the form what went wrong: the version of the app, the system and the device are filled in already.</value></data>
+  <data name="Report.Public" xml:space="preserve"><value>The report will be public. Leave out personal data: names, addresses, passwords.</value></data>
+  <data name="Report.Open" xml:space="preserve"><value>Open GitHub</value></data>
+  <data name="Report.CopyLink" xml:space="preserve"><value>Copy link</value></data>
+  <data name="Report.NoBrowser" xml:space="preserve"><value>The browser could not be opened. Copy the link and open it yourself</value></data>
+  <data name="Report.System" xml:space="preserve"><value>Version and system</value></data>
 </root>

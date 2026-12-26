@@ -25,44 +25,68 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/changelog/"/>
   </url>
   <url>
+    <loc>https://tsarev-is.github.io/PocketMusic/download/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/download/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/download/"/>
+  </url>
+  <url>
+    <loc>https://tsarev-is.github.io/PocketMusic/en/download/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/download/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/download/"/>
+  </url>
+  <url>
     <loc>https://tsarev-is.github.io/PocketMusic/faq/</loc>
-    <lastmod>2026-12-17</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/faq/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/faq/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/faq/</loc>
-    <lastmod>2026-12-17</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/faq/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/faq/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/features/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/features/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/"/>
   </url>
   <url>
+    <loc>https://tsarev-is.github.io/PocketMusic/features/desktop/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/desktop/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/desktop/"/>
+  </url>
+  <url>
+    <loc>https://tsarev-is.github.io/PocketMusic/en/features/desktop/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/desktop/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/desktop/"/>
+  </url>
+  <url>
     <loc>https://tsarev-is.github.io/PocketMusic/features/downloads/</loc>
-    <lastmod>2026-12-22</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/downloads/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/downloads/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/features/downloads/</loc>
-    <lastmod>2026-12-22</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/downloads/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/downloads/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/features/library/</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/library/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/library/"/>
   </url>
@@ -74,25 +98,25 @@
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/features/player/</loc>
-    <lastmod>2026-12-22</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/player/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/player/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/features/player/</loc>
-    <lastmod>2026-12-22</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/player/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/player/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/features/privacy/</loc>
-    <lastmod>2026-12-22</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/privacy/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/privacy/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/features/privacy/</loc>
-    <lastmod>2026-12-22</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/privacy/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/privacy/"/>
   </url>
@@ -109,74 +133,86 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/recommendations/"/>
   </url>
   <url>
+    <loc>https://tsarev-is.github.io/PocketMusic/features/sync/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/sync/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/sync/"/>
+  </url>
+  <url>
+    <loc>https://tsarev-is.github.io/PocketMusic/en/features/sync/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/sync/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/sync/"/>
+  </url>
+  <url>
     <loc>https://tsarev-is.github.io/PocketMusic/guides/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/guides/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/guides/backups/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/backups/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/backups/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/guides/backups/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/backups/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/backups/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/guides/install/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/install/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/install/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/guides/install/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/install/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/install/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/guides/soulseek/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/soulseek/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/soulseek/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/guides/soulseek/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/soulseek/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/soulseek/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/guides/spotify/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/spotify/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/spotify/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/guides/spotify/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/spotify/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/spotify/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/guides/youtube-music/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/youtube-music/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/youtube-music/"/>
   </url>
   <url>
     <loc>https://tsarev-is.github.io/PocketMusic/en/guides/youtube-music/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <xhtml:link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/guides/youtube-music/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/guides/youtube-music/"/>
   </url>

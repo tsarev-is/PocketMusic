@@ -1,90 +1,82 @@
 <!--
-title: Pocket Music: бесплатный музыкальный плеер для Android с загрузкой музыки
+title: Pocket Music: бесплатный музыкальный плеер для Android, Linux и Windows
 nav: Главная
 kind: home
-description: Pocket Music играет музыку с телефона, находит и скачивает недостающее из YouTube Music, SoundCloud, Bandcamp и Soulseek и собирает миксы по вашему вкусу.
+description: Бесплатный музыкальный плеер для телефона и компьютера. Играет ваши файлы, скачивает недостающие песни и собирает миксы по вкусу. Без рекламы и регистрации.
 -->
-<section class="hero">
+<div class="hero">
   <div class="wrap">
     <div>
-      <span class="eyebrow">Музыкальный плеер для Android</span>
-      <h1>Ваша музыка <em>живёт на телефоне</em></h1>
-      <p class="lead">Pocket Music играет вашу коллекцию, находит и скачивает песни, которых в ней не хватает, и сам собирает миксы и радио по вашему вкусу. Без подписки, рекламы и облака: история прослушиваний не покидает телефон.</p>
+      <p class="eyebrow">Плеер для Android, Linux и Windows</p>
+      <h1>Ваша музыка на телефоне <span>и на компьютере</span></h1>
+      <p class="lead">Pocket Music играет вашу коллекцию, скачивает песни, которых не хватает, и собирает миксы по вашему вкусу. Телефон и компьютер сами обмениваются новым.</p>
       {{download}}
       <ul class="trust">
         <li>Бесплатно</li>
-        <li>Открытый код, MIT</li>
+        <li>Открытый код</li>
         <li>Без рекламы</li>
+        <li>Без регистрации</li>
         <li>Работает без интернета</li>
       </ul>
     </div>
-    <div class="hero-shots" aria-hidden="true">
-      {{shot:home|}}
-      {{shot:player|}}
-      {{shot:albums|}}
+    <div class="hero-shots">
+      {{shot:desktop-home|Главная в окне на компьютере: радио, миксы и плейлисты сбоку|hero-window}}
+      {{shot:player|Плеер на телефоне: обложка альбома и кнопки управления|hero-phone}}
     </div>
+  </div>
+</div>
+
+<section class="block">
+  <div class="wrap row wide">
+    <div>
+      <h2>Полноценный плеер на компьютере</h2>
+      <p>Плейлисты стоят сбоку, очередь рядом с альбомом, текст песни рядом с обложкой. Перетащите файлы в окно, и они уже в библиотеке.</p>
+      <p>Закройте окно, и музыка продолжит играть из трея.</p>
+      <p class="more"><a href="@/features/desktop">Приложение для Linux и Windows</a></p>
+    </div>
+    {{shot:desktop-album|Альбом на компьютере: список треков, а рядом колонка с очередью}}
+  </div>
+</section>
+
+<section class="block tint">
+  <div class="wrap row flip">
+    <div>
+      <h2>Два устройства, одна коллекция</h2>
+      <p>Один раз отсканируйте код. Дальше телефон и компьютер сами делятся музыкой, плейлистами, сердечками и историей по вашему Wi-Fi.</p>
+      <ul class="ticks">
+        <li>Остановились на телефоне, продолжили на компьютере с той же секунды</li>
+        <li>Каждое устройство служит пультом для другого</li>
+        <li>Одинаковые миксы на обоих</li>
+      </ul>
+      <p class="more"><a href="@/features/sync">Как работает синхронизация</a></p>
+    </div>
+    {{shot:sync|Страница синхронизации на телефоне: знакомый компьютер и его переключатели}}
   </div>
 </section>
 
 <section class="block">
   <div class="wrap">
-    <h2>Плеер, магазин и радио в одном приложении</h2>
-    <p class="intro">Pocket Music сделан для тех, кто хочет держать музыку у себя, а не арендовать её. Песни лежат обычными файлами, а всё умное приложение считает прямо на телефоне.</p>
-
-    <div class="row">
-      <div>
-        <h3>Слушайте свою коллекцию</h3>
-        <p>MP3, AAC, FLAC, Opus и Vorbis из папки Music/PocketMusic. Музыка играет без интернета и никуда не исчезает, когда у сервиса кончается лицензия.</p>
-        <ul class="ticks">
-          <li>Воспроизведение без пауз, плавные переходы, выравнивание громкости</li>
-          <li>Десятиполосный эквалайзер и синхронный текст песен</li>
-          <li>Таймер сна, виджет, Android Auto и большой режим для машины</li>
-        </ul>
-        <a class="more" href="@/features/player">Подробнее о плеере</a>
-      </div>
-      <div class="row-shot">{{shot:album|Страница альбома Currents в библиотеке}}</div>
-    </div>
-
-    <div class="row flip">
-      <div>
-        <h3>Находите и скачивайте недостающее</h3>
-        <p>Один поиск сразу по YouTube Music, SoundCloud, Bandcamp и Soulseek. Скачайте трек, альбом или всю дискографию исполнителя, а приложение само подберёт теги и обложку.</p>
-        <ul class="ticks">
-          <li>Официальные треки отмечены, то, что уже есть, видно сразу</li>
-          <li>Ссылки из других музыкальных сервисов открывают нужный трек</li>
-          <li>Лучшая копия песни может заменить слабую</li>
-        </ul>
-        <a class="more" href="@/features/downloads">Как устроены поиск и загрузка</a>
-      </div>
-      <div class="row-shot">{{shot:search|Результаты поиска Dua Lipa: официальные треки и кнопки загрузки}}</div>
-    </div>
-
-    <div class="row">
-      <div>
-        <h3>Миксы и радио, которые знают ваш вкус</h3>
-        <p>Моё радио, миксы, новые релизы и открытия недели собираются из того, что вы слушаете, лайкаете и пропускаете. Всё считается на телефоне, без отправки истории на сервер.</p>
-        <ul class="ticks">
-          <li>Несколько миксов для разных настроений</li>
-          <li>Новинки ваших исполнителей и похожих на них</li>
-          <li>Свежие треки из сети подмешиваются и заранее скачиваются по Wi-Fi</li>
-        </ul>
-        <a class="more" href="@/features/recommendations">Как работают рекомендации</a>
-      </div>
-      <div class="row-shot">{{shot:mix|Микс по вашему вкусу}}</div>
-    </div>
-
-    <div class="row flip">
-      <div>
-        <h3>Исполнители и дискографии</h3>
-        <p>Страница исполнителя показывает всю дискографию: что уже есть в коллекции и чего не хватает. Подпишитесь, и новые альбомы появятся в приложении сами.</p>
-        <ul class="ticks">
-          <li>Альбомы, EP и синглы с обложками и годами</li>
-          <li>Загрузка всех недостающих альбомов одной кнопкой</li>
-          <li>Обложки, теги и тексты из открытых баз MusicBrainz и LRCLIB</li>
-        </ul>
-        <a class="more" href="@/features/library">О библиотеке</a>
-      </div>
-      <div class="row-shot">{{shot:artist|Страница исполнителя с дискографией}}</div>
+    <h2>Плеер, магазин пластинок и радио</h2>
+    <p class="intro">Для тех, кто хочет хранить музыку у себя, а не брать её в аренду.</p>
+    <div class="abilities">
+      <section class="ability">
+        <h3>Слушайте свои файлы</h3>
+        <p>MP3, AAC, FLAC, Opus и Vorbis. Альбомы играют без пауз, громкие и тихие песни звучат ровно, а текст бежит вслед за голосом.</p>
+        <p class="more"><a href="@/features/player">Подробнее о плеере</a></p>
+        {{shot:album|Страница альбома на телефоне: обложка, кнопки и первые треки}}
+      </section>
+      <section class="ability">
+        <h3>Скачивайте недостающее</h3>
+        <p>Один поиск по YouTube Music, SoundCloud, Bandcamp и Soulseek. Берите трек, альбом или всю дискографию. Теги и обложки найдутся сами.</p>
+        <p class="more"><a href="@/features/downloads">Как устроены поиск и загрузка</a></p>
+        {{shot:search|Результаты поиска на телефоне: официальные треки и кнопки загрузки}}
+      </section>
+      <section class="ability">
+        <h3>Миксы, которые знают ваш вкус</h3>
+        <p>Моё радио, миксы, новинки и открытия недели растут из того, что вы слушаете, любите и пропускаете. Всё считается на вашем устройстве, история не уходит ни на какой сервер.</p>
+        <p class="more"><a href="@/features/recommendations">Как работают рекомендации</a></p>
+        {{shot:mix|Микс на телефоне с треками разных исполнителей}}
+      </section>
     </div>
   </div>
 </section>
@@ -92,44 +84,28 @@ description: Pocket Music играет музыку с телефона, нах�
 <section class="block tint">
   <div class="wrap">
     <h2>И ещё много полезного</h2>
-    <p class="intro">Всё, что нужно, чтобы перейти с подписки на собственную коллекцию и не скучать по ней.</p>
     <div class="cards">
-      <a class="card" href="@/guides/spotify"><span class="icon">{{icon:import}}</span><h3>Переезд из Spotify</h3><p>Перенесите историю, лайки и плейлисты из выгрузки Spotify, чтобы рекомендации быстрее узнали ваш вкус.</p><span class="go">Руководство</span></a>
-      <a class="card" href="@/guides/youtube-music"><span class="icon">{{icon:import}}</span><h3>Переезд из YouTube Music</h3><p>История прослушиваний из Google Takeout превращается в миксы и список недостающих песен.</p><span class="go">Руководство</span></a>
-      <a class="card" href="@/features/player#radio"><span class="icon">{{icon:radio}}</span><h3>Радио и подкасты</h3><p>Интернет-радиостанции и подкасты рядом с вашей музыкой, в том же плеере.</p><span class="go">Подробнее</span></a>
-      <a class="card" href="@/features/player#car"><span class="icon">{{icon:car}}</span><h3>В машине</h3><p>Android Auto, крупный режим для машины и виджет на главном экране телефона.</p><span class="go">Подробнее</span></a>
-      <a class="card" href="@/guides/backups"><span class="icon">{{icon:backup}}</span><h3>Резервные копии</h3><p>Ежедневная копия библиотеки, личная часть зашифрована вашим паролем. С ней просто переехать на новый телефон.</p><span class="go">Руководство</span></a>
-      <a class="card" href="@/features/privacy"><span class="icon">{{icon:shield}}</span><h3>Приватность</h3><p>Журнал показывает, к каким сервисам обращалось приложение. Ни аналитики, ни рекламы.</p><span class="go">Подробнее</span></a>
+      {{card:guides/spotify|import|Переезд из Spotify|Перенесите плейлисты, любимые песни и историю.}}
+      {{card:guides/youtube-music|import|Переезд из YouTube Music|История из Google Takeout превратится в миксы.}}
+      {{card:features/player#radio|radio|Радио и подкасты|Станции и выпуски в том же плеере.}}
+      {{card:features/player#car|car|В машине|Android Auto и режим с крупными кнопками.}}
+      {{card:guides/backups|backup|Резервные копии|Каждый день, а личная часть зашифрована.}}
+      {{card:features/privacy|shield|Приватность|Журнал показывает, к каким сервисам обращалось приложение.}}
     </div>
   </div>
 </section>
 
 <section class="block">
   <div class="wrap">
-    <h2>Как начать</h2>
-    <p class="intro">Pocket Music нет в Google Play, он ставится из APK-файла. Это займёт пару минут.</p>
-    <ol class="steps">
-      <li><h3>Скачайте APK</h3><p>На телефоне с Android 14 или новее откройте эту страницу и нажмите «Скачать APK».</p></li>
-      <li><h3>Установите</h3><p>Откройте файл. Если Android спросит, разрешите браузеру устанавливать приложения.</p></li>
-      <li><h3>Дайте папку для музыки</h3><p>Выберите Music/PocketMusic. Положите туда свои песни или найдите новые в поиске.</p></li>
-    </ol>
-    <p style="margin-top:20px"><a class="more" href="@/guides/install">Подробная инструкция с обновлением</a></p>
-  </div>
-</section>
-
-<section class="block tint">
-  <div class="wrap">
-    <h2>Pocket Music и стриминговые сервисы</h2>
-    <p class="intro">Стриминг удобен, пока за него платят и пока у сервиса есть права на песни. Вот чем отличается подход Pocket Music.</p>
+    <h2>Pocket Music и стриминг</h2>
     <div class="table-wrap">
       <table class="compare">
-        <thead><tr><th scope="col"></th><th scope="col">Обычный стриминг</th><th scope="col">Pocket Music</th></tr></thead>
+        <thead><tr><td></td><th scope="col">Обычный стриминг</th><th scope="col">Pocket Music</th></tr></thead>
         <tbody>
           <tr><th scope="row">Цена</th><td>Ежемесячная подписка</td><td>Бесплатно, без платных функций</td></tr>
-          <tr><th scope="row">Где музыка</th><td>На серверах сервиса, офлайн-копии зашифрованы</td><td>Обычные файлы на вашем телефоне</td></tr>
+          <tr><th scope="row">Где музыка</th><td>На серверах сервиса</td><td>В обычных файлах на ваших устройствах</td></tr>
           <tr><th scope="row">Если песню убрали</th><td>Она пропадает из плейлистов</td><td>Файл остаётся у вас</td></tr>
-          <tr><th scope="row">Рекомендации</th><td>Считаются на сервере по вашей истории</td><td>Считаются на телефоне, история не уходит в сеть</td></tr>
-          <tr><th scope="row">Реклама и слежка</th><td>Зависит от тарифа</td><td>Нет ни рекламы, ни аналитики</td></tr>
+          <tr><th scope="row">Рекомендации</th><td>Считаются на сервере по вашей истории</td><td>Считаются на телефоне или компьютере</td></tr>
           <tr><th scope="row">Качество</th><td>Как решит сервис</td><td>Вы выбираете копию, вплоть до FLAC</td></tr>
         </tbody>
       </table>
@@ -137,29 +113,20 @@ description: Pocket Music играет музыку с телефона, нах�
   </div>
 </section>
 
-<section class="block">
-  <div class="wrap">
-    <h2>Последние выпуски</h2>
-    <p class="intro">Приложение обновляется часто и само предлагает новую версию. <a href="@/changelog">Все изменения</a></p>
-    {{changes:3}}
-  </div>
-</section>
-
 <section class="block tint">
   <div class="wrap">
     <h2>Частые вопросы</h2>
-    <details class="qa"><summary>Pocket Music правда бесплатный?</summary><div class="answer"><p>Да. Это проект с открытым кодом под лицензией MIT: без рекламы, подписок и платных функций.</p></div></details>
-    <details class="qa"><summary>Нужен ли интернет?</summary><div class="answer"><p>Нет, ваша коллекция играет без сети. Интернет нужен только для поиска, загрузки и новых рекомендаций.</p></div></details>
-    <details class="qa"><summary>Почему его нет в Google Play?</summary><div class="answer"><p>Google Play не принимает приложения, которые скачивают музыку из YouTube и похожих сервисов. Поэтому Pocket Music распространяется через GitHub, ставится из APK и обновляется само.</p></div></details>
-    <details class="qa"><summary>Какие телефоны поддерживаются?</summary><div class="answer"><p>Android 14 и новее на 64-битном процессоре ARM (arm64). Это большинство телефонов последних лет.</p></div></details>
-    <p style="margin-top:20px"><a class="more" href="@/faq">Все вопросы и ответы</a></p>
+    <details class="qa"><summary>Правда бесплатно?</summary><div class="answer"><p>Да. Это проект с открытым кодом под лицензией MIT, без рекламы и платных функций.</p></div></details>
+    <details class="qa"><summary>На чём он работает?</summary><div class="answer"><p>На телефонах с Android 14 и новее и на компьютерах с 64-битным Linux или Windows.</p></div></details>
+    <details class="qa"><summary>Почему его нет в Google Play?</summary><div class="answer"><p>Google Play не принимает приложения, которые скачивают музыку из YouTube и похожих сервисов. Поэтому Pocket Music лежит на GitHub и обновляется сам.</p></div></details>
+    <p class="more"><a href="@/faq">Все вопросы и ответы</a></p>
   </div>
 </section>
 
-<section class="final">
+<aside class="final" aria-labelledby="final">
   <div class="wrap">
-    <h2>Соберите свою музыку заново</h2>
-    <p>Скачайте Pocket Music, перенесите историю из Spotify или YouTube Music, и приложение начнёт собирать миксы по вашему вкусу.</p>
+    <h2 id="final">Соберите свою музыку заново</h2>
+    <p>Скачайте приложение, перенесите историю из Spotify или YouTube Music, и скоро появятся первые миксы.</p>
     {{download}}
   </div>
-</section>
+</aside>

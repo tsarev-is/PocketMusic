@@ -619,6 +619,75 @@ public sealed class HealthViewTests
         string[] Texts() => [.. ShellHarness.Find<Border>(window, "LibraryQuestions")!.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")];
     }
 
+    // The green check of the work the app does by itself stood over a report that did not say what Home was asking about.
+    [AvaloniaTest]
+    public async Task TheReportTellsWhatWaitsForTheOwnerAndTheCardOfHomeLeavesOnceItIsDecided()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        using var fixture = new Fixture(library);
+        var one = await library.TrackAsync("Гранит", album: "A");
+        var two = await library.TrackAsync("Гранит", album: "B");
+        await library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("INSERT INTO duplicate_offer (track_id, group_id) VALUES (@a, @a), (@b, @a)", ("@a", one.Track), ("@b", two.Track));
+            c.Execute("INSERT INTO album_change (kind, state, cohort, title, matched, total, created_at, updated_at) VALUES ('regroup', 'offer', 'k', 'Twice', 2, 5, 1, 1)");
+        });
+        var questions = new LibraryQuestionsViewModel(library.Queries(), library.Writer, fixture.Signals, library.Events, new MemorySettings(), new ShellNavigator(new PageRegistry()),
+            TimeProvider.System, NullLogger<LibraryQuestionsViewModel>.Instance);
+        await questions.ReadAsync();
+        ShellHarness.PumpUntil(() => questions.IsOffered);
+        var report = fixture.Report();
+        var view = new HealthReportView(report);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Asked(), Is.EqualTo(new[] { ("Возможные дубликаты", "1", "Послушайте копии и выберите, какую оставить"),
+                ("Несобранные альбомы", "1", "Выберите издание, и приложение соберёт альбом") }));
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Нужно ваше решение"));
+            Assert.That(report.Rows.Select(row => row.Count.Category), Does.Not.Contain(HealthCategory.Duplicates).And.Not.Contain(HealthCategory.ScatteredAlbums), "each stands once");
+
+            await library.Writer.ExecuteAsync(c => c.Execute("UPDATE album_change SET state = 'cancelled'"));
+            await fixture.ReloadAsync();
+            Assert.That(Asked().Select(row => row.Item1), Is.EqualTo(new[] { "Возможные дубликаты" }));
+
+            await fixture.Category(HealthCategory.Duplicates).SeparateAsync((await library.Queries().ReadDuplicatesAsync()).Single());
+            await fixture.ReloadAsync();
+            Assert.That(Asked(), Is.Empty);
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Not.Contain("Нужно ваше решение"));
+            await questions.ReadAsync();
+            ShellHarness.PumpUntil(() => !questions.IsOffered);
+        }
+        finally { window.Close(); }
+
+        (string, string?, string?)[] Asked() => [.. view.GetVisualDescendants().OfType<SettingsCard>().Where(card => card.Name == "HealthAsked")
+            .SelectMany(card => card.Children.OfType<SettingsRow>()).Select(row => (row.Label, row.Value, row.Description))];
+    }
+
+    [AvaloniaTest]
+    public async Task TheListOfCopiesPutsTheQuestionsFirstAndSaysWhichMayStay()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var album = await library.TrackAsync("Hit", album: "Album");
+        var best = await library.TrackAsync("Hit", album: "The Best");
+        await library.TrackAsync("Of the album", album: "Album");
+        await library.TrackAsync("Of the best", album: "The Best");
+        await library.AnalysedAsync(album.File, fingerprint: HealthSupport.Fingerprint(1), durationMs: 200_000);
+        await library.AnalysedAsync(best.File, fingerprint: HealthSupport.Fingerprint(1), durationMs: 200_900);
+        await library.TrackAsync("Zwei", album: "One");
+        await library.TrackAsync("Zwei", album: "Two");
+        using var fixture = new Fixture(library);
+        var view = new HealthCategoryView(fixture.Category(HealthCategory.Duplicates));
+        var window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text).Where(t => t is "Нужно ваше решение" or "Zwei" or "Можно оставить как есть" or "Hit"),
+                Is.EqualTo(new[] { "Нужно ваше решение", "Zwei", "Можно оставить как есть", "Hit" }));
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTest]
     public async Task UnsupportedRowsFindACopyByTheFileNameAndHideWithUndo()
     {

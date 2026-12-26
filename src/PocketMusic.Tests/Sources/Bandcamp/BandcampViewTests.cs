@@ -260,6 +260,10 @@ public sealed class BandcampViewTests
     private sealed class Browser : ISourceLinkLauncher
     {
         internal List<Uri> Links { get; } = [];
-        public void Open(Uri address) => Links.Add(address);
+        public bool Open(Uri address)
+        {
+            Links.Add(address);
+            return true;
+        }
     }
 }

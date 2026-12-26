@@ -6,8 +6,10 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Lyrics;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
+using PocketMusic.Shell;
 using PocketMusic.Tests.Shell;
 using PocketMusic.Texts;
 
@@ -322,7 +324,7 @@ public sealed class WideShellTests
         shell.Pump();
         var (dislike, download, heart) = (shell.Get<Button>("WideDislike"), shell.Get<Button>("WideDownload"), shell.Get<Button>("WideFavorite"));
         Assert.That((dislike.IsVisible, download.IsVisible, heart.IsVisible), Is.EqualTo((true, true, false)));
-        var (place, menu) = (shell.BoundsInWindow(download), shell.BoundsInWindow(shell.Get<Button>("WideMenu")));
+        var place = shell.BoundsInWindow(download);
 
         dislike.RaiseEvent(new(Button.ClickEvent));
         ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 2);
@@ -330,7 +332,6 @@ public sealed class WideShellTests
         Assert.That((await shell.Recommendations!.Reactions.GivenAsync(-1))?.Reaction, Is.EqualTo(Core.Recommendations.Control.TasteReaction.LessLike));
         Assert.That((dislike.IsVisible, download.IsVisible, heart.IsVisible), Is.EqualTo((false, false, true)));
         Assert.That(shell.BoundsInWindow(heart).Center.X, Is.EqualTo(place.Center.X).Within(1));
-        Assert.That(shell.BoundsInWindow(shell.Get<Button>("WideMenu")), Is.EqualTo(menu));
     }
 
     [AvaloniaTest]
@@ -342,14 +343,12 @@ public sealed class WideShellTests
         shell.Pump();
         var title = shell.Get<TextBlock>("MiniTitle");
         var heart = shell.BoundsInWindow(shell.Get<Button>("WideFavorite"));
-        var menu = shell.BoundsInWindow(shell.Get<Button>("WideMenu"));
 
         foreach (var text in new[] { "A", new string('W', 80) })
         {
             title.Text = text;
             shell.Pump();
             Assert.That(shell.BoundsInWindow(shell.Get<Button>("WideFavorite")), Is.EqualTo(heart));
-            Assert.That(shell.BoundsInWindow(shell.Get<Button>("WideMenu")), Is.EqualTo(menu));
             Assert.That(shell.BoundsInWindow(title).Right, Is.LessThanOrEqualTo(heart.X));
         }
     }
@@ -421,13 +420,14 @@ public sealed class WideShellTests
     }
 
     [AvaloniaTest]
-    public async Task TheMenuOfTheWideBar_RepeatsNeitherTheNameNorTheSeekLine()
+    public async Task TheMenuOfTheWidePlayer_IsUnderTheRightButton_AndRepeatsNeitherTheNameNorTheSeekLine()
     {
         HostFeatures.Current = new(IsPhone: false);
         await using var shell = ShellHarness.Create(width: 1280);
         shell.StartAlbum();
-        shell.Click("WideMenu");
+        shell.OpenNowPlaying();
         shell.Pump();
+        RightClick(shell, shell.Get<Grid>("CoverHost"));
 
         var menu = shell.View.GetVisualDescendants().OfType<BottomSheet>().Single(sheet => sheet.IsFloating && sheet.Kind == SheetKind.Menu);
         var rows = menu.GetVisualDescendants().OfType<Button>().Where(row => row.IsEffectivelyVisible).Select(AutomationProperties.GetName).ToList();
@@ -461,6 +461,93 @@ public sealed class WideShellTests
         queue.RaiseEvent(new(Button.ClickEvent));
         shell.Pump();
         Assert.That(column.IsOpen || column.IsVisible, Is.False);
+    }
+
+    [AvaloniaTest]
+    [TestCase(1280)]
+    [TestCase(400)]
+    public async Task ThePlayerAndTheQueueOfAComputer_HaveNoThreeDots_AndKeepTheMenuUnderTheRightButton(double width)
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: width, height: 900);
+        shell.Playback.StartAlbum(2);
+        shell.Pump();
+        Assert.That(Dots(), Is.Empty, "the bar");
+        // The bar of a narrow window slides in.
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(500));
+        RightClick(shell, shell.Get<TextBlock>("MiniTitle"));
+        Assert.That(shell.Menu.Shown, Is.EqualTo(new[] { (shell.Session.Current!.TrackId, TrackMenuContext.NowPlaying) }));
+
+        shell.OpenNowPlaying();
+        shell.Pump();
+        Assert.That(Dots(), Is.Empty, "the player");
+        shell.Click("NowPlayingToPlaylist");
+        Assert.That(shell.Menu.ToPlaylist, Is.EqualTo(new[] { shell.Session.Current!.TrackId }));
+        shell.Get<Button>("CollapseButton").Focus();
+        shell.Window.KeyPressQwerty(PhysicalKey.F10, RawInputModifiers.Shift);
+        shell.Pump();
+        Assert.That(shell.View.Sheets.IsOpen, Is.True, "Shift+F10");
+        shell.View.Sheets.TryCloseTop();
+        ShellHarness.RunUntil(() => !shell.View.Sheets.IsOpen);
+
+        shell.Click(width > 1000 ? "WideQueue" : "QueueButton");
+        shell.Pump();
+        Assert.That(Dots(), Is.Empty, "the queue");
+        RightClick(shell, Row(shell, Upcoming(shell)[1]));
+        ShellHarness.PumpUntil(() => shell.View.IsQueueRowMenuOpen);
+
+        IEnumerable<string?> Dots() => shell.View.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.IsEffectivelyVisible && button.Content is PmIcon { Text: Icons.MoreVert }).Select(AutomationProperties.GetName);
+    }
+
+    [AvaloniaTest]
+    public async Task TheQueueOfAComputer_RemovesWithTheCrossAndDelete_AndMovesWithAltAndTheArrows()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280, height: 900);
+        shell.Playback.StartAlbum(2);
+        shell.Pump();
+        shell.Click("WideQueue");
+        shell.Pump();
+        var rows = Upcoming(shell);
+        var cross = Row(shell, rows[0]).GetVisualDescendants().OfType<Button>().Single(button => button.Name == "QueueRowRemove");
+        Assert.That(AutomationProperties.GetName(cross), Does.StartWith(ShellTexts.Remove + ": "));
+
+        shell.Click(cross);
+        ShellHarness.PumpUntil(() => Focused() == rows[1]);
+        shell.Window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.Alt);
+        ShellHarness.PumpUntil(() => Upcoming(shell)[0] == rows[2] && Focused() == rows[1]);
+        shell.Window.KeyPressQwerty(PhysicalKey.ArrowUp, RawInputModifiers.Alt);
+        ShellHarness.PumpUntil(() => Upcoming(shell)[0] == rows[1] && Focused() == rows[1]);
+        shell.Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
+        ShellHarness.PumpUntil(() => Upcoming(shell)[0] == rows[2] && Focused() == rows[2]);
+
+        long? Focused() => (shell.Window.FocusManager?.GetFocusedElement() as Visual)?.GetVisualAncestors().OfType<Control>()
+            .Select(control => control.Name).FirstOrDefault(name => name?.StartsWith("QueueRow", StringComparison.Ordinal) == true) is { } name ? long.Parse(name["QueueRow".Length..]) : null;
+    }
+
+    [AvaloniaTest]
+    public async Task ATrackNameInANarrowWindow_OpensTheAlbum()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 400);
+        shell.Playback.StartAlbum(2);
+        shell.OpenNowPlaying();
+        shell.Pump();
+        shell.Click("TitleButton");
+        ShellHarness.PumpUntil(() => shell.Shell.SelectedTab.Stack.Top.Target is AlbumRef);
+    }
+
+    private static long[] Upcoming(ShellHarness shell) => [.. shell.Session.Queue.Upcoming.Select(entry => entry.EntryId)];
+
+    private static Control Row(ShellHarness shell, long entry) => shell.Get<Control>("QueueRow" + entry);
+
+    private static void RightClick(ShellHarness shell, Control control)
+    {
+        var at = shell.BoundsInWindow(control).Center;
+        shell.Window.MouseDown(at, MouseButton.Right);
+        shell.Window.MouseUp(at, MouseButton.Right);
+        shell.Pump();
     }
 
     [AvaloniaTest]

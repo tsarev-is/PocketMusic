@@ -162,6 +162,7 @@ internal static class DesktopServices
         services.AddSettingsCache(app, sp => sp.GetRequiredService<SkiaArtworkPalette>().Clear());
         services.AddSingleton(new InstalledVersion(Version, 1));
         services.AddSingleton<DesktopDiagnostics>();
+        services.AddSingleton<ISystemFacts, DesktopSystemFacts>();
         services.AddSingleton<ISettingsDiagnostics>(sp => sp.GetRequiredService<DesktopDiagnostics>());
         services.AddSingleton<IDiagnosticsExport>(sp => sp.GetRequiredService<DesktopDiagnostics>());
         return services.BuildServiceProvider();

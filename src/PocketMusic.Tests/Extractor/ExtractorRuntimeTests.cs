@@ -223,6 +223,7 @@ public sealed class ExtractorRuntimeTests
         }
 
         Assert.That(_host.Resident, Is.EqualTo(new[] { true, false }), "a press of the owner finds the resident extractor free while music plays");
+        Assert.That(_host.Quiet, Is.EqualTo(new[] { false, false }), "a look-up of an address has a limit of time");
     }
 
     [Test]
@@ -354,6 +355,7 @@ public sealed class ExtractorRuntimeTests
             result.Add(line.Text);
 
         Assert.That(result, Is.EqualTo(new[] { done }));
+        Assert.That(_host.Quiet, Is.EqualTo(new[] { true }), "a download gives way to the interface");
         Assert.That(_host.Runs.Single().Args, Does.Contain("after_move:" + ExtractorResultHosts.Route + ExtractorResultHosts.AddressFields));
         Assert.That((await _journal.ReadAsync()).Single().Ok, Is.True);
     }
@@ -1388,6 +1390,7 @@ public sealed class ExtractorRuntimeTests
     {
         public List<Run> Runs { get; } = [];
         public List<bool> Resident { get; } = [];
+        public List<bool> Quiet { get; } = [];
         public List<string> Compiled { get; } = [];
         public Func<Run, CancellationToken, Task>? RunHook { get; set; }
         public Func<Task>? BeforeLaunch { get; set; }
@@ -1415,9 +1418,10 @@ public sealed class ExtractorRuntimeTests
 
         public async Task<int> RunAsync(string directory, bool compiled, IReadOnlyList<string> args, string stagingDir,
             Action<ExtractorLine> onLine, CancellationToken cancellationToken,
-            Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false, Action? started = null)
+            Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false, Action? started = null, bool quiet = false)
         {
             Resident.Add(resident);
+            Quiet.Add(quiet);
             if (BeforeLaunch is not null)
                 await BeforeLaunch();
             checkBeforeStart?.Invoke();

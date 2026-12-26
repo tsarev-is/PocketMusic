@@ -713,7 +713,14 @@ internal sealed class RecordingMenu : ITrackMenuPresenter
     /// </summary>
     public List<(long TrackId, bool Played)> Asked { get; } = [];
 
+    /// <summary>
+    /// The tracks a playlist was asked for.
+    /// </summary>
+    public List<long> ToPlaylist { get; } = [];
+
     public void Show(long trackId, TrackMenuContext context) => Shown.Add((trackId, context));
+
+    public void ChoosePlaylist(long trackId) => ToPlaylist.Add(trackId);
 
     public void ReadForQueue(long trackId, bool played, SheetHost host, Action<IReadOnlyList<IEnumerable<MenuAction>>> show)
     {

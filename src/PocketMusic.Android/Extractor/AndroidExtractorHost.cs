@@ -91,7 +91,8 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
 
     public async Task<int> RunAsync(string versionDirectory, bool compiled, IReadOnlyList<string> args, string stagingDir,
         Action<ExtractorLine> onLine, CancellationToken cancellationToken,
-        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false, Action? started = null)
+        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false, Action? started = null,
+        bool quiet = false)
     {
         if (resident && compiled && await RunResidentAsync(versionDirectory, args, stagingDir, onLine, cancellationToken, checkBeforeStart, started)
                 .ConfigureAwait(false) is { } exit)
@@ -100,7 +101,7 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
         }
 
         var command = ExtractorCommand.Create(_native, _prefix, _home, stagingDir, versionDirectory, compiled, args);
-        return await RunProcessAsync(command, stagingDir, onLine, cancellationToken, checkBeforeStart, stopMode, started).ConfigureAwait(false);
+        return await RunProcessAsync(command, stagingDir, onLine, cancellationToken, checkBeforeStart, stopMode, started, quiet).ConfigureAwait(false);
     }
 
     public async Task WarmAsync(string versionDirectory, CancellationToken cancellationToken)
@@ -214,13 +215,14 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
     }
 
     private async Task<int> RunProcessAsync(ExtractorCommand command, string staging, Action<ExtractorLine> onLine,
-        CancellationToken cancellationToken, Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, Action? started = null)
+        CancellationToken cancellationToken, Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, Action? started = null,
+        bool quiet = false)
     {
         await PreparePrefixAsync(forProcess: true, cancellationToken).ConfigureAwait(false);
         var failed = false;
         try
         {
-            var exitCode = await RunChildAsync(command, staging, onLine, cancellationToken, checkBeforeStart, stopMode, started).ConfigureAwait(false);
+            var exitCode = await RunChildAsync(command, staging, onLine, cancellationToken, checkBeforeStart, stopMode, started, quiet).ConfigureAwait(false);
             failed = exitCode != 0;
             return exitCode;
         }
@@ -302,7 +304,7 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
     }
 
     private async Task<int> RunChildAsync(ExtractorCommand command, string staging, Action<ExtractorLine> onLine,
-        CancellationToken cancellationToken, Action? checkBeforeStart, ExtractorStopMode stopMode, Action? started)
+        CancellationToken cancellationToken, Action? checkBeforeStart, ExtractorStopMode stopMode, Action? started, bool quiet)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(staging);
@@ -321,6 +323,8 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
         using var process = builder.Start() ?? throw new IOException("Could not start Python.");
         started?.Invoke();
         var pid = ReadPid(process);
+        if (quiet)
+            Quieten(pid);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = stop.Token;
         using (var input = process.OutputStream!)
@@ -397,6 +401,23 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
         catch (ErrnoException)
         {
             return false;
+        }
+    }
+
+    // Right after the start Python has one thread: what it starts later, QuickJS included, inherits the priority.
+    private void Quieten(int pid)
+    {
+        if (pid <= 0)
+            return;
+
+        try
+        {
+            global::Android.OS.Process.SetThreadPriority(pid, global::Android.OS.ThreadPriority.Background);
+        }
+        catch (Java.Lang.RuntimeException exception)
+        {
+            // It has ended already, or the system does not allow it: the run goes on as it is.
+            _logger.LogDebug("The extractor keeps the ordinary priority ({ErrorType}).", exception.GetType().Name);
         }
     }
 
