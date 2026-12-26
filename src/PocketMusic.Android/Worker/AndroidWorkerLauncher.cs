@@ -40,11 +40,20 @@ internal sealed class AndroidWorkerLauncher(Context context, ILogger<AndroidWork
             using var here = pair[0];
             using var there = pair[1];
             using var data = Parcel.Obtain()!;
-            data.WriteFileDescriptor(there.FileDescriptor!);
-            _connection.Service.Task.Result.Transact(IBinder.FirstCallTransaction, data, null, 0);
-            data.Recycle();
-            logger.LogInformation($"The worker started in {(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds} ms.");
-            return new NetworkStream(new Socket(new SafeSocketHandle(here.DetachFd(), ownsHandle: true)), ownsSocket: true);
+            try
+            {
+                data.WriteFileDescriptor(there.FileDescriptor!);
+                _connection.Service.Task.Result.Transact(IBinder.FirstCallTransaction, data, null, 0);
+                logger.LogInformation($"The worker started in {(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds} ms.");
+                return new NetworkStream(new Socket(new SafeSocketHandle(here.DetachFd(), ownsHandle: true)), ownsSocket: true);
+            }
+            finally
+            {
+                // Dispose lets go of the Java object alone. An end of the worker left open here would hide its death until the next collection.
+                data.Recycle();
+                there.Close();
+                here.Close();
+            }
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
