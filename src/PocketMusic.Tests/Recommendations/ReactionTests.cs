@@ -128,6 +128,20 @@ public sealed class ReactionTests
     }
 
     [Test]
+    public async Task ADislikeOfATrackThatWasDownloadedMeanwhileGoesToTheTrackOfTheLibrary()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var outside = await rig.NetworkTrackAsync("Track", "Band");
+        var own = await rig.TrackAsync("Track", "Band");
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE network_track SET owned_track_id = @own WHERE num = -@id", ("@own", own), ("@id", outside)));
+
+        await rig.Reactions.ToggleAsync(outside, TasteReaction.LessLike, "player");
+
+        Assert.That((await rig.Reactions.GivenAsync(own))?.Reaction, Is.EqualTo(TasteReaction.LessLike));
+        Assert.That(await rig.Reactions.DislikedAsync(), Does.Contain(own));
+    }
+
+    [Test]
     public async Task ADislikeOfANetworkTrackThatWasTakenBackNoLongerKeepsItOutOfTheStock()
     {
         await using var rig = await TasteRig.CreateAsync();

@@ -158,6 +158,12 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         _ => throw new ArgumentOutOfRangeException(nameof(context)),
     });
 
+    public void ReadForQueue(long trackId, bool played, SheetHost host, Action<IReadOnlyList<IEnumerable<MenuAction>>> show) => Run(async () =>
+    {
+        var row = await TrackRowAsync(trackId);
+        show(row is null ? [] : await ItemsAsync(row, null, PlaybackSurfaces.QueueManual, host, played));
+    });
+
     internal void ShowTrackMenu(long trackId, string surface) => Run(async () =>
     {
         if (Core.NetworkTracks.NetworkTrackIds.IsNetwork(trackId))
@@ -166,9 +172,11 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             return;
         }
 
-        var row = (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
-        if (row != null) await MenuAsync(row, null, surface);
+        if (await TrackRowAsync(trackId) is { } row) await MenuAsync(row, null, surface);
     });
+
+    private async Task<ListRow?> TrackRowAsync(long trackId) =>
+        (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
 
     internal void ShowAlbumMenu(long releaseId) => Run(async () =>
     {
@@ -192,6 +200,21 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
 
     internal async Task MenuAsync(ListRow row, LibraryScreenModel? model, string surface = "library", IReadOnlyList<MenuAction>? extra = null)
     {
+        var items = await ItemsAsync(row, model, surface, Sheets);
+        if (extra?.Count > 0) items[0].InsertRange(0, extra);
+        items.RemoveAll(group => group.Count == 0);
+        // An artist has no photo in the library: its sheet shows the artist picture, as its row does.
+        var bitmap = row.Cover == null || row.Kind == Section.Artists ? null : await artwork.LoadCoverAsync(row.Cover, 160);
+        var cover = bitmap == null ? null : new CoverImage(bitmap);
+        if (Sheets is not { } host) { cover?.Dispose(); return; }
+        var sheet = ActionMenu.Create(row.Title, row.Subtitle, cover, items, host, messages, LibraryScreen.Fallback(row));
+        sheet.DetachedFromVisualTree += (_, _) => cover?.Dispose();
+        host.Show(sheet);
+    }
+
+    // The actions of a row. A row of the queue tells whether its track has played: what waits there is not queued once more.
+    private async Task<List<List<MenuAction>>> ItemsAsync(ListRow row, LibraryScreenModel? model, string surface, SheetHost? sheets, bool? played = null)
+    {
         await favorites.EnsureLoadedAsync();
         LibraryAction[][] groups;
         var excluded = false;
@@ -212,7 +235,9 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             excluded = row.Kind == Section.Playlists && row.Id != 0 && recommendations is not null && await playlists.IsExcludedAsync(row.Id);
         }
         // The queue stands beside the page on a computer, where a track is dragged to its place.
-        if (!HostFeatures.Current.IsPhone)
+        if (played is { } again)
+            groups = [.. groups.Select(group => group.Where(action => again || action is not (Next or Append)).ToArray())];
+        else if (!HostFeatures.Current.IsPhone)
             groups = [.. groups.Select(group => group.Where(action => action != Next && (action != Append || row.Kind != Section.Tracks || !IsQueued(row.Id))).ToArray())];
         var items = groups.Select(group => group.Select(action =>
         {
@@ -233,7 +258,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             more.Add(FindElsewhere.Action(intent, Shell, online: false));
             if (row.Kind == Section.Tracks && row.Status == "visible" && Ui.Service<ITrackFileActions>() is { } files)
                 more.Add(new(ShellTexts.FindBetterCopy, Icons.ManageSearch, () => { files.FindBetterCopy(row.Id); return null; }));
-            if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
+            if (row.Kind == Section.Albums && covers is not null && sheets is { } albumHost)
             {
                 var details = new AlbumCoverDetailsViewModel(row.Id, covers);
                 await details.LoadAsync();
@@ -252,7 +277,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 more.Add(new(ShellTexts.EditTags, Icons.Edit, () => { albumFiles.EditTags(release); return null; }));
             }
         }
-        if (recommendations is not null && row.Kind == Section.Tracks && Sheets is { } choice && items.FindIndex(group => group.Exists(item => item.Label == LibraryLabels.Action(LessLike))) is >= 0 and var last)
+        if (recommendations is not null && row.Kind == Section.Tracks && sheets is { } choice && items.FindIndex(group => group.Exists(item => item.Label == LibraryLabels.Action(LessLike))) is >= 0 and var last)
         {
             // The answers of every menu of a track, with what was answered before.
             var place = items[last].FindIndex(item => item.Label == LibraryLabels.Action(LessLike));
@@ -265,18 +290,10 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             items[never] = [new(RecommendationTexts.ReturnArtist, Icons.Undo, () => { reactions.Run(() => reactions.AllowArtistAsync(said)); return null; })];
         if (row.Kind == Section.Artists && Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
             items.Insert(1, [await FollowItemAsync(follows, row)]);
-        if (row is { Kind: Section.Artists, Id: > 0 } && Ui.Service<ArtistCorrectionFlow>() is { } corrections && Sheets is { } artistHost
+        if (row is { Kind: Section.Artists, Id: > 0 } && Ui.Service<ArtistCorrectionFlow>() is { } corrections && sheets is { } artistHost
             && await corrections.MenuAsync(artistHost, row.Id) is { Count: > 0 } correct)
             items.Insert(items.Count > 1 && items[^1].Exists(item => item.IsDestructive || item.Label == LibraryLabels.Action(Never) || item.Label == RecommendationTexts.ReturnArtist) ? items.Count - 1 : items.Count, [.. correct]);
-        if (extra?.Count > 0) items[0].InsertRange(0, extra);
-        items.RemoveAll(group => group.Count == 0);
-        // An artist has no photo in the library: its sheet shows the artist picture, as its row does.
-        var bitmap = row.Cover == null || row.Kind == Section.Artists ? null : await artwork.LoadCoverAsync(row.Cover, 160);
-        var cover = bitmap == null ? null : new CoverImage(bitmap);
-        if (Sheets is not { } host) { cover?.Dispose(); return; }
-        var sheet = ActionMenu.Create(row.Title, row.Subtitle, cover, items, host, messages, LibraryScreen.Fallback(row));
-        sheet.DetachedFromVisualTree += (_, _) => cover?.Dispose();
-        host.Show(sheet);
+        return items;
     }
 
     // «Подписаться» or «Отписаться»: the subscription takes the artist of MusicBrainz the discography of the artist chose, if any.
@@ -379,8 +396,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         var started = lyricsOrigin is { } origin && origin.Track == trackId && await PlayAsync(origin.Spec, origin.Title, trackId, startPositionMs: positionMs, startEntry: origin.Entry, choice: choice);
         if (!started)
         {
-            var row = (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
-            if (row != null) await PlayAsync(new(Section.Tracks, new(ListSort.Name), Track: trackId), row.Title, trackId, startPositionMs: positionMs, choice: choice);
+            if (await TrackRowAsync(trackId) is { } row) await PlayAsync(new(Section.Tracks, new(ListSort.Name), Track: trackId), row.Title, trackId, startPositionMs: positionMs, choice: choice);
         }
     }
 

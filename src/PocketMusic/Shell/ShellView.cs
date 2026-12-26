@@ -1688,20 +1688,20 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private void ShowQueueRowMenu(NowPlayingViewModel nowPlaying, QueueRow row, Control source)
     {
-        if (row is { IsNetwork: true, Entry: { } entry } && nowPlaying.Queue.Network is { } network)
+        if (row.Entry is not { } entry) return;
+        var host = source.FindAncestorOfType<SheetHost>();
+        var queue = host?.Current;
+        // The queue may have closed while the actions were read.
+        void Show(IReadOnlyList<IEnumerable<MenuAction>> actions)
         {
-            var host = source.FindAncestorOfType<SheetHost>();
-            var queue = host?.Current;
-            network.Try(async () =>
-            {
-                var actions = await network.MenuAsync(_rowSheets, entry.TrackId, Core.Playback.PlaybackSurfaces.QueueManual, source);
-                // The queue may have closed while the actions were read.
-                if (host?.Current == queue) ShowQueueRowMenu(nowPlaying, row, source, actions);
-            });
-            return;
+            if (host?.Current == queue) ShowQueueRowMenu(nowPlaying, row, source, actions);
         }
 
-        ShowQueueRowMenu(nowPlaying, row, source, []);
+        if (!row.IsNetwork && nowPlaying.TrackMenu is { } menu)
+            menu.ReadForQueue(entry.TrackId, row.Kind == QueueRowKind.History, _rowSheets, Show);
+        else if (row.IsNetwork && nowPlaying.Queue.Network is { } network)
+            network.Try(async () => Show(await network.MenuAsync(_rowSheets, entry.TrackId, Core.Playback.PlaybackSurfaces.QueueManual, source)));
+        else Show([]);
     }
 
     private void ShowQueueRowMenu(NowPlayingViewModel nowPlaying, QueueRow row, Control source, IEnumerable<IEnumerable<MenuAction>> more)
@@ -1713,13 +1713,16 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
-        var actions = new[]
-        {
+        // Only what waits has a place to move from.
+        MenuAction[] actions = !row.IsUpcoming ? [] :
+        [
             new MenuAction(ShellTexts.Remove, Icons.Remove, () => { queue.Remove(row); return null; }),
             new MenuAction(ShellTexts.MoveUp, Icons.KeyboardArrowUp, () => { queue.MoveUp(row); return null; }, row.CanMoveUp),
             new MenuAction(ShellTexts.MoveDown, Icons.KeyboardArrowDown, () => { queue.MoveDown(row); return null; }, row.CanMoveDown),
-        };
-        var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, [actions, .. more], _rowSheets, snackbars, row.Placeholder,
+        ];
+        IEnumerable<MenuAction>[] groups = [.. more.Prepend(actions).Where(group => group.Any())];
+        if (groups.Length == 0) return;
+        var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, groups, _rowSheets, snackbars, row.Placeholder,
             art => Search.NetworkThumbnail.Bind(art, queue.Covers, row.Cover));
         sheet.Name = "QueueRowActions";
         var names = new Dictionary<string, string>

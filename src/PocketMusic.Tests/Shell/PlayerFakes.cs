@@ -8,6 +8,7 @@ using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Shell;
 
@@ -702,7 +703,23 @@ internal sealed class RecordingMenu : ITrackMenuPresenter
 {
     public List<(long TrackId, TrackMenuContext Context)> Shown { get; } = [];
 
+    /// <summary>
+    /// What the menu of a row of the queue shows below its own actions.
+    /// </summary>
+    public List<string> ForQueue { get; } = [];
+
+    /// <summary>
+    /// The rows of the queue that asked for the actions of their track, and whether the track had played.
+    /// </summary>
+    public List<(long TrackId, bool Played)> Asked { get; } = [];
+
     public void Show(long trackId, TrackMenuContext context) => Shown.Add((trackId, context));
+
+    public void ReadForQueue(long trackId, bool played, SheetHost host, Action<IReadOnlyList<IEnumerable<MenuAction>>> show)
+    {
+        Asked.Add((trackId, played));
+        show([ForQueue.Select(label => new MenuAction(label, Icons.Info, () => null))]);
+    }
 }
 
 internal sealed class RecordingShare : IShareText

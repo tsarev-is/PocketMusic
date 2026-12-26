@@ -260,6 +260,8 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
+      # Empty when the client is not in this release.
+      desktop: ${{ steps.publish.outputs.desktop }}
     env:
       # Empty for the part that is not new.
       PHONE: ${{ needs.version.outputs.new == 'true' && needs.version.outputs.version || '' }}
@@ -315,8 +317,8 @@ jobs:
   # this release of their own: its tag and the names of its files never change, and only a new version of the client replaces them.
   desktop-latest:
     name: Links to the latest desktop client
-    needs: [ version, release ]
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.version.outputs.desktop-new == 'true' }}
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.desktop != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -334,6 +336,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.version.outputs.desktop-version }}
+          VERSION: ${{ needs.release.outputs.desktop }}
           TAG: ${{ needs.release.outputs.tag }}
         run: bash build/desktop/publish-latest.sh "$VERSION" "$TAG" "$GITHUB_SHA" "$RUNNER_TEMP/desktop"

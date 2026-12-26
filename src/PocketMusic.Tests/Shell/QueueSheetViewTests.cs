@@ -640,11 +640,55 @@ public sealed class QueueSheetViewTests
         var row = Row(shell, current.EntryId);
         var buttons = row.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Name);
         Assert.That(buttons, Does.Not.Contain("QueuePlay"));
-        if (network) Assert.That(buttons, Does.Contain("NetworkDownload").And.Contain("NetworkFavorite"));
+        if (network) Assert.That(buttons, Does.Contain("NetworkDownload").And.Contain("NetworkDislike").And.Not.Contain("NetworkFavorite"));
         var info = row.GetVisualDescendants().OfType<RowInfo>().Single();
         var peer = ControlAutomationPeer.CreatePeerForElement(info);
         Assert.That(peer.GetAutomationControlType(), Is.EqualTo(AutomationControlType.Text));
         Assert.That(peer.GetName(), Does.Contain(current.Text).And.Contain(current.Secondary!));
+    }
+
+    [AvaloniaTest]
+    public async Task EveryTrackOfTheQueueHasTheMenuOfItsTrack_AndOnlyWhatWaitsIsMovedAndRemoved()
+    {
+        await using var shell = ShellHarness.Create(tracks: 4);
+        shell.Menu.ForQueue.Add("К альбому");
+        shell.StartAlbum();
+        shell.Playback.Engine.Next();
+        ShellHarness.PumpUntil(() => shell.Session.Queue.CurrentIndex == 1);
+        OpenQueue(shell);
+        shell.Click("HistoryHeader");
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.Any(r => r.Kind == QueueRowKind.History));
+        shell.Pump();
+
+        foreach (var row in shell.Queue.Rows.Where(r => r.IsTrack).ToList())
+        {
+            var menu = Row(shell, row.EntryId).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueueRowMenu");
+            Assert.That((menu.IsEffectivelyVisible, AutomationProperties.GetName(menu)), Is.EqualTo((true, "Ещё: " + row.Text)));
+            OpenMenu(shell, row.EntryId);
+            var labels = shell.View.LastQueueRowMenu!.GetLogicalDescendants().OfType<Button>().Select(AutomationProperties.GetName).ToList();
+            Assert.That(labels, Does.Contain("К альбому"), row.Kind.ToString());
+            Assert.That(MenuButtons(shell).Any(b => b.Name == "QueueRemove"), Is.EqualTo(row.IsUpcoming), row.Kind.ToString());
+            shell.View.CloseTopSheet();
+            ShellHarness.PumpUntil(() => shell.View.LastQueueRowMenu is null);
+        }
+
+        Assert.That(shell.Menu.Asked.Select(asked => asked.Played), Is.EqualTo(new[] { true, false, false, false }), "only what has played is offered to the queue again");
+    }
+
+    [AvaloniaTest]
+    public async Task APageOpenedFromTheQueue_IsNotHiddenByIt()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        OpenQueue(shell);
+        OpenMenu(shell, shell.Queue.Rows.First(r => r.IsUpcoming).EntryId);
+        Assert.That((shell.View.Sheets.IsOpen, shell.View.IsQueueRowMenuOpen), Is.EqualTo((true, true)));
+
+        shell.Navigator.Open(new AlbumRef(1));
+        shell.Pump();
+
+        Assert.That((shell.View.Sheets.IsOpen, shell.View.IsQueueRowMenuOpen, shell.Shell.IsNowPlayingOpen), Is.EqualTo((false, false, false)));
+        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new AlbumRef(1)));
     }
 
     [AvaloniaTest]
@@ -686,7 +730,7 @@ public sealed class QueueSheetViewTests
         ShellHarness.PumpUntil(() => shell.Queue.Rows.Single(r => r.EntryId == row.EntryId).Entry!.TrackId == 5);
         shell.Pump();
 
-        Assert.That(Buttons(), Does.Not.Contain("NetworkDownload").And.Not.Contain("NetworkFavorite").And.Contain("QueueRowMenu"));
+        Assert.That(Buttons(), Does.Not.Contain("NetworkDownload").And.Not.Contain("NetworkDislike").And.Not.Contain("NetworkFavorite").And.Contain("QueueRowMenu"));
         Assert.That(Row(shell, row.EntryId).GetVisualDescendants().OfType<PmIcon>().Any(i => i.Name == "NetworkMark"), Is.False);
         Assert.That(shell.Queue.Rows.Single(r => r.EntryId == row.EntryId).Entry!.TrackId, Is.EqualTo(5));
         Assert.That(Row(shell, shell.Queue.Rows.Last(r => r.IsUpcoming).EntryId), Is.SameAs(other), "the other rows keep their controls");

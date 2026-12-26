@@ -43,6 +43,8 @@ public sealed class NetworkTrackActions : IDisposable
     private readonly Dictionary<long, int> _watched = [];
     private IReadOnlyDictionary<long, NetworkDownloadState> _states = new Dictionary<long, NetworkDownloadState>();
     private bool _reading, _again;
+    private IReadOnlySet<long> _disliked = new HashSet<long>();
+    private int _answerRead;
 
     /// <summary>
     /// Begins to follow the downloads, the hearts and the network.
@@ -111,6 +113,7 @@ public sealed class NetworkTrackActions : IDisposable
         if (recommendations is not null)
         {
             recommendations.Reactions.Changed += OnReactions;
+            recommendations.Reactions.AnswersChanged += OnAnswers;
         }
     }
 
@@ -154,6 +157,57 @@ public sealed class NetworkTrackActions : IDisposable
     internal Task Intending { get; private set; } = Task.CompletedTask;
 
     /// <summary>
+    /// The latest reading of the answers, for tests.
+    /// </summary>
+    internal Task Answering { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// Whether «Не рекомендовать такое» can be answered here.
+    /// </summary>
+    internal bool CanAnswer => _recommendations is not null;
+
+    /// <summary>
+    /// Whether the app must not recommend a track.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> after the answer of the owner.
+    /// </returns>
+    internal bool IsDisliked(long trackId) => _disliked.Contains(trackId);
+
+    /// <summary>
+    /// What stands beside «Скачать» of a track. ♥ downloads it as well, so an empty heart would be the same button twice: it shows only when it
+    /// is given, and until then the place belongs to «Не рекомендовать такое».
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for the heart, <see langword="false"/> for the thumb down.
+    /// </returns>
+    internal bool ShowsHeart(long trackId) => !CanAnswer || IsFavorite(trackId) && !IsDisliked(trackId);
+
+    /// <summary>
+    /// «Не рекомендовать такое»: the app no longer suggests the track, and skips it when it plays. The same press again takes it back.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="surface">
+    /// Where it was pressed.
+    /// </param>
+    /// <param name="host">
+    /// Where the message can ask which artist to exclude.
+    /// </param>
+    internal void Dislike(long trackId, string surface, SheetHost? host)
+    {
+        if (_recommendations is { } recommendations)
+            recommendations.Run(() => recommendations.DislikeAsync(trackId, surface, host));
+    }
+
+    /// <summary>
     /// The owner touched the row of a track or opened its menu: its address is asked for now, so that a press finds it. Nothing is asked
     /// when «Новое из сети» does not allow the current network.
     /// </summary>
@@ -177,6 +231,8 @@ public sealed class NetworkTrackActions : IDisposable
     /// </summary>
     internal void Watch(long trackId)
     {
+        if (_watched.Count == 0)
+            ReadAnswers();
         _watched[trackId] = _watched.GetValueOrDefault(trackId) + 1;
         Read();
     }
@@ -325,6 +381,7 @@ public sealed class NetworkTrackActions : IDisposable
         if (_recommendations is not null)
         {
             _recommendations.Reactions.Changed -= OnReactions;
+            _recommendations.Reactions.AnswersChanged -= OnAnswers;
         }
     }
 
@@ -395,7 +452,36 @@ public sealed class NetworkTrackActions : IDisposable
 
     private void OnAdopted(long from, long to) => UiThread.Run(() => Moved?.Invoke());
 
+    private void OnAnswers() => UiThread.Run(ReadAnswers);
+
     private void OnReactions() => UiThread.Run(() => Moved?.Invoke());
+
+    // One reading holds the answers to every track: they change by a press, not with the downloads.
+    private void ReadAnswers()
+    {
+        if (_recommendations is not { } recommendations)
+            return;
+        Answering = ReadAnswersAsync(recommendations, ++_answerRead);
+    }
+
+    private async Task ReadAnswersAsync(RecommendationActions recommendations, int read)
+    {
+        try
+        {
+            var disliked = await recommendations.Reactions.DislikedAsync();
+            UiThread.Run(() =>
+            {
+                if (read != _answerRead || _disliked.SetEquals(disliked))
+                    return;
+                _disliked = disliked;
+                Changed?.Invoke();
+            });
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The answers about the tracks could not be read.");
+        }
+    }
 
     private void OnJobs() => UiThread.Run(Read);
 

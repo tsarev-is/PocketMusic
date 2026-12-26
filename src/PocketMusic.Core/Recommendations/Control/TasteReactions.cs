@@ -178,40 +178,42 @@ public sealed class TasteReactions
     public async Task<ReactionTargets?> TargetsAsync(long trackId, CancellationToken cancellationToken = default)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c =>
-        {
-            var track = c.Query(
-                "SELECT t.recording_id, coalesce(t.title_override, r.title), t.release_id FROM track t JOIN recording r ON r.id = t.recording_id WHERE t.id = @id",
-                r => ((long Recording, string Title, long? Release)?)(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2)), ("@id", trackId)).FirstOrDefault();
-            if (track is not { } found)
-            {
-                return NetworkTargets(c, trackId);
-            }
+        return await _writer.Database.ReadAsync(c => Targets(c, trackId), cancellationToken).ConfigureAwait(false);
+    }
 
-            var artists = c.Query(
-                """
-                SELECT a.id, a.name, ra.role = 'primary' FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
-                WHERE ra.recording_id = @id AND a.kind = 'normal' ORDER BY ra.position
-                """,
-                r => (Target: new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(0), r.GetString(1)), Main: r.GetBoolean(2)), ("@id", found.Recording))
-                .ToLookup(artist => artist.Main, artist => artist.Target);
-            var written = c.Query(
-                "SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE ra.recording_id = @id AND ra.role = 'primary' AND a.kind = 'normal' ORDER BY ra.position LIMIT 1",
-                r => r.GetString(0), ("@id", found.Recording)).FirstOrDefault();
-            var styles = c.Query("SELECT genre FROM track_genre WHERE track_id = @id ORDER BY rowid", r => r.GetString(0), ("@id", trackId))
-                .DistinctBy(TextNormalizer.Normalize, StringComparer.Ordinal).Where(s => TextNormalizer.Normalize(s).Length > 0)
-                .Select(name => new NeverTarget(FeedbackTargetType.Style, 0, name)).ToArray();
-            var excluded = c.Query(
-                """
-                SELECT a.id, a.name FROM feedback f JOIN artist a ON a.id = f.target_id WHERE f.target_type = 'artist' AND f.kind = 'never'
-                    AND a.id IN (SELECT artist_id FROM recording_artist WHERE recording_id = @id UNION SELECT credit_id FROM recording_artist WHERE recording_id = @id) ORDER BY f.id
-                """, r => new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(0), r.GetString(1)), ("@id", found.Recording));
-            return new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, found.Recording, found.Title, written), [.. artists[true]], styles, found.Release)
-            {
-                Guests = [.. artists[false]], Excluded = excluded,
-                Allowed = [.. artists[true].Concat(artists[false]).DistinctBy(artist => artist.Id).Where(artist => excluded.All(e => e.Id != artist.Id))],
-            };
-        }, cancellationToken).ConfigureAwait(false);
+    private static ReactionTargets? Targets(SqliteConnection c, long trackId)
+    {
+        var track = c.Query(
+            "SELECT t.recording_id, coalesce(t.title_override, r.title), t.release_id FROM track t JOIN recording r ON r.id = t.recording_id WHERE t.id = @id",
+            r => ((long Recording, string Title, long? Release)?)(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2)), ("@id", trackId)).FirstOrDefault();
+        if (track is not { } found)
+        {
+            return NetworkTargets(c, trackId);
+        }
+
+        var artists = c.Query(
+            """
+            SELECT a.id, a.name, ra.role = 'primary' FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+            WHERE ra.recording_id = @id AND a.kind = 'normal' ORDER BY ra.position
+            """,
+            r => (Target: new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(0), r.GetString(1)), Main: r.GetBoolean(2)), ("@id", found.Recording))
+            .ToLookup(artist => artist.Main, artist => artist.Target);
+        var written = c.Query(
+            "SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE ra.recording_id = @id AND ra.role = 'primary' AND a.kind = 'normal' ORDER BY ra.position LIMIT 1",
+            r => r.GetString(0), ("@id", found.Recording)).FirstOrDefault();
+        var styles = c.Query("SELECT genre FROM track_genre WHERE track_id = @id ORDER BY rowid", r => r.GetString(0), ("@id", trackId))
+            .DistinctBy(TextNormalizer.Normalize, StringComparer.Ordinal).Where(s => TextNormalizer.Normalize(s).Length > 0)
+            .Select(name => new NeverTarget(FeedbackTargetType.Style, 0, name)).ToArray();
+        var excluded = c.Query(
+            """
+            SELECT a.id, a.name FROM feedback f JOIN artist a ON a.id = f.target_id WHERE f.target_type = 'artist' AND f.kind = 'never'
+                AND a.id IN (SELECT artist_id FROM recording_artist WHERE recording_id = @id UNION SELECT credit_id FROM recording_artist WHERE recording_id = @id) ORDER BY f.id
+            """, r => new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(0), r.GetString(1)), ("@id", found.Recording));
+        return new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, found.Recording, found.Title, written), [.. artists[true]], styles, found.Release)
+        {
+            Guests = [.. artists[false]], Excluded = excluded,
+            Allowed = [.. artists[true].Concat(artists[false]).DistinctBy(artist => artist.Id).Where(artist => excluded.All(e => e.Id != artist.Id))],
+        };
     }
 
     /// <summary>
@@ -300,14 +302,16 @@ public sealed class TasteReactions
     /// </returns>
     public async Task<ReactionReceipt?> ToggleAsync(long trackId, TasteReaction reaction, string surface, CancellationToken cancellationToken = default)
     {
-        if (await TargetsAsync(trackId, cancellationToken).ConfigureAwait(false) is not { } targets)
-        {
-            return null;
-        }
-
+        await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var now = Now;
         var given = await _writer.ExecuteAsync(c =>
         {
+            // The download of a track outside the collection may have ended under the finger: the answer goes to the track it has become.
+            if (NetworkTracks.NetworkTrackIds.IsNetwork(trackId))
+                trackId = c.Scalar<long?>("SELECT owned_track_id FROM network_track WHERE num = -@id", ("@id", trackId)) ?? trackId;
+            if (Targets(c, trackId) is not { } targets)
+                return null;
+
             // Menus can leave several actions. Preserve their order even when their timestamps are equal.
             var before = c.Query(
                 $"""
@@ -448,6 +452,21 @@ public sealed class TasteReactions
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var (disliked, excluded) = await _writer.Database.ReadAsync(c => (Dislikes.Tracks(c), ExcludedArtists.Tracks(c)), cancellationToken).ConfigureAwait(false);
         return [.. tracks.Where(id => !disliked.ContainsKey(id) && !excluded.ContainsKey(id))];
+    }
+
+    /// <summary>
+    /// The tracks with «Не рекомендовать такое».
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The tracks of the library and those outside it.
+    /// </returns>
+    public async Task<IReadOnlySet<long>> DislikedAsync(CancellationToken cancellationToken = default)
+    {
+        await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => Dislikes.Tracks(c).Keys.ToHashSet(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

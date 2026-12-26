@@ -554,6 +554,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
+    /// Gets what builds the menu of a track of the library.
+    /// </summary>
+    internal ITrackMenuPresenter? TrackMenu => _menu;
+
+    /// <summary>
     /// Opens a sheet or the menu.
     /// </summary>
     /// <param name="layer">

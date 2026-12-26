@@ -56,6 +56,35 @@ public sealed class WideShellTests
     }
 
     [AvaloniaTest]
+    public async Task ThePressFillOfWhatPlays_IsACardInsideTheBar_AndTheWholeBarOnThePhone()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280);
+        shell.Playback.StartAlbum(2);
+        shell.Pump();
+
+        var open = shell.Get<Button>("MiniOpen");
+        var fill = shell.BoundsInWindow(open);
+        var bar = shell.BoundsInWindow(shell.Get<Border>("MiniSlot"));
+        var title = shell.BoundsInWindow(shell.Get<TextBlock>("MiniTitle"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(fill.X - bar.X, Is.EqualTo(8).Within(.5));
+            Assert.That(fill.Y - bar.Y, Is.GreaterThanOrEqualTo(8));
+            Assert.That(bar.Bottom - fill.Bottom, Is.GreaterThanOrEqualTo(8));
+            Assert.That(fill.Right - title.Right, Is.EqualTo(12).Within(.5));
+            Assert.That(open.CornerRadius.TopLeft, Is.GreaterThan(0));
+            Assert.That(shell.BoundsInWindow(open.GetVisualDescendants().OfType<Artwork>().Single()).X, Is.EqualTo(16).Within(.5));
+        });
+
+        shell.Window.Width = 400;
+        shell.Pump();
+        Assert.That(open.CornerRadius, Is.EqualTo(default(CornerRadius)));
+        Assert.That(shell.BoundsInWindow(open).X, Is.Zero);
+        Assert.That(shell.BoundsInWindow(open.GetVisualDescendants().OfType<Artwork>().Single()).X, Is.EqualTo(16).Within(.5));
+    }
+
+    [AvaloniaTest]
     public async Task TheSidebar_CollapsesToIconsAndBack()
     {
         HostFeatures.Current = new(IsPhone: false);
@@ -280,6 +309,28 @@ public sealed class WideShellTests
         heart.RaiseEvent(new(Button.ClickEvent));
         ShellHarness.PumpUntil(() => shell.NowPlaying.Favorite.IsFavorite);
         Assert.That(((PmIcon)heart.Content!).IsFilled, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task ASuggestedTrackOfTheWideBar_HasTheThumbDownAndTheDownload_AndItsHeartComesInPlaceOfTheDownload()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280, network: true, recommendations: true);
+        shell.Network!.Add("Чужая песня", "Чужой");
+        shell.Playback.Engine.PlayContext(new(new(Core.Recommendations.RecommendationSurfaces.MyRadio, null, "Моё радио"), [-1, 2]));
+        ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == -1);
+        shell.Pump();
+        var (dislike, download, heart) = (shell.Get<Button>("WideDislike"), shell.Get<Button>("WideDownload"), shell.Get<Button>("WideFavorite"));
+        Assert.That((dislike.IsVisible, download.IsVisible, heart.IsVisible), Is.EqualTo((true, true, false)));
+        var (place, menu) = (shell.BoundsInWindow(download), shell.BoundsInWindow(shell.Get<Button>("WideMenu")));
+
+        dislike.RaiseEvent(new(Button.ClickEvent));
+        ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 2);
+        shell.Pump();
+        Assert.That((await shell.Recommendations!.Reactions.GivenAsync(-1))?.Reaction, Is.EqualTo(Core.Recommendations.Control.TasteReaction.LessLike));
+        Assert.That((dislike.IsVisible, download.IsVisible, heart.IsVisible), Is.EqualTo((false, false, true)));
+        Assert.That(shell.BoundsInWindow(heart).Center.X, Is.EqualTo(place.Center.X).Within(1));
+        Assert.That(shell.BoundsInWindow(shell.Get<Button>("WideMenu")), Is.EqualTo(menu));
     }
 
     [AvaloniaTest]

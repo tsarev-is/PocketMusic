@@ -82,8 +82,7 @@ public sealed class MiniPlayerView : Border
             Name = "MiniOpen",
             Haptics = model.Haptics,
 
-            // The cover stands on the 16 dp margin of the pages above it.
-            Padding = new Thickness(16, 0, 0, 0),
+            Padding = CoverMargin,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -204,6 +203,10 @@ public sealed class MiniPlayerView : Border
             // In a wide window this is the left end of the bar: what plays, with a larger cover. The controls stand in the middle of it.
             MaxHeight = value ? MaxHeightAtLargeFont : double.PositiveInfinity;
             _cover.Width = _cover.Height = value ? CoverSize : WideCoverSize;
+            // There the press fill is a card around the cover and the name, off the edges of the window.
+            _open.Classes.Set("card", !value);
+            _open.Margin = value ? default : new Thickness(8, 8, 0, 8);
+            _open.Padding = value ? CoverMargin : new Thickness(8, 0, 12, 0);
             PointAtArtist(false);
             ShowButtons();
             UpdateTint();
@@ -379,6 +382,9 @@ public sealed class MiniPlayerView : Border
             UpdateProgress();
         }
     }
+
+    // The cover stands on the 16 dp margin of the pages above it.
+    private static readonly Thickness CoverMargin = new(16, 0, 0, 0);
 
     private const double CoverSize = 44;
     private const double WideCoverSize = 56;
