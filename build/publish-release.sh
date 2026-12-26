@@ -47,4 +47,4 @@ else
 fi
 
 gh release create "$tag" "${files[@]}" --target "$commit" --title "$title" --notes-file "$notes" --latest="$latest"
-[ -z "${GITHUB_OUTPUT:-}" ] || echo "tag=$tag" >> "$GITHUB_OUTPUT"
+[ -z "${GITHUB_OUTPUT:-}" ] || printf 'tag=%s\ndesktop=%s\n' "$tag" "$desktop" >> "$GITHUB_OUTPUT"
