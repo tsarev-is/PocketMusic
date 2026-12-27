@@ -32,12 +32,14 @@ public sealed class NetworkArchitectureTests
             // (its own tests check that); nothing on the internet can be reached through it.
             if (owner.FullName == typeof(OutboundHttpClientFactory).FullName || owner.FullName == "PocketMusic.Core.Sync.LanSockets")
                 continue;
+            // The app and its worker talk through a pair of sockets without an address: it may be wrapped there, but nothing connected or bound.
+            bool wrapsPair = owner.FullName == "PocketMusic.Android.Worker.WorkerSocket";
             bool offline = owner.Namespace.Split('.').Any(part => part is "Playback" or "Radio");
             foreach (var method in type.Methods.Where(m => m.HasBody))
             {
                 foreach (var call in method.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>())
                 {
-                    if (OpensNetwork(call) || offline && NetworkDependency(call.FullName))
+                    if (OpensNetwork(call) && !(wrapsPair && call.Name == ".ctor") || offline && NetworkDependency(call.FullName))
                         violations.Add($"{method.FullName} -> {call.FullName}");
                 }
             }
