@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net.Sockets;
 using Android.App;
 using Android.Content;
 using Android.OS;
@@ -45,7 +44,7 @@ internal sealed class AndroidWorkerLauncher(Context context, ILogger<AndroidWork
                 data.WriteFileDescriptor(there.FileDescriptor!);
                 _connection.Service.Task.Result.Transact(IBinder.FirstCallTransaction, data, null, 0);
                 logger.LogInformation($"The worker started in {(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds} ms.");
-                return new NetworkStream(new Socket(new SafeSocketHandle(here.DetachFd(), ownsHandle: true)), ownsSocket: true);
+                return WorkerSocket.Take(here);
             }
             finally
             {

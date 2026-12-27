@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using Android.App;
 using Android.Content;
 using Android.OS;
@@ -37,7 +36,7 @@ internal sealed class WorkerService : Service
             }
 
             using var parcel = data.ReadFileDescriptor()!;
-            var host = new WorkerHost(new NetworkStream(new Socket(new SafeSocketHandle(parcel.DetachFd(), ownsHandle: true)), ownsSocket: true), files);
+            var host = new WorkerHost(WorkerSocket.Take(parcel), files);
             new System.Threading.Thread(host.Run) { IsBackground = true, Name = "Worker requests" }.Start();
             return true;
         }
