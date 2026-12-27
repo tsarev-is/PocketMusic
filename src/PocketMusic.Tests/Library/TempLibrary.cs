@@ -10,6 +10,7 @@ using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
+using PocketMusic.Core.Worker;
 
 namespace PocketMusic.Tests.Library;
 
@@ -20,7 +21,7 @@ internal sealed class TempLibrary : IAsyncDisposable
 {
     public static readonly DateTimeOffset Start = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private TempLibrary(string root, ScannerOptions? options)
+    private TempLibrary(string root, ScannerOptions? options, Func<TempLibrary, IFileFacts>? facts = null)
     {
         Root = root;
         CollectionRoot = Path.Combine(root, "Music", "PocketMusic");
@@ -40,7 +41,8 @@ internal sealed class TempLibrary : IAsyncDisposable
             }
         };
         Progress = new ScanProgressReporter(Time);
-        Tags = new TagReader(Log.For<TagReader>(), new Core.Platform.LocalFileSystem());
+        Facts = facts?.Invoke(this);
+        Tags = new TagReader(Log.For<TagReader>(), new Core.Platform.LocalFileSystem(), Facts);
         Indexer = new LibraryIndexer(Writer, Storage, Events, Time);
         Thumbnails = new ThumbnailCache(Path.Combine(root, "cache", "thumbnails"), Writer, Renderer, Tags, Log.For<ThumbnailCache>(), new Core.Platform.LocalFileSystem());
         Scanner = new LibraryScanner(
@@ -77,6 +79,11 @@ internal sealed class TempLibrary : IAsyncDisposable
 
     public LibraryDatabase Database { get; }
 
+    /// <summary>
+    /// Who does the large calculations; nobody but the services themselves, unless a test sets it.
+    /// </summary>
+    public IHeavyQueries? Heavy { get; set; }
+
     public LibraryDbWriter Writer { get; }
 
     public AppStateStore AppState { get; }
@@ -86,6 +93,11 @@ internal sealed class TempLibrary : IAsyncDisposable
     public List<LibraryChange> Changes { get; } = [];
 
     public ScanProgressReporter Progress { get; }
+
+    /// <summary>
+    /// Reads the files in another process, when the library was made with one.
+    /// </summary>
+    public IFileFacts? Facts { get; }
 
     public TagReader Tags { get; }
 
@@ -107,12 +119,12 @@ internal sealed class TempLibrary : IAsyncDisposable
 
     public SearchService Search { get; }
 
-    internal static TempLibrary CreateUnmigrated(ScannerOptions? options = null) =>
-        new(Path.Combine(Path.GetTempPath(), "pocketmusic-lib-" + Guid.NewGuid().ToString("N")), options);
+    internal static TempLibrary CreateUnmigrated(ScannerOptions? options = null, Func<TempLibrary, IFileFacts>? facts = null) =>
+        new(Path.Combine(Path.GetTempPath(), "pocketmusic-lib-" + Guid.NewGuid().ToString("N")), options, facts);
 
-    public static async Task<TempLibrary> CreateAsync(bool firstRunDone = true, ScannerOptions? options = null)
+    public static async Task<TempLibrary> CreateAsync(bool firstRunDone = true, ScannerOptions? options = null, Func<TempLibrary, IFileFacts>? facts = null)
     {
-        var library = CreateUnmigrated(options);
+        var library = CreateUnmigrated(options, facts);
         await library.Writer.MigrateAsync(new MigrationRunner());
         await library.SearchIndex.EnsureAsync();
         if (firstRunDone)
@@ -166,6 +178,7 @@ internal sealed class TempLibrary : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Scanner.Dispose();
+        (Facts as IDisposable)?.Dispose();
         SearchIndex.Dispose();
         await Writer.DisposeAsync();
         // Only this library's pool: the fixtures running beside it keep theirs.

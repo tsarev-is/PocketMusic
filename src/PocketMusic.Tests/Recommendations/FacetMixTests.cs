@@ -4,18 +4,26 @@ using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Texts;
+using PocketMusic.Tests.Worker;
 
 namespace PocketMusic.Tests.Recommendations;
 
 /// <summary>
 /// The mixes by the facets of the taste: their names and numbers, the line about the change, and the way back to the rules of v1.
 /// </summary>
-public sealed class FacetMixTests
+[TestFixture(false)]
+[TestFixture(true)]
+public sealed class FacetMixTests(bool worker)
 {
+    private readonly ComparedWorker? _worker = worker ? new ComparedWorker() : null;
+
+    [OneTimeTearDown]
+    public void EndTheWorker() => _worker?.Dispose();
+
     // Twenty liked tracks of two tastes make four facets; with the tracks nobody heard yet each has enough for a mix.
-    private static async Task<(EditionRig Rig, Dictionary<string, List<long>> Tastes)> CreateAsync(bool analysed = true)
+    private async Task<(EditionRig Rig, Dictionary<string, List<long>> Tastes)> CreateAsync(bool analysed = true)
     {
-        var rig = await EditionRig.CreateAsync();
+        var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         var tastes = new Dictionary<string, List<long>>();
         foreach (var (artist, direction, style, listens) in new[] { ("Туман", 0, "Rock---Shoegaze", 4), ("Бит", 3, "Electronic---Techno", 2) })
@@ -290,7 +298,7 @@ public sealed class FacetMixTests
     public async Task RapDubstepAndClassicalThatSoundTheSameMakeMixesOfTheirOwn()
     {
         // The examples of the owner: no dubstep in the rap and no classical music in the electronic one, here with the very same vectors.
-        var rig = await EditionRig.CreateAsync();
+        var rig = await EditionRig.CreateAsync(_worker);
         await using var _ = rig;
         await rig.WarmUpAsync();
         var kinds = new Dictionary<string, List<long>>();
@@ -327,7 +335,7 @@ public sealed class FacetMixTests
     public async Task AnArtistOfTwoKindsOfMusicGivesTheTracksThatWereNotAnalysedToTheMixOfTheirKind()
     {
         // Five artists play rap and techno; of each artist twenty more tracks were not analysed, tagged rap or dubstep.
-        var rig = await EditionRig.CreateAsync();
+        var rig = await EditionRig.CreateAsync(_worker);
         await using var _ = rig;
         await rig.WarmUpAsync();
         var analysed = new Dictionary<string, List<long>>();
@@ -441,9 +449,9 @@ public sealed class FacetMixTests
     }
 
     // Four tastes of twenty tracks that the tags and the graph would put into one mix.
-    private static async Task<(EditionRig Rig, Dictionary<string, List<long>> Tastes)> CreateSmallAsync()
+    private async Task<(EditionRig Rig, Dictionary<string, List<long>> Tastes)> CreateSmallAsync()
     {
-        var rig = await EditionRig.CreateAsync();
+        var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         var tastes = new Dictionary<string, List<long>>();
         foreach (var (artist, direction, style) in new[] { ("Туман", 0, "Rock---Shoegaze"), ("Бит", 3, "Electronic---Techno"), ("Труба", 6, "Jazz---Bop"), ("Хор", 9, "Classical---Choral") })

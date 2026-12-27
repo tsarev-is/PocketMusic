@@ -519,6 +519,20 @@ public sealed class WideShellTests
         ShellHarness.PumpUntil(() => Upcoming(shell)[0] == rows[2] && Focused() == rows[1]);
         shell.Window.KeyPressQwerty(PhysicalKey.ArrowUp, RawInputModifiers.Alt);
         ShellHarness.PumpUntil(() => Upcoming(shell)[0] == rows[1] && Focused() == rows[1]);
+        // The menu under the right button leaves the focus in its row, wherever it was before.
+        RightClick(shell, Row(shell, rows[2]));
+        ShellHarness.PumpUntil(() => shell.View.IsQueueRowMenuOpen);
+        shell.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        ShellHarness.PumpUntil(() => !shell.View.IsQueueRowMenuOpen && Focused() == rows[2]);
+        Row(shell, rows[1]).GetVisualDescendants().OfType<Button>().First(button => button.Name == "QueuePlay").Focus();
+        for (var time = 0; time < 2; time++)
+        {
+            shell.Window.KeyPressQwerty(PhysicalKey.F10, RawInputModifiers.Shift);
+            ShellHarness.PumpUntil(() => shell.View.IsQueueRowMenuOpen);
+            shell.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            ShellHarness.PumpUntil(() => !shell.View.IsQueueRowMenuOpen && Focused() == rows[1]);
+        }
+
         shell.Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
         ShellHarness.PumpUntil(() => Upcoming(shell)[0] == rows[2] && Focused() == rows[2]);
 

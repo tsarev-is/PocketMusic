@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Control;
@@ -105,6 +107,34 @@ public sealed class DeviceLinkTests
         Entries = [.. tracks.Select((track, i) => new QueueEntry(i + 1, track, QueuePart.Source, i))], CurrentIndex = tracks.Length - 1, Repeat = RepeatMode.All,
         Source = new("album", "7", "Album"),
     }, position);
+
+    [Test]
+    public async Task CopiesKeptAsTwoTracksOnOneDevice_AreNotMergedOnTheOther()
+    {
+        long File(SyncSide side, string title) => side.Library.Database.Read(c => c.Scalar<long>("SELECT file_id FROM track_file WHERE track_id = @t", ("@t", side.Track(title))));
+        string Hash(SyncSide side, string title) => side.Library.Database.Read(c => c.Scalar<string>("SELECT sha256 FROM file WHERE id = @f", ("@f", File(side, title))))!;
+        string[] Kept(SyncSide side) => [.. side.Library.Database.Read(c => c.Query("SELECT subject_key FROM health_dismissal WHERE kind = 'duplicate_pair'", r => r.GetString(0)))];
+        Task AnswerAsync(string key, long at) => Guest.Library.Writer.ExecuteAsync(c =>
+            c.Execute("INSERT INTO health_dismissal (kind, subject_key, created_at) VALUES ('duplicate_pair', @k, @at)", ("@k", key), ("@at", at)));
+
+        // Answered before the hashes were known: only the numbers the files have on that device.
+        await AnswerAsync(DuplicateFinder.PairKey($"file:{File(Guest, "One")}", $"file:{File(Guest, "Two")}"), at: 1);
+        await AnswerAsync(DuplicateFinder.PairKey(Hash(Guest, "One"), Hash(Guest, "Three")), Guest.Time.GetUtcNow().ToUnixTimeMilliseconds());
+        await TalkAsync();
+
+        Assert.That(Kept(Host), Is.EqualTo(new[] { DuplicateFinder.PairKey(Hash(Host, "One"), Hash(Host, "Two")) }), "an answer of this second can still be taken back");
+        await TalkAsync();
+        Assert.That(Kept(Host), Has.Length.EqualTo(1));
+    }
+
+    [Test]
+    public void AVersionThatDoesNotTellOfCopies_IsHeardToo()
+    {
+        var word = JsonSerializer.Deserialize("{}", SyncJson.Default.SyncNews)! with { Tracks = [], Plays = [], Mixes = [], Settings = [], Podcasts = [], Episodes = [] };
+        var greeting = new SyncGreeting(0, -1, 0, 0);
+
+        Assert.DoesNotThrowAsync(() => Host.Moments.HearAsync("phone", "computer", greeting, greeting, word, ahead: 0));
+    }
 
     [Test]
     public async Task TheComputer_GoesOnWhereThePhoneStopped_AndItsOwnQueueCanComeBack()

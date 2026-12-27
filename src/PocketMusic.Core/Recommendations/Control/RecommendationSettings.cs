@@ -71,14 +71,14 @@ public enum VoiceFilter
 /// <param name="Voice">
 /// With a voice, without one, or both; it concerns only the tracks whose sound was analysed.
 /// </param>
-public sealed record RecommendationPreferences(double Novelty, IReadOnlySet<string> ExcludedVersions, IReadOnlySet<TrackLanguage> Languages,
+public sealed record RecommendationPreferences(double Novelty, HashSet<string> ExcludedVersions, HashSet<TrackLanguage> Languages,
     int? YearFrom = null, int? YearTo = null, VoiceFilter Voice = VoiceFilter.Any)
 {
     /// <summary>
     /// The settings of a new installation.
     /// </summary>
     public static RecommendationPreferences Default { get; } =
-        new(RecommendationSettings.DefaultNovelty / 100.0, new HashSet<string>(), new HashSet<TrackLanguage>());
+        new(RecommendationSettings.DefaultNovelty / 100.0, [], []);
 }
 
 /// <summary>

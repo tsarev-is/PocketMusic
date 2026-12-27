@@ -78,10 +78,11 @@ public static class DuplicateFinder
     /// </returns>
     public static string PairKey(DuplicateCopy a, DuplicateCopy b)
     {
-        var first = a.Sha256 ?? "file:" + a.FileId;
-        var second = b.Sha256 ?? "file:" + b.FileId;
-        return string.CompareOrdinal(first, second) <= 0 ? first + "|" + second : second + "|" + first;
+        return PairKey(a.Sha256 ?? "file:" + a.FileId, b.Sha256 ?? "file:" + b.FileId);
     }
+
+    internal static string PairKey(string first, string second) =>
+        string.CompareOrdinal(first, second) <= 0 ? first + "|" + second : second + "|" + first;
 
     /// <summary>
     /// The key of «Это разные треки» for two files by their library IDs, kept next to <see cref="PairKey"/>: it holds while a hash is not
@@ -117,9 +118,9 @@ public static class DuplicateFinder
     /// The connection.
     /// </param>
     /// <returns>
-    /// The groups and the sure pairs; every track is in one pair at most.
+    /// The groups and the sure pairs.
     /// </returns>
-    internal static (IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure) FindAll(SqliteConnection c) => FindAmong(c, "");
+    internal static DuplicateReport FindAll(SqliteConnection c) => FindAmong(c, "");
 
     /// <summary>
     /// Finds the groups among the tracks the owner was asked about: only these are compared, so it is cheap enough for Home.
@@ -133,7 +134,7 @@ public static class DuplicateFinder
     internal static IReadOnlyList<DuplicateGroup> FindOffered(SqliteConnection c) => c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM duplicate_offer)") == 0 ? []
         : [.. FindAmong(c, " WHERE t.id IN (SELECT track_id FROM duplicate_offer)").Groups.Where(group => group.IsQuestion)];
 
-    private static (IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure) FindAmong(SqliteConnection c, string condition)
+    private static DuplicateReport FindAmong(SqliteConnection c, string condition)
     {
         var credits = c.Query("SELECT ra.recording_id, a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE a.kind <> 'unknown' ORDER BY ra.position",
             r => (Recording: r.GetInt64(0), Name: r.GetString(1))).ToLookup(r => r.Recording, r => r.Name);
@@ -150,7 +151,7 @@ public static class DuplicateFinder
         return Group(rows, dismissed);
     }
 
-    private static (IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure) Group(List<Candidate> rows, HashSet<string> dismissed)
+    private static DuplicateReport Group(List<Candidate> rows, HashSet<string> dismissed)
     {
         rows.Sort((x, y) => x.DurationMs.CompareTo(y.DurationMs));
         var parent = Enumerable.Range(0, rows.Count).ToArray();
@@ -209,7 +210,7 @@ public static class DuplicateFinder
             .OrderBy(group => group.Copies[0].Artist, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(group => group.Copies[0].Title, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
-        return (groups, sure);
+        return new DuplicateReport(groups, sure);
     }
 
     // The pairs of one name join the pairs of one sound. What is sure among them is returned.

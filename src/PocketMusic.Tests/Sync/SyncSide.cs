@@ -200,9 +200,21 @@ internal sealed class SyncSide : IAsyncDisposable
         return side;
     }
 
+    /// <summary>
+    /// Cancelled when the system ends the job around a sync.
+    /// </summary>
+    public CancellationTokenSource SystemStop { get; set; } = new();
+
+    private sealed class Keeper(SyncSide side) : ISyncKeeper
+    {
+        public string DeviceName => side.Name;
+
+        public Task RunAsync(Func<CancellationToken, Task> work) => work(side.SystemStop.Token);
+    }
+
     private DeviceSync Create()
     {
-        var device = new DeviceSync(Synced, Moments, new(Settings), Secrets, Safety.Directories, new PlainSyncKeeper(Name), Time, Library.Log.For<DeviceSync>())
+        var device = new DeviceSync(Synced, Moments, new(Settings), Secrets, Safety.Directories, new Keeper(this), Time, Library.Log.For<DeviceSync>())
         {
             Ports = [0], SearchTime = TimeSpan.FromSeconds(2), Addresses = () => IsOnline ? [IPAddress.Loopback] : [], Wrap = stream => Wrap?.Invoke(stream) ?? stream,
         };

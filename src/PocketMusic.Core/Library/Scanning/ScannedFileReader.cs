@@ -103,7 +103,7 @@ internal sealed class ScannedFileReader(IPublishFileSystem files, TagReader read
     {
         try
         {
-            return files.ComputeSha256(path);
+            return reader.Hash(files, path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

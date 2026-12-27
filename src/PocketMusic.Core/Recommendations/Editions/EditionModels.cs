@@ -207,40 +207,40 @@ internal sealed record DraftRow(ExposureEntry Entry, long RecordingId, ReleaseOf
 /// </param>
 internal sealed record EditionDraft(EditionList List, int Slot, DateOnly Day, IReadOnlyList<DraftRow> Rows)
 {
-    internal EditionHint? Hint { get; init; }
+    public EditionHint? Hint { get; init; }
 
     /// <summary>
     /// The hour of an edition of a list that comes out several times a day, otherwise the hour of the list.
     /// </summary>
-    internal int Hour { get; init; } = List.Hour;
+    public int Hour { get; init; } = List.Hour;
 
     internal DateTime At => Day.ToDateTime(new TimeOnly(Hour, 0));
 
-    internal string? Subtitle { get; init; }
+    public string? Subtitle { get; init; }
 
-    internal IReadOnlyList<long> Artists { get; init; } = [];
+    public IReadOnlyList<long> Artists { get; init; } = [];
 
-    internal bool ColdStart { get; init; }
+    public bool ColdStart { get; init; }
 
     /// <summary>
     /// The facet of the taste a mix is made of: the version of the models and the middle.
     /// </summary>
-    internal (string Model, float[] Center)? Facet { get; init; }
+    public (string Model, float[] Center)? Facet { get; init; }
 
     /// <summary>
     /// The kind of music a mix keeps to, or <see langword="null"/> for the other lists.
     /// </summary>
-    internal GenreFamily? Family { get; init; }
+    public GenreFamily? Family { get; init; }
 
     /// <summary>
     /// The mixes are made by the sound for the first time.
     /// </summary>
-    internal bool FirstBySound { get; init; }
+    public bool FirstBySound { get; init; }
 
     /// <summary>
     /// The data it needs of this day did not arrive: it may be made again until it is out.
     /// </summary>
-    internal bool Provisional { get; init; }
+    public bool Provisional { get; init; }
 }
 
 /// <summary>

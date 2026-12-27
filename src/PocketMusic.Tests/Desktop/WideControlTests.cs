@@ -199,6 +199,51 @@ public sealed class WideControlTests
     }
 
     [AvaloniaTest]
+    public void TheButtonsOfAPageOpenedInANarrowWindow_StandSideBySide_WhenItIsMadeWide()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        var heading = new HeadingWithButtons();
+        Show(new ScrollViewer { Content = new StackPanel { Children = { heading } } }, 400);
+        _window!.Width = 1200;
+        Pump();
+
+        var (play, shuffle) = ((Button)heading.Playback.Children[0], (Button)heading.Playback.Children[1]);
+        foreach (var button in new[] { play, shuffle })
+        {
+            var label = button.GetVisualDescendants().OfType<TextBlock>().Last();
+            Assert.That(button.Bounds.Width, Is.GreaterThan(44 + label.Bounds.Width), label.Text);
+        }
+
+        Assert.That(shuffle.Bounds.X, Is.EqualTo(play.Bounds.Right + 8).Within(1));
+        var end = shuffle.TranslatePoint(new Point(shuffle.Bounds.Width, 0), _window)!.Value.X;
+        Assert.That(heading.After.TranslatePoint(default, _window)!.Value.X, Is.GreaterThanOrEqualTo(end));
+    }
+
+    private sealed class HeadingWithButtons : PictureHeading
+    {
+        private readonly Grid _row = new() { ColumnDefinitions = new("*,Auto") };
+
+        internal HeadingWithButtons() : base(new Border { Width = 220, Height = 220 })
+        {
+            Playback = PocketMusic.Library.PlaybackButtons.Create(false, _ => { });
+            _row.Place(Playback, 0);
+            _row.Place(After, 1);
+            Details.Children.Add(_row);
+        }
+
+        internal Grid Playback { get; }
+
+        internal Button After { get; } = Ui.IconButton(Icons.Favorite, "Like", () => { });
+
+        protected override void Arrange(bool wide)
+        {
+            _row.ColumnDefinitions[0].Width = wide ? GridLength.Auto : GridLength.Star;
+            _row.HorizontalAlignment = wide ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            PocketMusic.Library.PlaybackButtons.KeepToLabels(Playback, wide);
+        }
+    }
+
+    [AvaloniaTest]
     public void ASignUnderThePointer_ChangesItsColor_AndGetsNothingBehindIt()
     {
         HostFeatures.Current = new(IsPhone: false);

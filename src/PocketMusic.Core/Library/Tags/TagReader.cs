@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using ATL;
 using PocketMusic.Core.Analysis;
+using PocketMusic.Core.Worker;
 using Microsoft.Extensions.Logging;
 
 namespace PocketMusic.Core.Library.Tags;
@@ -21,11 +22,25 @@ public sealed class TagReader
 
     private readonly Platform.IPublishFileSystem _files;
     private readonly ILogger<TagReader> _logger;
+    private readonly IFileFacts? _elsewhere;
     private long _reads;
 
-    public TagReader(ILogger<TagReader> logger, Platform.IPublishFileSystem files)
+    /// <summary>
+    /// Creates the reader.
+    /// </summary>
+    /// <param name="logger">
+    /// Logger.
+    /// </param>
+    /// <param name="files">
+    /// The file system.
+    /// </param>
+    /// <param name="elsewhere">
+    /// Reads the files instead of this process, on a system that has a worker.
+    /// </param>
+    public TagReader(ILogger<TagReader> logger, Platform.IPublishFileSystem files, IFileFacts? elsewhere = null)
     {
         _logger = logger;
+        _elsewhere = elsewhere;
         _files = files;
         OpenFile = _files.OpenRead;
         Configure();
@@ -72,6 +87,11 @@ public sealed class TagReader
     public TagSnapshot Read(string path, SniffResult sniff, bool withArtwork)
     {
         Interlocked.Increment(ref _reads);
+        if (_elsewhere is not null)
+        {
+            return _elsewhere.Read(path, sniff, withArtwork);
+        }
+
         using var stream = new WatchedStream(OpenFile(path));
         var tags = Read(stream, sniff, path, withArtwork);
 
@@ -98,6 +118,11 @@ public sealed class TagReader
     /// </returns>
     public byte[]? ReadPicture(string path, string sha256)
     {
+        if (_elsewhere is not null)
+        {
+            return _elsewhere.ReadPicture(path, sha256);
+        }
+
         try
         {
             var sniff = Sniff(path);
@@ -119,7 +144,34 @@ public sealed class TagReader
         }
     }
 
-    public SniffResult Sniff(string path) => ContainerSniffer.Sniff(path, _files.OpenRead);
+    /// <summary>
+    /// Recognises the container and codec of a file.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path of the file.
+    /// </param>
+    /// <returns>
+    /// The result, as <see cref="ContainerSniffer.Sniff(string, Func{string, Stream})"/>.
+    /// </returns>
+    public SniffResult Sniff(string path) => _elsewhere?.Sniff(path) ?? ContainerSniffer.Sniff(path, _files.OpenRead);
+
+    /// <summary>
+    /// Computes the SHA-256 of a file where its tags are read.
+    /// </summary>
+    /// <param name="files">
+    /// The file system of the caller, for a system without a worker.
+    /// </param>
+    /// <param name="path">
+    /// Absolute path of the file.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up the wait for the worker.
+    /// </param>
+    /// <returns>
+    /// The hash in lowercase hex.
+    /// </returns>
+    internal string Hash(Platform.IPublishFileSystem files, string path, CancellationToken cancellationToken = default) =>
+        _elsewhere?.Hash(path, cancellationToken) ?? files.ComputeSha256(path);
 
     private TagSnapshot Read(Stream stream, SniffResult sniff, string path, bool withArtwork)
     {
@@ -321,6 +373,11 @@ public sealed class TagReader
     /// </returns>
     public IReadOnlyDictionary<string, string> ReadLegacyFields(string path)
     {
+        if (_elsewhere is not null)
+        {
+            return _elsewhere.ReadLegacyFields(path);
+        }
+
         var sniff = Sniff(path);
         if (sniff.Container != ContainerKind.Mp3)
         {

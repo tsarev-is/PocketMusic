@@ -67,5 +67,5 @@ internal static class HealthSupport
         return ChromaprintCodec.Encode(items);
     }
 
-    internal static HealthQueries Queries(this TempLibrary library) => new(library.Database);
+    internal static HealthQueries Queries(this TempLibrary library) => new(library.Database, heavy: library.Heavy);
 }

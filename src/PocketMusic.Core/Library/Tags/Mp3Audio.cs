@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 
@@ -24,18 +25,25 @@ public static class Mp3Audio
         var (start, end) = Region(stream);
         stream.Position = start;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = new byte[81920];
-        var left = end - start;
-        while (left > 0)
+        var buffer = ArrayPool<byte>.Shared.Rent(81920);
+        try
         {
-            var read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
-            if (read == 0)
+            var left = end - start;
+            while (left > 0)
             {
-                break;
-            }
+                var read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
+                if (read == 0)
+                {
+                    break;
+                }
 
-            hash.AppendData(buffer, 0, read);
-            left -= read;
+                hash.AppendData(buffer, 0, read);
+                left -= read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
         return Convert.ToHexStringLower(hash.GetHashAndReset());

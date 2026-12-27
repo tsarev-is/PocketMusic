@@ -4,14 +4,22 @@ using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Texts;
+using PocketMusic.Tests.Worker;
 
 namespace PocketMusic.Tests.Recommendations;
 
 /// <summary>
 /// The lists that follow the sound: «Открытия недели» of M5, «Настроение недели», «Сейчас подходит» and the order of the tracks.
 /// </summary>
-public sealed class EditionSoundTests
+[TestFixture(false)]
+[TestFixture(true)]
+public sealed class EditionSoundTests(bool worker)
 {
+    private readonly ComparedWorker? _worker = worker ? new ComparedWorker() : null;
+
+    [OneTimeTearDown]
+    public void EndTheWorker() => _worker?.Dispose();
+
     private static EditionPick Pick(long id, params long[] artists) => new(new DraftRow(new ExposureEntry("library", 1, null, null, id), id), artists, null, false);
 
     private static SoundTraits Traits(double? arousal, double? bpm) => new([1], SoundSeeds.CalmMoods, 0.5, arousal, 5, bpm);
@@ -126,7 +134,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task TheSameStrangersStandInTheMorningOrInTheEveningByTheirSound()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await HabitsAsync(rig, artists: 1);
         var (calm, loud) = (new List<long>(), new List<long>());
         for (var i = 0; i < 60; i++)
@@ -153,7 +161,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task AMissedHourIsMadeEvenWhenTheNextOneIsReady()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await HabitsAsync(rig, noon: true);
         rig.At(3, 4, 8, 10);
         await rig.Service.RunDueAsync(ahead: false);
@@ -183,7 +191,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task AnHourThePhoneHasSeenInTheEastIsNotMadeAgain()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await HabitsAsync(rig);
         rig.Taste.Library.Time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("east", TimeSpan.FromHours(8), "east", "east"));
         rig.At(3, 4, 20, 10);
@@ -196,7 +204,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task ADeletedModelTakesTheSoundOutOfTheNewListsThoughTheDescriptionsStay()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         var loved = await rig.ArtistAsync("Любимый", 6, listens: 5, style: "рок");
         await rig.Taste.CalmAsync(loved);
@@ -223,7 +231,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task InTheFirstWeeksTheSoundOfAFewListensAlreadyLeads()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.Taste.CalmAsync(await rig.ArtistAsync("Любимый", 4, listens: 5));
         var calm = new List<long>();
         for (var i = 0; i < 40; i++)
@@ -252,7 +260,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task DiscoveriesSoundLikeTheLastWeeksAlsoByArtistsNobodyConnects()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         var loved = await rig.ArtistAsync("Любимый", 6, listens: 5, style: "эмбиент");
         await rig.Taste.CalmAsync(loved);
@@ -280,7 +288,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task WithHalfOfTheCollectionHeardTheOtherHalfTakesPartByTheGraphAndTheStyles()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         await rig.Taste.CalmAsync(await rig.ArtistAsync("Любимый", 6, listens: 5, style: "рок"));
         var (heard, unheard) = (new List<long>(), new List<long>());
@@ -300,7 +308,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task WithoutAModelDiscoveriesAreThoseOfTheGraphAndTheMoodSaysWhatItWaitsFor()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
         await rig.ArtistAsync("Любимый", 6, listens: 5, style: "рок");
         for (var i = 0; i < 40; i++)
@@ -320,7 +328,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task ACalmWeekGivesTwentyFiveCalmTracksAndAName()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var (calm, loud) = (new List<long>(), new List<long>());
         for (var i = 0; i < 20; i++)
         {
@@ -361,7 +369,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task AWeekWithoutAnAnalyzedListenHasNoMood()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var tracks = await rig.ArtistAsync("А", 10, listens: 1);
         await rig.Taste.CalmAsync(await rig.ArtistAsync("Б", 10));
         Assert.That(await rig.MakeAsync(EditionCatalog.WeeklyMood), Is.Null);
@@ -378,7 +386,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task AWorkdayMorningGetsWhatUsuallyPlaysThen()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var (instrumental, songs) = await HabitsAsync(rig);
 
         // Wednesday.
@@ -407,7 +415,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task TheJobOfTheHoursLeavesTheListsOfTheNightAlone()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await HabitsAsync(rig);
         rig.At(3, 4, 3, 30);
 
@@ -421,7 +429,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task ASlotWithLittleHistoryKeepsTheLastEditionOnHomeAndALateOneSaysSo()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await HabitsAsync(rig);
         rig.At(3, 4, 8, 10);
         await rig.Service.RunDueAsync(ahead: false);
@@ -444,7 +452,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task TheSlotFollowsTheTimeZoneOfThePhone()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         await HabitsAsync(rig);
         rig.At(3, 4, 8, 10);
         await rig.Service.RunDueAsync(ahead: false);
@@ -461,7 +469,7 @@ public sealed class EditionSoundTests
     [Test]
     public async Task WithoutAModelTheHoursStillKnowTheirArtists()
     {
-        await using var rig = await EditionRig.CreateAsync();
+        await using var rig = await EditionRig.CreateAsync(_worker);
         var (instrumental, _) = await HabitsAsync(rig);
         await rig.Writer.ExecuteAsync(c => c.Execute("DELETE FROM track_vec"));
         rig.At(3, 4, 8, 10);

@@ -1247,7 +1247,7 @@ public sealed class DeviceSync : IRestoreParticipant, IDisposable
             {
                 using var stop = stopped.Register(running.Cancel);
                 await WorkAsync(running, token => VisitAsync(peer, addresses, port, key, fingerprint, SyncPurpose.Library,
-                    (channel, known) => SyncAsync(channel, isHost: false, known, token), token)).ConfigureAwait(false);
+                    (channel, known) => SyncAsync(channel, isHost: false, known, token), token), stopped).ConfigureAwait(false);
             }).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -1466,7 +1466,7 @@ public sealed class DeviceSync : IRestoreParticipant, IDisposable
             Show(new(SyncPhase.Stopped) { Failure = SyncFailure.Unexpected });
     }
 
-    private async Task<SyncStatus> WorkAsync(CancellationTokenSource running, Func<CancellationToken, Task<SyncResult>> work)
+    private async Task<SyncStatus> WorkAsync(CancellationTokenSource running, Func<CancellationToken, Task<SyncResult>> work, CancellationToken stopped = default)
     {
         var device = Status.Device;
         SyncStatus end;
@@ -1478,7 +1478,9 @@ public sealed class DeviceSync : IRestoreParticipant, IDisposable
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            var failure = running.IsCancellationRequested ? SyncFailure.Cancelled : exception is SyncException known ? known.Reason : SyncFailure.Unexpected;
+            // The system stops the job when the network is gone, before the connection itself tells: nobody has cancelled anything.
+            var failure = stopped.IsCancellationRequested ? SyncFailure.Lost
+                : running.IsCancellationRequested ? SyncFailure.Cancelled : exception is SyncException known ? known.Reason : SyncFailure.Unexpected;
             end = new(SyncPhase.Stopped) { Failure = failure, Device = Status.Device ?? device };
             _logger.LogInformation($"The sync ended: {failure} ({exception.GetType().Name}).");
         }

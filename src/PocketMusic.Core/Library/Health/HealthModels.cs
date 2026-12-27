@@ -387,6 +387,17 @@ public sealed record DuplicateCopy(long TrackId, long FileId, string Title, stri
 internal sealed record SureCopy(DuplicateCopy Kept, DuplicateCopy Dropped);
 
 /// <summary>
+/// What a comparison of the library with itself finds.
+/// </summary>
+/// <param name="Groups">
+/// The groups of possible copies, each with its best copy first.
+/// </param>
+/// <param name="Sure">
+/// The pairs in them that may be merged without the owner; every track is in one pair at most.
+/// </param>
+internal sealed record DuplicateReport(IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<SureCopy> Sure);
+
+/// <summary>
 /// A group «Возможно, это одно и то же».
 /// </summary>
 /// <param name="Copies">

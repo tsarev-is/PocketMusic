@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Worker;
 
 namespace PocketMusic.Core.Library.Health;
 
@@ -15,6 +16,7 @@ public sealed class DuplicateCopies
     private readonly IPlayingTracks _playing;
     private readonly HealthSignals _signals;
     private readonly ILogger<DuplicateCopies> _logger;
+    private readonly IHeavyQueries _heavy;
     private readonly SemaphoreSlim _turn = new(1, 1);
     private string? _looked;
 
@@ -36,13 +38,17 @@ public sealed class DuplicateCopies
     /// <param name="logger">
     /// Log.
     /// </param>
-    public DuplicateCopies(LibraryDbWriter writer, DuplicateMerger merger, IPlayingTracks playing, HealthSignals signals, ILogger<DuplicateCopies> logger)
+    /// <param name="heavy">
+    /// Compares the library, or <see langword="null"/> to do it here.
+    /// </param>
+    public DuplicateCopies(LibraryDbWriter writer, DuplicateMerger merger, IPlayingTracks playing, HealthSignals signals, ILogger<DuplicateCopies> logger, IHeavyQueries? heavy = null)
     {
         _writer = writer;
         _merger = merger;
         _playing = playing;
         _signals = signals;
         _logger = logger;
+        _heavy = heavy ?? new LocalHeavyQueries(writer.Database, logger);
     }
 
     // What the last look depends on. The library is compared anew only when it changed: the comparison of the fingerprints takes seconds on a large one.
@@ -86,7 +92,7 @@ public sealed class DuplicateCopies
             while (await IsDueAsync(token).ConfigureAwait(false))
             {
                 var stamp = await _writer.Database.ReadAsync(StampOf, token).ConfigureAwait(false);
-                var (groups, sure) = await _writer.Database.ReadAsync(DuplicateFinder.FindAll, token).ConfigureAwait(false);
+                var (groups, sure) = await Task.Run(() => _heavy.FindDuplicates(token), token).ConfigureAwait(false);
                 var before = merged;
                 var waiting = new HashSet<long>();
                 foreach (var pair in sure)

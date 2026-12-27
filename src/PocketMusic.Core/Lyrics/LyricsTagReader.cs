@@ -10,7 +10,16 @@ namespace PocketMusic.Core.Lyrics;
 /// Reads only the lyrics fields of a file: SYLT/USLT in ID3, <c>LYRICS</c> in Vorbis comments, <c>©lyr</c> in MP4. An LRC text kept
 /// in an unsynchronized field counts as synchronized.
 /// </summary>
-public sealed class LyricsTagReader(ILogger<LyricsTagReader> logger, Platform.IPublishFileSystem files)
+/// <param name="logger">
+/// Logger.
+/// </param>
+/// <param name="files">
+/// The file system.
+/// </param>
+/// <param name="elsewhere">
+/// Reads the files instead of this process, on a system that has a worker.
+/// </param>
+public sealed class LyricsTagReader(ILogger<LyricsTagReader> logger, Platform.IPublishFileSystem files, Worker.IFileFacts? elsewhere = null)
 {
     /// <summary>
     /// Reads the lyrics of a file.
@@ -34,6 +43,11 @@ public sealed class LyricsTagReader(ILogger<LyricsTagReader> logger, Platform.IP
     /// </returns>
     public LyricsRead TryRead(string path)
     {
+        if (elsewhere is not null)
+        {
+            return elsewhere.ReadLyrics(path);
+        }
+
         try
         {
             using var stream = files.OpenRead(path);

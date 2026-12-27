@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
@@ -48,6 +49,9 @@ public sealed partial class SyncMoments(LibraryDbWriter writer, EditionStore edi
     private const int EntriesInQueue = 20_000;
 
     private const long ShortQueue = 1000;
+
+    private const int ApartInPart = 1000;
+    private static readonly TimeSpan AnswerStands = TimeSpan.FromMinutes(1);
 
     // How long a sync that could not write something waits before it tries again by itself.
     private static readonly TimeSpan TryAgain = TimeSpan.FromHours(6);
@@ -191,7 +195,7 @@ public sealed partial class SyncMoments(LibraryDbWriter writer, EditionStore edi
                 Mixes = mine.SharesMixes && theirs.SharesMixes ? Mixes(c, self, theirs, outside) : [],
                 Settings = [.. c.Query("SELECT s.key, a.value, s.at FROM sync_setting s LEFT JOIN app_setting a ON a.key = s.key",
                     r => new NewsSetting(r.GetString(0), r.GetStringOrNull(1), r.GetInt64(2))).Where(s => SharedSettings.Contains(s.Key))],
-                Podcasts = [.. PodcastStore.Told(c)], Episodes = episodes, EpisodesTo = episodesTo,
+                Podcasts = [.. PodcastStore.Told(c)], Episodes = episodes, EpisodesTo = episodesTo, Apart = Apart(c),
             };
             return news with { Tracks = Outside(c, outside) };
         }).ConfigureAwait(false);
@@ -446,12 +450,44 @@ public sealed partial class SyncMoments(LibraryDbWriter writer, EditionStore edi
             waits |= await MixesAsync(peer, self, theirs.Mixes, news.Mixes, isSettled).ConfigureAwait(false);
         await SettingsAsync(peer, news.Settings, Here).ConfigureAwait(false);
         await PodcastsAsync(peer, news, Here).ConfigureAwait(false);
+        await ApartAsync(news.Apart ?? []).ConfigureAwait(false);
         if (news.Playback is not { } playback || !mine.SharesPlayback)
             return new(null, 0, waits && !isSettled);
         var queue = await writer.Database.ReadAsync(c => QueueOf(c, peer, playback)).ConfigureAwait(false);
         // Some of its tracks may come with the next sync of the library: taken as a little older than it is, the whole queue is told again after that.
         var isShort = !isSettled && queue is not null && queue.Queue.Entries.Length < playback.Entries.Length;
         return new(queue, Here(playback.At) - (isShort ? ShortQueue : 0), (waits || isShort || queue is null) && !isSettled);
+    }
+
+    // Two copies the owner keeps, or has taken back from a merge: the other device must not make one of them again.
+    private string[] Apart(SqliteConnection c)
+    {
+        // The answer can be taken back while its message is on the screen.
+        var answers = c.Query("SELECT subject_key FROM health_dismissal WHERE kind = 'duplicate_pair' AND created_at <= @before ORDER BY created_at DESC LIMIT @n",
+            r => r.GetString(0), ("@before", Now - (long)AnswerStands.TotalMilliseconds), ("@n", ApartInPart));
+        return [.. answers.Select(key => key.Split('|')).Where(pair => pair.Length == 2).Select(pair => (First: HashOf(c, pair[0]), Second: HashOf(c, pair[1])))
+            .Where(pair => pair is { First: not null, Second: not null }).Select(pair => DuplicateFinder.PairKey(pair.First!, pair.Second!)).Distinct()];
+    }
+
+    private static string? HashOf(SqliteConnection c, string part) => part.StartsWith("file:", StringComparison.Ordinal)
+        ? c.Scalar<string?>("SELECT sha256 FROM file WHERE id = CAST(@id AS INTEGER)", ("@id", part[5..])) : part;
+
+    private async Task ApartAsync(string[] pairs)
+    {
+        static bool IsHash(string part) => part.Length == 64 && part.All(char.IsAsciiHexDigitLower);
+
+        var told = pairs.Take(ApartInPart).Select(pair => pair.Split('|')).Where(pair => pair.Length == 2 && pair.All(IsHash))
+            .Select(pair => DuplicateFinder.PairKey(pair[0], pair[1])).ToHashSet(StringComparer.Ordinal);
+        if (told.Count == 0)
+            return;
+        told.ExceptWith(await writer.Database.ReadAsync(c => c.Query("SELECT subject_key FROM health_dismissal WHERE kind = 'duplicate_pair'", r => r.GetString(0))).ConfigureAwait(false));
+        if (told.Count == 0)
+            return;
+        await writer.ExecuteAsync(c =>
+        {
+            foreach (var key in told)
+                c.Execute("INSERT OR IGNORE INTO health_dismissal (kind, subject_key, created_at) VALUES ('duplicate_pair', @k, @now)", ("@k", key), ("@now", Now));
+        }).ConfigureAwait(false);
     }
 
     private void Outside(SqliteConnection c, NewsTrack[] tracks)

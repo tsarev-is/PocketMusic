@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace PocketMusic.Core.Library.Tags;
 
@@ -156,11 +157,13 @@ public sealed record TagSnapshot
     /// <summary>
     /// The identifiers of the track artists as they stand in one field of the file.
     /// </summary>
+    [JsonInclude]
     internal string? ArtistMbidField { get; init; }
 
     /// <summary>
     /// The identifiers of the album artists as they stand in one field of the file.
     /// </summary>
+    [JsonInclude]
     internal string? AlbumArtistMbidField { get; init; }
 
     /// <summary>

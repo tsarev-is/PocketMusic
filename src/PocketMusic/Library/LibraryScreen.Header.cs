@@ -90,7 +90,7 @@ public sealed partial class LibraryScreen
         /// <inheritdoc />
         protected override void Arrange(bool wide)
         {
-            row.ColumnDefinitions = new(wide ? "Auto,Auto,Auto" : "*,Auto,Auto");
+            row.ColumnDefinitions[0].Width = wide ? GridLength.Auto : GridLength.Star;
             row.HorizontalAlignment = wide ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
             row.Margin = new(0, wide ? 20 : 12, 0, 0);
             PlaybackButtons.KeepToLabels(Playback, wide);

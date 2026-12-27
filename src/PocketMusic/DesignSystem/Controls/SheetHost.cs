@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace PocketMusic.DesignSystem.Controls;
 
@@ -19,6 +20,7 @@ public sealed class SheetHost : Grid
     private Grid? overlay;
     private BottomSheet? sheet;
     private InputElement? invoker;
+    private InputElement? back;
     private TopLevel? top;
     private double systemInset;
     private double keyboardInset;
@@ -187,7 +189,12 @@ public sealed class SheetHost : Grid
     public void Show(BottomSheet value, InputElement? source = null)
     {
         if (IsOpen && !TryCloseTop()) return;
-        invoker = source ?? top?.FocusManager?.GetFocusedElement() as InputElement;
+        var focused = top?.FocusManager?.GetFocusedElement() as InputElement;
+        invoker = source ?? focused;
+        // A row that opens its menu takes no focus itself: it goes back to the button of the row that had it, or to its first one.
+        back = invoker is not { Focusable: false } row ? invoker
+            : focused is not null && row.IsVisualAncestorOf(focused) ? focused
+            : row.GetVisualDescendants().OfType<InputElement>().FirstOrDefault(part => part is { Focusable: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
         sheet = value;
         if (Floats)
         {
@@ -257,7 +264,7 @@ public sealed class SheetHost : Grid
         background.IsHitTestVisible = true;
         AutomationProperties.SetAccessibilityView(background, AccessibilityView.Default);
         UpdateAccessibleChildren();
-        invoker?.Focus(); invoker = null;
+        back?.Focus(); back = null; invoker = null;
         Avalonia.Threading.DispatcherTimer.RunOnce(() =>
         {
             Children.Remove(closing);

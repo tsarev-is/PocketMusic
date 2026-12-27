@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 Names of screens and buttons are quoted as they read in the English interface.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-27
 
 ### Added
 
@@ -12,6 +12,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ### Changed
 
+- Android: the app reads your files in a process of its own during the first scan, a large import and the search for lyrics in them, so the long memory clean-ups of that work no longer stop the interface. Mixes are made and possible duplicates are searched for there too. The process ends a minute after the work.
 - Desktop: the bottom bar, the full player and the queue have no “⋮” any more. The heart, “Download” and the thumb down stay in sight, “Add to playlist” has a button of its own in the full player, and a track that waits in the queue has a cross that removes it. The whole menu is under the right button of the mouse, on the menu key and on Shift+F10. Tracks in albums, playlists and mixes keep their “⋮”.
 - Desktop: in the queue, Delete removes the focused track, and Alt with the up and down arrows moves it. The name of the track in the full player leads to its album in a narrow window too.
 - “Add to playlist” in the menu of the player opens your playlists at once. It opened another menu, where it had to be pressed again.
@@ -22,6 +23,10 @@ Names of screens and buttons are quoted as they read in the English interface.
 - “Library health” tells what it needs from you: what the card on Home asks about stands at the top under “Needs your decision”, with what to do in each line. Before, “Review” opened a report where the check of the names and covers turned green, and nothing said that a pair of copies or the edition of an album still waited for a choice.
 - The card on Home goes away as soon as nothing is left to decide. It could stay until the next look in the background when the songs were no longer copies of each other, and it asked about copies that the app joins by itself after the song has played.
 - “Possible duplicates” shows the copies that need a decision first. A song that is on an album and on a collection as well stands apart under “Fine to keep as they are”.
+- Two copies of a song that you keep as different tracks, or bring back with “Revert”, stay two on the paired device as well. It could make one of them again and move the copy to the trash on both.
+- The phone says that the connection was lost when Wi-Fi goes away in the middle of a sync. It said that the sync was cancelled.
+- Desktop: “Play” and “Shuffle” of an album stand side by side after a narrow window is made wide. They lay one over the other, without their labels.
+- Desktop, Windows: removing the client after an update leaves no file of the former version in its folder.
 
 ## [1.0.0] - 2026-12-26
 

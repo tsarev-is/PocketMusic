@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
@@ -289,9 +290,22 @@ public static class ContainerSniffer
 
     private static SniffResult? SniffMpegFrames(Stream stream, long start)
     {
-        stream.Position = start;
-        var window = new byte[(int)Math.Min(SyncSearchWindow, stream.Length - start)];
-        var length = ReadAtMost(stream, window);
+        var buffer = ArrayPool<byte>.Shared.Rent(SyncSearchWindow);
+        try
+        {
+            stream.Position = start;
+            var window = buffer.AsSpan(0, (int)Math.Min(SyncSearchWindow, stream.Length - start));
+            return SniffMpegFrames(stream, start, window[..ReadAtMost(stream, window)]);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static SniffResult? SniffMpegFrames(Stream stream, long start, ReadOnlySpan<byte> window)
+    {
+        var length = window.Length;
         for (var i = 0; i + 4 <= length; i++)
         {
             if (window[i] != 0xFF || (window[i + 1] & 0xE0) != 0xE0)
@@ -300,10 +314,10 @@ public static class ContainerSniffer
             }
 
             var layer = (window[i + 1] >> 1) & 3;
-            var frame = Layer3FrameLength(window.AsSpan(i));
+            var frame = Layer3FrameLength(window[i..]);
             if (frame is null)
             {
-                if (layer is 2 or 3 && i == 0 && IsPlausibleMpegHeader(window.AsSpan(i)))
+                if (layer is 2 or 3 && i == 0 && IsPlausibleMpegHeader(window[i..]))
                 {
                     return SniffResult.Rejected("MPEG audio layer " + (layer == 3 ? "I" : "II"));
                 }
@@ -319,7 +333,7 @@ public static class ContainerSniffer
                 continue;
             }
 
-            if (frameEnd == stream.Length || FollowedByFrame(stream, window, length, next, frameEnd))
+            if (frameEnd == stream.Length || FollowedByFrame(stream, window, next, frameEnd))
             {
                 return SniffResult.Ok(ContainerKind.Mp3, "mp3");
             }
@@ -328,12 +342,12 @@ public static class ContainerSniffer
         return null;
     }
 
-    private static bool FollowedByFrame(Stream stream, byte[] window, int length, int next, long frameEnd)
+    private static bool FollowedByFrame(Stream stream, ReadOnlySpan<byte> window, int next, long frameEnd)
     {
         ReadOnlySpan<byte> header;
-        if (next + 4 <= length)
+        if (next + 4 <= window.Length)
         {
-            header = window.AsSpan(next, 4);
+            header = window.Slice(next, 4);
         }
         else
         {

@@ -66,7 +66,11 @@ internal static class PlaybackButtons
     internal static void KeepToLabels(Grid playback, bool narrow)
     {
         if (playback.RowDefinitions.Count == 1)
-            playback.ColumnDefinitions = new(narrow ? "Auto,Auto" : "*,*");
+        {
+            // The columns stay and change their width: a grid that is given new ones of the same number goes on measuring them as the old.
+            foreach (var column in playback.ColumnDefinitions) column.Width = narrow ? GridLength.Auto : GridLength.Star;
+        }
+
         playback.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         foreach (var button in playback.Children)
         {
