@@ -55,6 +55,11 @@ internal sealed record EditionRules(int Count)
     internal bool LimitRepeats { get; init; } = true;
 
     /// <summary>
+    /// How many rows of the edition before may return, when whoever asks has planned it; <see langword="null"/> plans it here by the pool.
+    /// </summary>
+    internal int? Repeats { get; init; }
+
+    /// <summary>
     /// Whether a small pool gives only a part of itself, so that the next edition can differ. News do not wait.
     /// </summary>
     internal bool KeepForNext { get; init; } = true;
@@ -106,7 +111,11 @@ internal static class EditionComposer
         IReadOnlyDictionary<long, SoundTraits>? sound = null)
     {
         var (size, repeats) = (rules.Count, rules.Count);
-        if (rules.LimitRepeats)
+        if (rules.Repeats is { } planned)
+        {
+            repeats = planned;
+        }
+        else if (rules.LimitRepeats)
         {
             // What is new counts by itself: a repeat that ranks first must not use up the quota of an artist that new tracks can fill.
             var plain = rules with { LessPlayedShare = null };
@@ -116,10 +125,20 @@ internal static class EditionComposer
         }
 
         var chosen = Choose(ranked, rules, size, repeats);
+        if (rules.Repeats is not null)
+        {
+            // A planned edition is rather shorter than one with two tracks of an artist in a row.
+            while (chosen.Count > rules.Minimum && chosen.SelectMany(p => p.Artists.Distinct()).CountBy(id => id).Where(c => c.Value > (chosen.Count + 1) / 2)
+                .Select(c => (long?)c.Key).FirstOrDefault() is { } most)
+            {
+                chosen.RemoveAt(chosen.FindLastIndex(p => p.Artists.Contains(most)));
+            }
+        }
+
         var rows = Order(order is null ? chosen : [.. order(chosen)]);
 
         // An order may still have changed the rows; the share of repeats holds for what came out.
-        while (rules.LimitRepeats && rows.Count(r => r.Repeated) is > 0 and var repeated && repeated > Math.Floor((rows.Count >= rules.Count ? RepeatShare : SmallPoolRepeatShare) * rows.Count))
+        while (rules.LimitRepeats && rows.Count(r => r.Repeated) is > 0 and var repeated && repeated > (rules.Repeats ?? Math.Floor((rows.Count >= rules.Count ? RepeatShare : SmallPoolRepeatShare) * rows.Count)))
         {
             rows.RemoveAt(LastRepeated(rows, rules));
             rows = Order(rows);

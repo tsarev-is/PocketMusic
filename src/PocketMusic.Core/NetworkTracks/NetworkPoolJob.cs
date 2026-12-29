@@ -462,11 +462,8 @@ public sealed class NetworkPoolJob
         var all = new Dictionary<string, double>(taste, StringComparer.Ordinal);
         var next = today.AddDays(1);
 
-        // A mix made before the families no longer stands for its number once a mix has one, as on Home. Until then it keeps to the family most of its
-        // artists play, none when they play several: no kind of music comes into it by default.
-        var last = EditionData.LastMixes(connection, next);
-        var aware = last.Values.Any(m => m.Family is not null);
-        var mixes = last.Where(m => m.Value.Family is not null || !aware).OrderBy(m => m.Key)
+        // A mix made before the families keeps to the family most of its artists play, none when they play several: no kind of music comes into it by default.
+        var mixes = EditionData.LastMixes(connection, next).OrderBy(m => m.Key)
             .Select(m => (Slot: m.Key, Artists: m.Value.Artists.Where(data.Nodes.ContainsKey).ToArray(), m.Value.Family)).Where(m => m.Artists.Length > 0)
             .Select(m => (m.Slot, m.Artists, Family: m.Family ?? GenreFamilies.OfArtists(m.Artists.Select(id => data.Nodes[id]), kinds))).ToList();
         var shares = mixes.Count == 0 ? new Dictionary<long, double[]>()
@@ -509,7 +506,7 @@ public sealed class NetworkPoolJob
 
         var total = kept.Sum(p => p.Size);
         return ([.. kept.Select(p => new Part(p.Seeds, (1 - WholeShare) * (EqualShare / kept.Count + (total > 0 ? (1 - EqualShare) * p.Size / total : EqualShare / kept.Count)), p.Mix,
-                FormattableString.Invariant($"mix{mixes[p.Mix].Slot}"))),
+                FormattableString.Invariant($"{mixes[p.Mix].Family}{mixes.Take(p.Mix).Count(m => m.Family == mixes[p.Mix].Family) + 1}"))),
             new Part(all, WholeShare, null, RadioPart)], found);
     }
 

@@ -75,30 +75,30 @@ public sealed class FacetMixTests(bool worker)
     }
 
     [Test]
-    public async Task AFacetThatStaysKeepsTheNumberOfItsMix()
+    public async Task TheMixesOfTheFacetsHaveOtherTracksTheNextDay()
     {
-        var (rig, tastes) = await CreateAsync();
-        await using var _ = rig;
+        var (rig, _) = await CreateAsync();
+        await using var _1 = rig;
         await rig.Service.RunDueAsync(ahead: true);
-        var first = (await MixesAsync(rig)).ToDictionary(s => s.Slot, s => s.Subtitle!.Split(" · ")[0]);
+        var first = await TracksAsync();
 
-        // In the next days techno is listened to much more: the order of the facets changes, the numbers do not.
-        rig.At(3, 3, 12);
-        foreach (var track in tastes["Techno"].Take(20))
-        {
-            for (var i = 0; i < 6; i++)
-            {
-                await rig.Taste.ListenAsync(track, ago: TimeSpan.FromHours(6 + i));
-            }
-        }
-
+        rig.At(3, 2, 12);
         await rig.Service.RunDueAsync(ahead: true);
         var second = await MixesAsync(rig);
-        var weights = rig.Taste.Library.Read(c => FacetStore.Load(c, SoundSpace.Read(c)));
-
-        Assert.That(weights[0].Label, Is.EqualTo("Techno"));
-        Assert.That(second.ToDictionary(s => s.Slot, s => s.Subtitle!.Split(" · ")[0]), Is.EqualTo(first));
+        Assert.That(second, Is.Not.Empty);
+        Assert.That(await TracksAsync(), Is.Not.Empty.And.None.Matches<long>(first.Contains));
         Assert.That(second.Select(s => s.FirstBySound), Is.All.False, "only the first ones say it");
+
+        async Task<HashSet<long>> TracksAsync()
+        {
+            var tracks = new HashSet<long>();
+            foreach (var state in await MixesAsync(rig))
+            {
+                tracks.UnionWith(EditionRig.Tracks(await rig.Store.OpenAsync(state.IssueId!.Value)));
+            }
+
+            return tracks;
+        }
     }
 
     [Test]
@@ -137,13 +137,18 @@ public sealed class FacetMixTests(bool worker)
             await rig.Taste.ListenAsync(fresh, ago: TimeSpan.FromDays(9 + i));
         }
 
-        await rig.Service.RunDueAsync(ahead: true);
-        var found = new List<string>();
-        foreach (var state in await MixesAsync(rig))
+        // A theme goes round in some days.
+        var found = new HashSet<string>();
+        for (var day = 3; day <= 7; day++)
         {
-            if (EditionRig.Tracks(await rig.Store.OpenAsync(state.IssueId!.Value)).Contains(fresh))
+            rig.At(3, day, 12);
+            await rig.Service.RunDueAsync(ahead: true);
+            foreach (var state in await MixesAsync(rig))
             {
-                found.Add(state.Subtitle!.Split(" · ")[0]);
+                if (EditionRig.Tracks(await rig.Store.OpenAsync(state.IssueId!.Value)).Contains(fresh))
+                {
+                    found.Add(state.Subtitle!.Split(" · ")[0]);
+                }
             }
         }
 
@@ -213,7 +218,7 @@ public sealed class FacetMixTests(bool worker)
     }
 
     [Test]
-    public void ASmallKindOfMusicKeepsItsMixBesideSixOfALargeOne()
+    public void EveryFacetThatCanFillAMixIsOneToChooseFrom()
     {
         // Six facets of rock fill a mix each; fifteen tracks of jazz make a short one, too few for a mix by the rules of v1.
         var centers = Enumerable.Range(0, 7).Select(i => Direction((i, 1))).ToArray();
@@ -224,55 +229,8 @@ public sealed class FacetMixTests(bool worker)
         var mixes = EditionGenerators.GatherFacets(groups, centers, [6, 5, 4, 3, 2, 1, 1]);
 
         Assert.That(mixes.Select(m => (m.Facet, m.Family)), Is.EqualTo(new[] { (0, GenreFamily.Rock), (1, GenreFamily.Rock), (2, GenreFamily.Rock), (3, GenreFamily.Rock),
-            (4, GenreFamily.Rock), (6, GenreFamily.Jazz) }), "the lightest rock gives way to the only jazz");
+            (4, GenreFamily.Rock), (5, GenreFamily.Rock), (6, GenreFamily.Jazz) }), "more than there are places: the days share them");
         Assert.That(mixes[^1].Tracks, Is.EquivalentTo(jazz));
-    }
-
-    [Test]
-    public void ASmallFacetGoesToTheNearestOfTheSixMixesAndNotToOneThatMakesNone()
-    {
-        // Six facets fill a mix; a seventh could make a short one, but six is the most; the single artist sounds nearest to the seventh.
-        var centers = Enumerable.Range(0, 7).Select(i => Direction((i, 1))).Append(Direction((6, 0.8f), (2, 0.6f))).ToArray();
-        var groups = Enumerable.Range(0, 6).Select(f => (Facet: f, Family: GenreFamily.Rock, Tracks: Candidates(100 * (f + 1), 30, i => [10 * f + i % 5]))).ToList();
-        groups.Add((6, GenreFamily.Rock, Candidates(700, 15, i => [70 + i % 3])));
-        var solo = Candidates(800, 12, _ => [99]);
-        groups.Add((7, GenreFamily.Rock, solo));
-
-        var mixes = EditionGenerators.GatherFacets(groups, centers, [6, 5, 4, 3, 2, 1, 7, 1]);
-
-        Assert.That(mixes.Select(m => m.Facet), Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5 }), "the ones that fill a mix come before the heavier short one");
-        Assert.That(mixes.Single(m => m.Tracks.Contains(solo[0])).Facet, Is.EqualTo(2), "the nearest of the six");
-
-        // The same single artist of another family, or too far from every mix of its own, stays out.
-        groups[^1] = (7, GenreFamily.Jazz, solo);
-        Assert.That(EditionGenerators.GatherFacets(groups, centers, [6, 5, 4, 3, 2, 1, 7, 1]).SelectMany(m => m.Tracks).Intersect(solo), Is.Empty);
-        centers[7] = Direction((6, 0.9f), (2, 0.44f));
-        groups[^1] = (7, GenreFamily.Rock, solo);
-        Assert.That(EditionGenerators.GatherFacets(groups, centers, [6, 5, 4, 3, 2, 1, 7, 1]).SelectMany(m => m.Tracks).Intersect(solo), Is.Empty,
-            "a cosine of 0.44 is below the same kind");
-        Assert.That(mixes.SelectMany(m => m.Tracks), Is.SupersetOf(solo), "near enough to the third");
-        Assert.That(mixes.SelectMany(m => m.Tracks).Intersect(groups[6].Tracks), Is.Empty, "the seventh sounds like none of the six and stays out");
-    }
-
-    [Test]
-    public async Task AMixThatHadNoEditionKeepsItsNumberWhenItsFacetReturns()
-    {
-        var (rig, _) = await CreateAsync();
-        await using var _1 = rig;
-        float[][] centers = [TasteRig.Near(0, 0), TasteRig.Near(3, 0), TasteRig.Near(6, 0)];
-        Task PublishAsync(int day, params int[] slots) => rig.Store.PublishAsync([.. slots.Select(slot =>
-            new EditionDraft(EditionCatalog.Mix, slot, new DateOnly(2026, 3, day), []) { Facet = ("test", centers[slot - 1]), Family = GenreFamily.Rock })]);
-        await PublishAsync(1, 1, 2, 3);
-
-        // The second and the third facet made no mix on the next day; the day after they are back, in the other order.
-        rig.At(3, 2, 12);
-        await PublishAsync(2, 1);
-        var last = rig.Taste.Library.Read(c => EditionData.LastFacets(c, new DateOnly(2026, 3, 3), SoundSpace.Read(c)));
-
-        Assert.That(last.Keys, Is.EquivalentTo(new[] { 1, 2, 3 }));
-        Assert.That(EditionGenerators.FacetSlots([(centers[2], GenreFamily.Rock), (centers[0], GenreFamily.Rock), (centers[1], GenreFamily.Rock)], last), Is.EqualTo(new[] { 3, 1, 2 }));
-        Assert.That(EditionGenerators.FacetSlots([(centers[2], GenreFamily.Electronic), (centers[0], GenreFamily.Rock)], last), Is.EqualTo(new[] { 4, 1 }),
-            "a facet of another family sounds the same and still takes a number nobody had: the second and the third stand in for theirs");
     }
 
     // Tracks of one artist in a direction of their own; with listens they are liked, and twelve of them give the facet «Bop».
@@ -442,7 +400,7 @@ public sealed class FacetMixTests(bool worker)
 
         rig.At(3, 2, 12);
         await rig.Service.RunDueAsync(ahead: true);
-        var next = await rig.Store.StateAsync(EditionCatalog.Mix, first.Slot);
+        var next = (await MixesAsync(rig)).Single(s => s.Subtitle!.StartsWith("Bop", StringComparison.Ordinal));
         Assert.That(next.IssueId, Is.Not.Null.And.Not.EqualTo(first.IssueId), "before, the plan saw five new tracks and the mix did not come out");
         Assert.That(next.Day, Is.EqualTo(new DateOnly(2026, 3, 2)));
         Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(next.IssueId!.Value)), Has.Length.GreaterThanOrEqualTo(EditionGenerators.MixMinimum));
@@ -514,7 +472,7 @@ public sealed class FacetMixTests(bool worker)
                 (days.TryGetValue(label, out var list) ? list : days[label] = []).Add(day);
             }
 
-            Assert.That(await MixesAsync(rig), Has.Length.EqualTo(4), "on the day between, a mix shows its last edition");
+            Assert.That(await MixesAsync(rig), Has.Length.EqualTo(4), "on the day between, the last run stays");
         }
 
         Assert.That(days.Keys, Is.EquivalentTo(tastes.Keys));

@@ -369,8 +369,7 @@ public sealed class NetworkPoolJobTests
         var mixes = await NetworkOfMixesAsync(rig);
         Assert.That(mixes.Count(m => m.Taste == "Туман"), Is.GreaterThanOrEqualTo(2), "shoegaze and dream pop");
         Assert.That(mixes.Count(m => m.Taste == "Бит"), Is.GreaterThanOrEqualTo(1));
-        AssertOwn(mixes, shortest: 40);
-        Assert.That(mixes.Select(m => m.Network.Length), Is.All.GreaterThanOrEqualTo(8), "also in the short one: its own thirty tracks do not fill it");
+        AssertOwn(mixes);
     }
 
     [TestCase(false)]
@@ -560,12 +559,12 @@ public sealed class NetworkPoolJobTests
         return result;
     }
 
-    // At least half of the share of the new comes from the network. A small taste makes a mix a little shorter than fifty, and the share is counted over the
-    // tracks it has: eight of fifty, seven of forty-seven.
+    // At least half of the share of the new comes from the network. A small taste makes a shorter mix, and the share is counted over the tracks it has:
+    // eight of fifty, three of seventeen.
     private static int NetworkShare(int tracks) => (int)Math.Ceiling(Math.Round(tracks * RecommendationSettings.DefaultNovelty / 100.0) / 2);
 
-    // Every mix has its share of new music from the network, and all of it is of its own taste. A mix is not short either: the share of it would be small.
-    private static void AssertOwn(IEnumerable<(string Title, string Taste, int Tracks, string[] Network)> mixes, int shortest = 45)
+    // Every mix has its share of new music from the network, and all of it is of its own taste.
+    private static void AssertOwn(IEnumerable<(string Title, string Taste, int Tracks, string[] Network)> mixes, int shortest = EditionGenerators.MixMinimum)
     {
         foreach (var (title, taste, tracks, network) in mixes)
         {

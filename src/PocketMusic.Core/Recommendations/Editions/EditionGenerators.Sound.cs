@@ -56,7 +56,7 @@ internal static partial class EditionGenerators
                     new Explanation(ExplanationKind.MoodOfWeek));
             }).OrderByDescending(r => r.Score).ThenBy(r => r.Track.TrackId).ToList();
         var rules = new EditionRules(list.Size) { PerArtist = FavoritesPerArtist, LessPlayedShare = FreshMoodShare };
-        var (rows, hint) = Compose(connection, data, list, 0, EditionSchedule.VisibleFrom(list, day), ranked, rules, EditionHint.NoSoundOfWeek, r => !data.Week.ContainsKey(r.Track.RecordingId));
+        var (rows, hint) = Compose(connection, data, list, EditionSchedule.VisibleFrom(list, day), ranked, rules, EditionHint.NoSoundOfWeek, r => !data.Week.ContainsKey(r.Track.RecordingId));
         return new EditionDraft(list, 0, day, rows) { Hint = hint, Subtitle = MoodName(data, mood, rows), ColdStart = data.ColdStart };
     }
 
@@ -117,7 +117,7 @@ internal static partial class EditionGenerators
         var ranked = Place(tracks.Where(t => t.Sound is not null).ToArray(), t => 0.6 * t.Sound!.Value + 0.25 * Math.Min(1, t.Artist * 3) + 0.15 * t.Style)
             .Concat(Place(tracks.Where(t => t.Sound is null).ToArray(), t => 0.6 * Math.Min(1, t.Artist * 3) + 0.4 * t.Style))
             .OrderByDescending(r => r.Score).ThenBy(r => r.Track.TrackId).ToList();
-        return Compose(connection, data, list, 0, at, ranked, new EditionRules(list.Size) { PerArtist = FavoritesPerArtist }, EditionHint.QuietSlot);
+        return Compose(connection, data, list, at, ranked, new EditionRules(list.Size) { PerArtist = FavoritesPerArtist }, EditionHint.QuietSlot);
 
         bool IsHere(TimedListen listen) => listen.Local.Hour / step == at.Hour / step && listen.Weekend == weekend;
 

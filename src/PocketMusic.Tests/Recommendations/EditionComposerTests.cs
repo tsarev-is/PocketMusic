@@ -254,17 +254,4 @@ public sealed class EditionComposerTests
         Assert.That(rows.Select(r => r.RecordingId), Is.EquivalentTo(new long[] { 1, 2, 3, 4 }));
         Assert.That(rows.Zip(rows.Skip(1)), Has.None.Matches<(DraftRow A, DraftRow B)>(p => artists[p.A.RecordingId].Intersect(artists[p.B.RecordingId]).Any()));
     }
-
-    [Test]
-    public void AMixKeepsItsNumberWhileItsArtistsAndItsFamilyStay()
-    {
-        var last = new Dictionary<int, (HashSet<long>, GenreFamily?)> { [1] = ([1, 2, 3], GenreFamily.Rock), [3] = ([10, 11, 12, 13], GenreFamily.Rock), [4] = ([20, 21], null) };
-
-        var slots = EditionGenerators.Slots([([10, 11, 12, 14], GenreFamily.Rock), ([1, 2, 3, 4], GenreFamily.Rock), ([20, 21], GenreFamily.Rock)], last);
-        Assert.That(slots, Is.EqualTo(new[] { 3, 1, 2 }), "the third and the first stay, the new one takes the free number, also beside a mix made before the families");
-
-        // The same artists played rock in the first mix and electronic music in the second: the electronic mix keeps the second number.
-        var both = new Dictionary<int, (HashSet<long>, GenreFamily?)> { [1] = ([1, 2, 3], GenreFamily.Rock), [2] = ([1, 2, 3], GenreFamily.Electronic) };
-        Assert.That(EditionGenerators.Slots([([1, 2, 3], GenreFamily.Electronic)], both), Is.EqualTo(new[] { 2 }));
-    }
 }

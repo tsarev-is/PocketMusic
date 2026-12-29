@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 Names of screens and buttons are quoted as they read in the English interface.
 
+## [Unreleased]
+
+### Changed
+
+- The mixes of a day are made anew, all together. No mix has a track that any mix of the day before had, unless your collection of that music is too small for it, and the same music does not stand in the same place two days in a row. A mix takes about a third of your tracks of its kind, so a kind with some fifty tracks makes a mix of fifteen or so, and goes round in three days.
+- With more kinds of music than places among the “Mixes”, the ones that were not there lately get their turn.
+
+### Fixed
+
+- A mix no longer stays on Home for days with the same tracks. When a kind of music had no new mix, its card kept the old one for up to two weeks, beside the new ones.
+- Music that you play much and also skip much is back in the mixes. After enough skips, a whole kind of music could go from them.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
