@@ -61,8 +61,10 @@ public sealed partial class LibraryScreenTests
         await using var h = StartEditions(home: true);
         h.Library.Time.Advance(TimeSpan.FromHours(20));
 
-        // Mixes of fifteen tracks: a shorter one would not stand for its number once a later run has no edition of it.
-        await offers.Store.PublishAsync(Enumerable.Range(1, 6).Select(n => new EditionDraft(EditionCatalog.Mix, n, Day(2), [.. Enumerable.Range(n, 15).Select(t => Row(t))])).ToArray());
+        // Mixes of fifteen tracks: a shorter one is no mix.
+        Task MixesAsync(DateOnly day) =>
+            offers.Store.PublishAsync(Enumerable.Range(1, 6).Select(n => new EditionDraft(EditionCatalog.Mix, n, day, [.. Enumerable.Range(n, 15).Select(t => Row(t))])).ToArray());
+        await MixesAsync(Day(2));
         await PublishAsync(EditionCatalog.OnRepeat, Day(2), 1, 2);
         await PublishAsync(EditionCatalog.FavoritesMix, Day(25, 2), 3);
         await PublishAsync(EditionCatalog.Discoveries, Day(23, 2), 4);
@@ -90,7 +92,7 @@ public sealed partial class LibraryScreenTests
         Assert.That(h.Find<Shelf>("ArtistsShelf"), Is.Null);
         Assert.That(h.Home.Slot(HomeSection.Discoveries).Editions.Single().Delayed, Is.True);
         h.Library.Time.Advance(TimeSpan.FromDays(4));
-        await PublishAsync(EditionCatalog.Mix, Day(6), 4, MixRows(10));
+        await MixesAsync(Day(6));
         await PublishAsync(EditionCatalog.ReleaseRadar, Day(6), 5, 6);
         ShellHarness.PumpUntil(() => h.Home.Slot(HomeSection.Radar).State == SlotState.Data &&
             h.Home.Slot(HomeSection.ForYou).Editions.Any(s => s.Day == Day(6)));

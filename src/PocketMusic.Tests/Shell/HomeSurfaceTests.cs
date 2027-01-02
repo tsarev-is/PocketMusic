@@ -257,7 +257,7 @@ public sealed class HomeSurfaceTests
     }
 
     [Test]
-    public async Task AnEmptyFridayRadarAndAMissingMixSlotAreNotLate()
+    public async Task AnEmptyFridayRadarAndARunWithFewerMixesAreNotLate()
     {
         await using var library = await TempLibrary.CreateAsync();
         await SeedAsync(library);
@@ -278,10 +278,10 @@ public sealed class HomeSurfaceTests
             INSERT INTO generated_issue_item(issue_id,pos,track_id) VALUES {MixItems("(SELECT max(id) FROM generated_issue WHERE generator = 'mix' AND slot = 2)", [])}
             """));
         var mixes = await store.HomeAsync(EditionCatalog.Mix);
-        Assert.That(mixes.Select(m => m.Slot), Is.EqualTo(new[] { 1, 2 }));
+        Assert.That(mixes.Select(m => m.Slot), Is.EqualTo(new[] { 2 }), "a mix of an older run does not stay beside the last one");
         Assert.That(mixes.Select(m => m.Delayed), Is.All.False);
         library.Time.Advance(TimeSpan.FromDays(1));
-        Assert.That((await store.HomeAsync(EditionCatalog.Mix)).Select(m => m.Delayed), Is.EqualTo(new[] { false, true }));
+        Assert.That((await store.HomeAsync(EditionCatalog.Mix)).Select(m => m.Delayed), Is.EqualTo(new[] { true }));
         library.Time.Advance(TimeSpan.FromDays(6));
         Assert.That((await store.HomeAsync(EditionCatalog.ReleaseRadar)).Single().Delayed, Is.True, "the next Friday has no run");
     }

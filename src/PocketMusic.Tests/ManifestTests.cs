@@ -31,7 +31,7 @@ public sealed class ManifestTests
         var config = XDocument.Load(RepositoryPaths.File("src", "PocketMusic.Android", "Resources", "xml", "locales_config.xml"));
         var locales = config.Root!.Elements("locale").Select(e => e.Attribute(Android + "name")?.Value);
         Assert.That(config.Root.Name.LocalName, Is.EqualTo("locale-config"));
-        Assert.That(locales, Is.EqualTo(new[] { "en", "ru" }));
+        Assert.That(locales, Is.EquivalentTo(PocketMusic.Core.Text.UiLanguage.All));
     }
 
     [Test]

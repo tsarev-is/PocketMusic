@@ -26,7 +26,7 @@ internal static class CoreText
         var other = CoreStrings.ResourceManager.GetString(key + ".Other", culture);
         var few = CoreStrings.ResourceManager.GetString(key + ".Few", culture);
         var many = CoreStrings.ResourceManager.GetString(key + ".Many", culture);
-        return TextFormat.For(culture) == TextFormat.Russian
+        return TextFormat.For(culture).HasFewAndMany
             ? new PluralForms(one, many ?? other ?? one, few, many)
             : new PluralForms(one, other ?? one);
     }

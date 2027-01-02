@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Search.Text;
@@ -280,13 +281,13 @@ internal static class NetworkTrackTable
     internal static void LinkArtists(SqliteConnection connection)
     {
         var known = connection.Query(
-            """
-            SELECT a.id, n.name, iif(n.joined, NULL, a.mbid) FROM artist a
+            $"""
+            SELECT a.id, n.name, iif(n.joined, NULL, a.mbid), {ArtistIdentities.Of("a")} FROM artist a
             JOIN (SELECT id AS artist_id, name, 0 AS joined FROM artist UNION SELECT artist_id, name, joined_at IS NOT NULL FROM artist_name) n ON n.artist_id = a.id
             WHERE a.kind = 'normal' AND EXISTS (SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id = ra.recording_id WHERE ra.artist_id = a.id) ORDER BY a.id
-            """, r => (Id: r.GetInt64(0), Key: TextNormalizer.Normalize(r.GetString(1)), Mbid: r.GetStringOrNull(2)));
+            """, r => (Id: r.GetInt64(0), Key: TextNormalizer.Normalize(r.GetString(1)), Mbid: r.GetStringOrNull(2), Found: r.GetStringOrNull(3)));
         var byName = known.ToLookup(a => a.Key, a => (a.Id, a.Mbid), StringComparer.Ordinal);
-        var byMbid = known.Where(a => a.Mbid is not null).ToLookup(a => a.Mbid!, a => a.Id, StringComparer.Ordinal);
+        var byMbid = known.Where(a => a.Found is not null).ToLookup(a => a.Found!, a => a.Id, StringComparer.Ordinal);
         foreach (var row in connection.Query("SELECT num, name, mbid, artist_id FROM network_artist",
             r => (Num: r.GetInt64(0), Key: TextNormalizer.Normalize(r.GetString(1)), Mbid: r.GetStringOrNull(2), Artist: r.GetInt64OrNull(3))))
         {

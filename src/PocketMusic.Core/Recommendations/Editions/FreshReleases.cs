@@ -69,8 +69,8 @@ public sealed class FreshReleases
                 MetadataCache.Put(c, CacheProvider, CacheKey, string.Empty, Interval, _clock.GetUtcNow());
                 // An excluded artist is kept too: the radar leaves out what the artist made together with a known one.
                 var known = c.Query(
-                    """
-                    SELECT mbid FROM artist WHERE mbid IS NOT NULL AND kind = 'normal' UNION SELECT substr(a, 6) FROM artist_edge WHERE a LIKE 'mbid:%'
+                    $"""
+                    SELECT mbid FROM (SELECT {ArtistIdentities.Of("a")} AS mbid FROM artist a WHERE a.kind = 'normal') WHERE mbid IS NOT NULL UNION SELECT substr(a, 6) FROM artist_edge WHERE a LIKE 'mbid:%'
                     UNION SELECT substr(b, 6) FROM artist_edge WHERE b LIKE 'mbid:%'
                     UNION SELECT mbid FROM network_artist WHERE mbid IS NOT NULL AND never_at IS NOT NULL
                     """, r => r.GetString(0)).ToHashSet(StringComparer.Ordinal);

@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 Names of screens and buttons are quoted as they read in the English interface.
 
+## [1.2.0] - 2027-01-02
+
+### Added
+
+- Spanish, Portuguese, German, Turkish and Polish, beside English and Russian, on the phone and in the desktop client. The app takes the language of the system; choose another one in the Android settings of the app, or on the computer in the settings, “Appearance”, “Language”.
+- New music from the network for all your mixes, not only for a few. The app looks for artists similar to yours by their IDs in MusicBrainz, and most files have none. Now it finds the ID once a day on Wi-Fi, by the name of the artist and the title of one of their tracks: in ListenBrainz, and in MusicBrainz when ListenBrainz does not know them. History and ratings are not sent. “Similar artists and new releases” in the external services switches it off, and its description says what is sent.
+- Desktop: the computer finds similar artists by itself, as the phone does. Mixes made on the computer had no new music of their own before.
+
+### Changed
+
+- The mixes of a day are made anew, all together. No mix has a track that any mix of the day before had, unless your collection of that music is too small for it, and the same music does not stand in the same place two days in a row. A mix takes about a third of your tracks of its kind, so a kind with some fifty tracks makes a mix of fifteen or so, and goes round in three days.
+- With more kinds of music than places among the “Mixes”, the ones that were not there lately get their turn.
+
+### Fixed
+
+- A mix no longer stays on Home for days with the same tracks. When a kind of music had no new mix, its card kept the old one for up to two weeks, beside the new ones.
+- Music that you play much and also skip much is back in the mixes. After enough skips, a whole kind of music could go from them.
+- Desktop: only the open page is marked at the side. After a change of the theme or of the colors, the pages you had left were marked as well.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added

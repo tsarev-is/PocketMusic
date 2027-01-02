@@ -63,7 +63,7 @@ internal sealed record MixSubtitle(string? Style, string[] Artists)
             return null;
 
         var prefix = string.Join(", ", artists[..^1]);
-        foreach (var language in new[] { UiLanguage.English, UiLanguage.Russian })
+        foreach (var language in UiLanguage.All)
         {
             var culture = UiLanguage.Culture(language);
             var format = CoreStrings.ResourceManager.GetString("Editions.ArtistsAnd", culture)!;

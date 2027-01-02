@@ -198,15 +198,17 @@ internal static class OutboundRegistry
             uri.IdnHost is "yt3.googleusercontent.com" or "yt3.ggpht.com" && path.Length > 1)
             return OutboundProvider.YouTubeMusic;
 
-        // Similar artists: only the MusicBrainz ID of an artist goes out, and nothing follows a redirect.
+        // Similar artists: the MusicBrainz ID of an artist goes out, or the name with one track to learn the ID, and nothing follows a redirect.
         if (operation == OutboundOperation.ArtistSimilarity)
         {
             if (redirect)
                 return null;
-            if (uri.IdnHost == "labs.api.listenbrainz.org" && path == ListenBrainz.ListenBrainzClient.Path && ListenBrainz.ListenBrainzClient.IsQuery(uri.Query))
+            if (uri.IdnHost == "labs.api.listenbrainz.org" && (path == ListenBrainz.ListenBrainzClient.Path && ListenBrainz.ListenBrainzClient.IsQuery(uri.Query) ||
+                path == ListenBrainz.ListenBrainzClient.LookupPath && ListenBrainz.ListenBrainzClient.IsLookup(uri.Query)))
                 return OutboundProvider.ListenBrainz;
-            return uri.IdnHost == "musicbrainz.org" && path.Split('/') is ["", "ws", "2", "artist", var artist] && Guid.TryParseExact(artist, "D", out _) &&
-                uri.Query == MusicBrainz.MusicBrainzClient.RelationsQuery ? OutboundProvider.MusicBrainz : null;
+            return uri.IdnHost == "musicbrainz.org" && (path == "/ws/2/recording" && MusicBrainz.MusicBrainzClient.IsArtistQuery(uri.Query) ||
+                path.Split('/') is ["", "ws", "2", "artist", var artist] && Guid.TryParseExact(artist, "D", out _) &&
+                uri.Query == MusicBrainz.MusicBrainzClient.RelationsQuery) ? OutboundProvider.MusicBrainz : null;
         }
 
         // The common feed of new releases: one fixed address for everybody, filtered on the phone.

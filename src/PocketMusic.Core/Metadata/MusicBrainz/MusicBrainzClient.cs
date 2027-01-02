@@ -293,6 +293,49 @@ public sealed class MusicBrainzClient
             ?? (MusicBrainzParser.ParseArtistRelations(NoAnswer), NoAnswer);
     }
 
+    private const string ArtistQueryStart = "?query=recording%3A%22";
+    private const string ArtistQueryMiddle = "%22%20AND%20artist%3A%22";
+    private const string ArtistQueryEnd = "%22&limit=10&fmt=json";
+
+    /// <summary>
+    /// Tells whether a query is the one of <see cref="FindArtistAsync"/>: a track and its artist, nothing else.
+    /// </summary>
+    /// <param name="query">
+    /// The query of the address.
+    /// </param>
+    /// <returns>
+    /// Whether it is.
+    /// </returns>
+    internal static bool IsArtistQuery(string query) => query.StartsWith(ArtistQueryStart, StringComparison.Ordinal) && query.EndsWith(ArtistQueryEnd, StringComparison.Ordinal) &&
+        query.Length > ArtistQueryStart.Length + ArtistQueryEnd.Length &&
+        query[ArtistQueryStart.Length..^ArtistQueryEnd.Length].Split(ArtistQueryMiddle) is [{ Length: > 0 } title, { Length: > 0 } artist] &&
+        !title.Contains('&', StringComparison.Ordinal) && !artist.Contains('&', StringComparison.Ordinal);
+
+    /// <summary>
+    /// Looks for the recordings of an artist by the name and one track, to learn who the artist is. The caller keeps what it makes of the answer.
+    /// </summary>
+    /// <param name="artist">
+    /// The name of the artist.
+    /// </param>
+    /// <param name="title">
+    /// The title of the track.
+    /// </param>
+    /// <param name="intent">
+    /// The declared operation.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the request.
+    /// </param>
+    /// <returns>
+    /// The recordings, none when MusicBrainz knows nothing like it.
+    /// </returns>
+    internal async Task<IReadOnlyList<MbRecording>> FindArtistAsync(string artist, string title, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        var query = Uri.EscapeDataString("recording:" + Quote(title.Trim()) + " AND artist:" + Quote(artist.Trim()));
+        return await AskAsync(new Uri(Root + "recording?query=" + query + "&limit=10&fmt=json"), intent, MusicBrainzParser.ParseRecordingSearch, cancellationToken, intent.MayDispatch)
+            .ConfigureAwait(false) is { } found ? found.Value : [];
+    }
+
     /// <summary>
     /// The name the credits are kept under in the cache of metadata answers.
     /// </summary>

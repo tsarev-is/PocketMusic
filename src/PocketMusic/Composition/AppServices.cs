@@ -249,7 +249,7 @@ public static class AppServices
         services.AddTransient<FavoriteStateViewModel>();
 
         // Recommendations v1: the taste, the graph of artists, the ranking, the reactions and the measures. Only the
-        // graph asks the network, about MusicBrainz IDs of the library.
+        // graph asks the network, about the artists of the library by their MusicBrainz IDs, and for these by the name and one track.
         services.AddSingleton<PocketMusic.Core.Recommendations.Taste.AffinityStore>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Graph.ArtistGraphStore>();
         services.AddSingleton(sp => new PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient(

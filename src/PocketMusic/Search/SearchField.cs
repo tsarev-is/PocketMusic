@@ -305,7 +305,7 @@ public sealed class SearchField : Border
         }
         var hint = _listening ? SearchTexts.Listening : _online ? OnlineSearchTexts.Placeholder : SearchTexts.Placeholder;
         var width = Math.Max(0, _box.Bounds.Width - _box.Padding.Left - _box.Padding.Right);
-        if (!_listening && !_online && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == UiLanguage.Russian && width > 0)
+        if (!_listening && !_online && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != UiLanguage.English && width > 0)
         {
             var text = new FormattedText(hint, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                 new Typeface(_box.FontFamily, _box.FontStyle, _box.FontWeight, _box.FontStretch), _box.FontSize, Brushes.Transparent);

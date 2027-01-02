@@ -32,11 +32,11 @@ public sealed class NetworkMixTests
         Assert.That(stored, Is.All.Not.Contains("http"), "no address is stored");
     }
 
-    [TestCase(10, 5, 3)]
-    [TestCase(30, 15, 8)]
-    [TestCase(50, 25, 13)]
-    [TestCase(100, 50, 25)]
-    public async Task InTheFirstWeeksTheSliderDecidesTheSame(int slider, int fresh, int network)
+    [TestCase(10)]
+    [TestCase(30)]
+    [TestCase(50)]
+    [TestCase(100)]
+    public async Task InTheFirstWeeksTheSliderDecidesTheSame(int slider)
     {
         await using var rig = await EditionRig.CreateAsync();
         for (var i = 0; i < 12; i++)
@@ -54,8 +54,9 @@ public sealed class NetworkMixTests
 
         var mix = (await rig.MakeAsync(EditionCatalog.Mix, 1))!;
 
+        // A third of the hundred and twenty tracks and of the forty from the network.
         Assert.That((mix.Rows.Count, mix.ColdStart), Is.EqualTo((50, true)));
-        Assert.That(mix.Rows.Count(r => r.NetworkId is not null), Is.InRange(network, fresh));
+        Assert.That(mix.Rows.Count(r => r.NetworkId is not null), Is.InRange((slider + 3) / 4, slider / 2));
     }
 
     [Test]
@@ -129,10 +130,18 @@ public sealed class NetworkMixTests
             }
         }
 
-        rig.At(3, 2, 12);
-        await rig.Service.RunDueAsync(ahead: true);
+        // The better connected ones come first; the others have their turn within the week.
+        var network = new Dictionary<string, List<string>> { ["Мечта"] = [], ["Туман"] = [] };
+        for (var day = 2; day <= 5; day++)
+        {
+            rig.At(3, day, 12);
+            await rig.Service.RunDueAsync(ahead: true);
+            foreach (var (kind, artists) in await NetworkByKindAsync(rig))
+            {
+                network[kind].AddRange(artists);
+            }
+        }
 
-        var network = await NetworkByKindAsync(rig);
         Assert.That(network["Мечта"], Has.Some.StartsWith("Сильная"), "two fifths of the connection share the tracks");
         Assert.That(network["Мечта"], Has.None.StartsWith("Слабая"), "a fifth admits nothing, also within one kind of music");
         Assert.That(network["Туман"], Has.Some.StartsWith("Слабая"));
@@ -285,7 +294,7 @@ public sealed class NetworkMixTests
         await rig.WarmUpAsync();
         for (var i = 0; i < 12; i++)
         {
-            await rig.ArtistAsync("Рок " + i, i < 8 ? 10 : 6, i < 8 ? 1 : 0, "рок");
+            await rig.ArtistAsync("Рок " + i, i < 8 ? 14 : 10, i < 8 ? 1 : 0, "рок");
         }
 
         for (var i = 0; i < 20; i++)

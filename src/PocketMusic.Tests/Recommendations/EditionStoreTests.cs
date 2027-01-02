@@ -321,7 +321,7 @@ public sealed class EditionStoreTests(bool worker)
             .Where(s => !home || s.IssueId is not null).ToDictionary(s => s.Slot, s => s.IssueId);
 
     [Test]
-    public async Task OnceTheMixesHaveFamiliesTheOnesMadeBeforeNoLongerStandInAndAShortMixShowsTheLastOfItsFamily()
+    public async Task OnlyTheMixesOfTheLastRunAreShownAndThePreviousOneIsOfTheSameKindOfMusic()
     {
         await using var rig = await EditionRig.CreateAsync(_worker);
         var tracks = new List<(long Track, long Recording)>();
@@ -339,9 +339,9 @@ public sealed class EditionStoreTests(bool worker)
         }
 
         await PublishAsync(1, (1, null), (2, null), (3, null));
-        Assert.That((await ShownMixesAsync(rig, home: true)).Keys, Is.EqualTo(new[] { 1, 2, 3 }), "the mixes made before the families stand while they are all there is");
+        Assert.That((await ShownMixesAsync(rig, home: true)).Keys, Is.EqualTo(new[] { 1, 2, 3 }));
 
-        // The first night with families made two mixes; the third number of yesterday may belong to another kind of music now.
+        // The next night made two mixes: the third one of yesterday does not stand in beside them.
         rig.At(3, 2, 12);
         var first = await PublishAsync(2, (1, GenreFamily.HipHop), (2, GenreFamily.Rock));
         foreach (var home in new[] { true, false })
@@ -352,11 +352,11 @@ public sealed class EditionStoreTests(bool worker)
         Assert.That((await rig.Store.StateAsync(EditionCatalog.Mix, 3)).IssueId, Is.Null);
         Assert.That((await rig.Store.OpenAsync(first[1]))!.PreviousId, Is.Null, "yesterday's first mix was of no family");
 
-        // The next night the rap was too short: its number shows its last edition, of its own family.
+        // The rock comes first the next night and the rap is not there.
         rig.At(3, 3, 12);
-        var next = await PublishAsync(3, (2, GenreFamily.Rock));
-        Assert.That(await ShownMixesAsync(rig, home: true), Is.EqualTo(new Dictionary<int, long?> { [1] = first[1], [2] = next[2] }));
-        Assert.That((await rig.Store.OpenAsync(next[2]))!.PreviousId, Is.EqualTo(first[2]));
+        var next = await PublishAsync(3, (1, GenreFamily.Rock));
+        Assert.That(await ShownMixesAsync(rig, home: true), Is.EqualTo(new Dictionary<int, long?> { [1] = next[1] }));
+        Assert.That((await rig.Store.OpenAsync(next[1]))!.PreviousId, Is.EqualTo(first[2]), "the last rock, whatever its place was");
     }
 
     [Test]
@@ -402,7 +402,7 @@ public sealed class EditionStoreTests(bool worker)
     }
 
     [Test]
-    public async Task AMixThatFellBelowItsMinimumSinceItWasChosenLeavesTheOneBeforeIt()
+    public async Task AMixThatFellBelowItsMinimumSinceItWasChosenIsNotInTheRun()
     {
         await using var rig = await EditionRig.CreateAsync(_worker);
         var gone = await rig.Taste.NetworkTrackAsync("Ушла", "Чужой");
@@ -430,9 +430,8 @@ public sealed class EditionStoreTests(bool worker)
         // «Собрать миксы»: the first one has fourteen tracks left, the second one fifteen.
         Assert.That(await rig.Store.PublishAsync([Mix(1, rows.Take(EditionGenerators.MixMinimum)), Mix(2, rows.Take(EditionGenerators.MixMinimum + 1))], replace: true), Is.True);
         var after = await ShownMixesAsync(rig, home: false);
-        Assert.That(after[1], Is.EqualTo(before[1]).And.Not.Null);
-        Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(after[1]!.Value)), Has.Length.EqualTo(20));
-        Assert.That(rig.Count("SELECT count(*) FROM playlist WHERE id = @id", ("@id", playlist)), Is.EqualTo(1));
+        Assert.That(after.Keys, Is.EqualTo(new[] { 2 }), "the mixes of a day give way together");
+        Assert.That(rig.Count("SELECT count(*) FROM playlist WHERE id = @id", ("@id", playlist)), Is.Zero);
         Assert.That(after[2], Is.Not.EqualTo(before[2]).And.Not.Null);
         Assert.That(rig.Count("SELECT count(*) FROM generated_issue WHERE made IS NOT NULL OR remade = 0"), Is.Zero, "the day is not the run of the other device any more");
         Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(after[2]!.Value)), Has.Length.EqualTo(EditionGenerators.MixMinimum).And.None.EqualTo(gone));
@@ -481,46 +480,43 @@ public sealed class EditionStoreTests(bool worker)
     }
 
     [Test]
-    public void TheRowsOfTheLastMixOfANumberAreRepeatsOnlyForAMixOfItsFamily()
+    public async Task TheMixesOfTheLastDaysAreRememberedAsRunsWhateverTheirPlaces()
     {
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        connection.Open();
-        connection.Execute(
-            """
-            CREATE TABLE generated_issue (id INTEGER PRIMARY KEY, generator TEXT, slot INTEGER, issue_date TEXT, facet_model TEXT, family TEXT);
-            CREATE TABLE generated_issue_item (issue_id INTEGER, track_id INTEGER, recording_id INTEGER, offer_id INTEGER);
-            CREATE TABLE track (id INTEGER PRIMARY KEY, recording_id INTEGER);
-            CREATE TABLE release_offer (id INTEGER PRIMARY KEY, key TEXT);
-            INSERT INTO generated_issue VALUES (1, 'mix', 1, '2026-03-01', 'test', NULL);
-            INSERT INTO generated_issue_item VALUES (1, NULL, 7, NULL), (1, NULL, 8, NULL);
-            """);
-        var at = new DateTime(2026, 3, 2, 4, 0, 0);
+        await using var rig = await EditionRig.CreateAsync(_worker);
+        var publish = await MixesAsync(rig);
+        await publish(1, [(1, 30), (2, 15)]);
+        rig.At(3, 2, 12);
+        await publish(2, [(1, 15)]);
 
-        Assert.That(EditionData.PreviousRows(connection, EditionCatalog.Mix, 1, at, bySound: true), Is.EquivalentTo(new[] { "track:7", "track:8" }));
-        Assert.That(EditionData.PreviousRows(connection, EditionCatalog.Mix, 1, at, bySound: true, GenreFamily.Rock), Is.Empty,
-            "the mix made before the families was another one, whatever tracks it shares with the first mix of rock");
-        connection.Execute("UPDATE generated_issue SET family = 'Rock'");
-        Assert.That(EditionData.PreviousRows(connection, EditionCatalog.Mix, 1, at, bySound: true, GenreFamily.Rock), Has.Count.EqualTo(2));
-        Assert.That(EditionData.PreviousRows(connection, EditionCatalog.Mix, 1, at, bySound: true, GenreFamily.Jazz), Is.Empty);
+        var night = rig.Taste.Library.Read(c => EditionData.MixHistory(c, new DateOnly(2026, 3, 2)));
+        Assert.That(night.Runs.Select(m => (m.Day.Day, m.Slot, m.Recordings.Count)), Is.EqualTo(new[] { (1, 1, 30), (1, 2, 15) }));
+        Assert.That(night.Before, Has.Count.EqualTo(30));
+
+        var again = rig.Taste.Library.Read(c => EditionData.MixHistory(c, new DateOnly(2026, 3, 2), again: true));
+        Assert.That(again.Runs.Select(m => (m.Day.Day, m.Slot)), Is.EqualTo(new[] { (2, 1), (1, 1), (1, 2) }));
+        Assert.That(again.Before, Has.Count.EqualTo(15), "the run the owner sees is the one before");
+        Assert.That(again.Shown.Where(s => again.Before.Contains(s.Key)).Min(s => s.Value), Is.GreaterThanOrEqualTo(again.Shown.Where(s => !again.Before.Contains(s.Key)).Max(s => s.Value)));
     }
 
     [Test]
-    public async Task AMixWithoutAnEditionTodayShowsTheOneOfYesterdayAndAShortOneIsNoEdition()
+    public async Task ARunIsShownWholeUntilTheNextOneWithAMixAndAShortMixIsNone()
     {
         await using var rig = await EditionRig.CreateAsync(_worker);
         var publish = await MixesAsync(rig);
         var yesterday = await publish(1, [(1, 30), (2, 30), (3, 1)]);
 
-        // Today the second mix gathered too few tracks and has no edition; the third one was written before the rule, with one row.
+        // The third one was written before the rule, with one row. Today there is one mix, and the second one of yesterday goes.
+        Assert.That(await ShownMixesAsync(rig, home: true), Is.EqualTo(new Dictionary<int, long?> { [1] = yesterday[1], [2] = yesterday[2] }));
         rig.At(3, 2, 12);
         var today = (await publish(2, [(1, 30)]))[1];
-        var shown = new Dictionary<int, long?> { [1] = today, [2] = yesterday[2] };
+        var shown = new Dictionary<int, long?> { [1] = today };
         foreach (var home in new[] { true, false })
         {
             Assert.That(await ShownMixesAsync(rig, home), Is.EqualTo(shown), home ? "home" : "the list");
         }
 
-        Assert.That((await rig.Store.StateAsync(EditionCatalog.Mix, 2)).IssueId, Is.EqualTo(yesterday[2]));
+        var second = await rig.Store.StateAsync(EditionCatalog.Mix, 2);
+        Assert.That((second.IssueId, second.LastIssueId), Is.EqualTo(((long?)null, (long?)yesterday[2])));
         var third = await rig.Store.StateAsync(EditionCatalog.Mix, 3);
         Assert.That((third.IssueId, third.LastIssueId), Is.EqualTo(((long?)null, (long?)null)), "a mix of one row is no past edition either");
         Assert.That((await rig.Store.OpenAsync(today))!.PreviousId, Is.EqualTo(yesterday[1]));
@@ -529,14 +525,6 @@ public sealed class EditionStoreTests(bool worker)
         rig.At(3, 3, 12);
         await publish(3, []);
         Assert.That(await ShownMixesAsync(rig, home: false), Is.EqualTo(shown));
-
-        // Two weeks later the last edition of a number is no longer shown.
-        rig.At(3, 16, 12);
-        await publish(16, [(1, 30)]);
-        foreach (var home in new[] { true, false })
-        {
-            Assert.That((await ShownMixesAsync(rig, home)).Keys, Is.EqualTo(new[] { 1 }), home ? "home" : "the list");
-        }
     }
 
     [Test]
@@ -580,7 +568,7 @@ public sealed class EditionStoreTests(bool worker)
     }
 
     [Test]
-    public async Task AfterTheUpdateAShortOrAnEmptyMixOfTheLatestRunGivesWayToItsLastFullEdition()
+    public async Task ALatestRunOfShortAndEmptyMixesLeavesTheRunBeforeIt()
     {
         await using var rig = await EditionRig.CreateAsync(_worker);
         var publish = await MixesAsync(rig);

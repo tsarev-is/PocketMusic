@@ -164,4 +164,20 @@ public interface ITextFormatter
     /// «December», «декабрь», «декабря».
     /// </returns>
     string MonthName(int month, bool genitive = false);
+
+    /// <summary>
+    /// A day without its year, with a short month, for a name.
+    /// </summary>
+    /// <param name="date">
+    /// The day.
+    /// </param>
+    /// <returns>
+    /// «Jan 5», «5 янв.».
+    /// </returns>
+    string ShortDate(DateTime date);
+
+    /// <summary>
+    /// Whether the language has two plurals: the texts with a number then have <c>.Few</c> and <c>.Many</c> in place of <c>.Other</c>.
+    /// </summary>
+    bool HasFewAndMany { get; }
 }

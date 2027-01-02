@@ -4,7 +4,7 @@
         <TargetFramework>net10.0</TargetFramework>
         <IsTrimmable>true</IsTrimmable>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <!-- CoreStrings.resx holds English, the satellite CoreStrings.ru.resx Russian. -->
+        <!-- CoreStrings.resx holds English, each satellite CoreStrings.(language).resx another language. -->
         <NeutralLanguage>en</NeutralLanguage>
         <!-- The contact in the User-Agent of the requests to MusicBrainz: the address of the project, not a person. -->
         <RepositoryUrl>https://github.com/tsarev-is/PocketMusic</RepositoryUrl>

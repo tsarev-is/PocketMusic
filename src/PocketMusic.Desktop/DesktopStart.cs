@@ -14,6 +14,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Recaps;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Core.Sources.Soulseek;
@@ -38,6 +39,9 @@ internal static class DesktopStart
     // After the start the owner is using the app.
     private static readonly TimeSpan FirstStock = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan LookForCalm = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan FirstGraph = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan GraphEvery = TimeSpan.FromHours(6);
+    private static readonly TimeSpan GraphAgain = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan FirstUpdate = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan UpdatesEvery = TimeSpan.FromDays(1);
 
@@ -81,6 +85,7 @@ internal static class DesktopStart
             .ConfigureAwait(false);
         await AppStart.MeetDevicesAsync(steps, services, isComputer: true).ConfigureAwait(false);
         steps.Beside("the mixes", () => MixesAsync(services, steps));
+        steps.Beside("the similar artists", () => GraphAsync(services, steps));
         steps.Beside("the order in the collection", () => MaintainAsync(services, steps));
         if (services.GetService<AppUpdater>() is { } updater)
             steps.Beside("the updates of the app", () => UpdatesAsync(updater, steps));
@@ -136,6 +141,21 @@ internal static class DesktopStart
             // It takes no turn at the network: nothing counts the traffic here, and the order in the collection would wait for a whole portion of tracks.
             await steps.RunAsync("the stock of network tracks", async () => wait = await StockConsent.RunAsync(external,
                 stop => services.GetRequiredService<NetworkStock>().RunAsync(stop), steps.Token).ConfigureAwait(false) ?? LookForCalm).ConfigureAwait(false);
+        }
+    }
+
+    // Who is similar to the artists of the library: without it the mixes made here get no new music. Only what is missing or old is asked for, so
+    // another look on the same day asks nothing again and goes on where a busy service stopped the last one.
+    private static async Task GraphAsync(IServiceProvider services, StartSteps steps)
+    {
+        for (var wait = FirstGraph; ; )
+        {
+            await Task.Delay(wait, steps.Token).ConfigureAwait(false);
+            wait = GraphAgain;
+            if (services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
+                continue;
+            await steps.RunAsync("the similar artists", async () =>
+                wait = await services.GetRequiredService<ArtistGraphRefresh>().RunAsync(steps.Token).ConfigureAwait(false) == GraphRefreshOutcome.Done ? GraphEvery : GraphAgain).ConfigureAwait(false);
         }
     }
 

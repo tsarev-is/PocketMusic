@@ -4,7 +4,7 @@ namespace PocketMusic.Core.Text;
 
 /// <summary>
 /// The interface languages and the rule that picks one: the language chosen for the app in the system settings, otherwise the
-/// first language of the system when it is English or Russian, otherwise English.
+/// first language of the system when the interface has it, otherwise English.
 /// </summary>
 public static class UiLanguage
 {
@@ -19,6 +19,36 @@ public static class UiLanguage
     public const string Russian = "ru";
 
     /// <summary>
+    /// Spanish.
+    /// </summary>
+    public const string Spanish = "es";
+
+    /// <summary>
+    /// Portuguese, as in Brazil.
+    /// </summary>
+    public const string Portuguese = "pt";
+
+    /// <summary>
+    /// German.
+    /// </summary>
+    public const string German = "de";
+
+    /// <summary>
+    /// Turkish.
+    /// </summary>
+    public const string Turkish = "tr";
+
+    /// <summary>
+    /// Polish.
+    /// </summary>
+    public const string Polish = "pl";
+
+    /// <summary>
+    /// Every language of the interface, in the order the settings show them: English, then by their own names.
+    /// </summary>
+    public static IReadOnlyList<string> All { get; } = [English, German, Spanish, Polish, Portuguese, Turkish, Russian];
+
+    /// <summary>
     /// The interface language for the app's and the system's language lists.
     /// </summary>
     /// <param name="appLocales">
@@ -28,7 +58,7 @@ public static class UiLanguage
     /// The language tags of the system in their order.
     /// </param>
     /// <returns>
-    /// <see cref="English" /> or <see cref="Russian" />.
+    /// One of <see cref="All" />.
     /// </returns>
     public static string Resolve(IReadOnlyList<string> appLocales, IReadOnlyList<string> systemLocales)
     {
@@ -39,8 +69,8 @@ public static class UiLanguage
 
     /// <summary>
     /// Whether the system would pick another language for the app's Android resources than the interface uses: the app
-    /// follows the system and the first system language is neither English nor Russian, so Android could fall back to
-    /// Russian further down the list.
+    /// follows the system and the first system language is none of the interface, so Android could fall back to
+    /// another one further down the list.
     /// </summary>
     /// <param name="appLocales">
     /// The language tags chosen for the app.
@@ -61,30 +91,34 @@ public static class UiLanguage
     /// A tag such as <c>ru-RU</c>, <c>en_US</c> or <c>de</c>.
     /// </param>
     /// <returns>
-    /// <see cref="English" />, <see cref="Russian" /> or <see langword="null" /> for any other language.
+    /// One of <see cref="All" />, or <see langword="null" /> for any other language.
     /// </returns>
     public static string? Of(string tag)
     {
         var language = tag.Split('-', '_')[0].Trim().ToLowerInvariant();
-        return language switch
-        {
-            English => English,
-            Russian => Russian,
-            _ => null,
-        };
+        return All.Contains(language) ? language : null;
     }
 
     /// <summary>
     /// The culture of an interface language.
     /// </summary>
     /// <param name="language">
-    /// <see cref="English" /> or <see cref="Russian" />.
+    /// One of <see cref="All" />.
     /// </param>
     /// <returns>
-    /// <c>ru-RU</c> or <c>en-US</c>.
+    /// Such as <c>ru-RU</c>; <c>en-US</c> for an unknown language.
     /// </returns>
     public static CultureInfo Culture(string language) =>
-        CultureInfo.GetCultureInfo(language == Russian ? "ru-RU" : "en-US");
+        CultureInfo.GetCultureInfo(language switch
+        {
+            Russian => "ru-RU",
+            Spanish => "es-ES",
+            Portuguese => "pt-BR",
+            German => "de-DE",
+            Turkish => "tr-TR",
+            Polish => "pl-PL",
+            _ => "en-US",
+        });
 
     /// <summary>
     /// Raised after the active interface language changes.
@@ -96,7 +130,7 @@ public static class UiLanguage
     /// every thread.
     /// </summary>
     /// <param name="language">
-    /// <see cref="English" /> or <see cref="Russian" />.
+    /// One of <see cref="All" />.
     /// </param>
     public static void Apply(string language)
     {

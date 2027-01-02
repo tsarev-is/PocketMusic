@@ -193,7 +193,7 @@ public sealed class EditionGeneratorTests(bool worker)
     }
 
     [Test]
-    public async Task TwoTastesMakeTwoMixesThatKeepTheirNumbers()
+    public async Task TwoTastesMakeTwoMixesThatChangeTheirPlacesAndTheirTracks()
     {
         await using var rig = await EditionRig.CreateAsync(_worker);
         await rig.WarmUpAsync();
@@ -215,18 +215,11 @@ public sealed class EditionGeneratorTests(bool worker)
         Assert.That(today.Rows, Has.Some.Matches<EditionRow>(r => r.Artist == "электроника 4"), "also what is played less");
         Assert.That(today.Rows.Zip(today.Rows.Skip(1)), Has.None.Matches<(EditionRow A, EditionRow B)>(p => p.A.Artist == p.B.Artist));
 
-        // Electronics is loved most the next day, and still it is the second mix.
-        foreach (var track in EditionRig.Tracks(today))
-        {
-            await rig.Taste.ListenAsync(track);
-        }
-
         rig.At(3, 3, 12);
-        var tomorrow = (await rig.MakeAsync(EditionCatalog.Mix, 2))!;
+        var tomorrow = (await rig.MakeAsync(EditionCatalog.Mix, 1))!;
         Assert.That(tomorrow.Day, Is.EqualTo(new DateOnly(2026, 3, 3)));
         Assert.That(tomorrow.Rows, Is.All.Matches<EditionRow>(r => r.Artist.StartsWith("электроника", StringComparison.Ordinal)));
-        var repeated = EditionRig.Tracks(tomorrow).Intersect(EditionRig.Tracks(today)).Count();
-        Assert.That(repeated, Is.LessThanOrEqualTo(tomorrow.Rows.Count / 2));
+        Assert.That(EditionRig.Tracks(tomorrow).Intersect(EditionRig.Tracks(today)), Is.Empty);
     }
 
     [TestCase(true)]
@@ -569,7 +562,7 @@ public sealed class EditionGeneratorTests(bool worker)
         {
             for (var i = 0; i < 12; i++)
             {
-                await rig.ArtistAsync($"{style} {i}", i < 8 ? 10 : 6, i < 8 ? 1 : 0, style);
+                await rig.ArtistAsync($"{style} {i}", i < 8 ? 14 : 10, i < 8 ? 1 : 0, style);
             }
         }
 
@@ -589,15 +582,69 @@ public sealed class EditionGeneratorTests(bool worker)
 
         rig.At(3, 3, 12);
         await rig.Service.RunDueAsync(ahead: true);
+        var held = first.Values.SelectMany(EditionRig.Tracks).ToHashSet();
         for (var slot = 1; slot <= 6; slot++)
         {
             var mix = (await rig.ShownAsync(EditionCatalog.Mix, slot))!;
-            Assert.That(mix.Rows.Select(r => r.Artist.Split(' ')[0]).Distinct(), Is.EqualTo(first[slot].Rows.Select(r => r.Artist.Split(' ')[0]).Distinct()), "the number stays with the taste");
+            Assert.That(mix.Rows.Select(r => r.Artist.Split(' ')[0]).Distinct().Single(), Is.Not.EqualTo(first[slot].Rows[0].Artist.Split(' ')[0]), "another taste stands here");
             Assert.That(mix.Rows.Count(IsFamiliar), Is.InRange(mix.Rows.Count * 65 / 100, mix.Rows.Count * 75 / 100), mix.Title + " the next day");
-            Assert.That(EditionRig.Tracks(mix).Intersect(EditionRig.Tracks(first[slot])).Count(), Is.LessThanOrEqualTo(mix.Rows.Count == 50 ? 15 : mix.Rows.Count / 2));
+            Assert.That(EditionRig.Tracks(mix).Intersect(held), Is.Empty, mix.Title);
         }
 
         static bool IsFamiliar(EditionRow row) => int.Parse(row.Artist.Split(' ')[1]) < 8;
+    }
+
+    [Test]
+    public async Task SmallTastesGiveNewMixesEveryDayInOtherPlaces()
+    {
+        await using var rig = await EditionRig.CreateAsync(_worker);
+        await rig.WarmUpAsync();
+        foreach (var style in new[] { "рок", "джаз", "техно" })
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                await rig.ArtistAsync($"{style} {i}", 8, i < 4 ? 2 : 0, style);
+            }
+        }
+
+        var days = new List<Edition[]>();
+        for (var day = 2; day <= 7; day++)
+        {
+            rig.At(3, day, 12);
+            await rig.Service.RunDueAsync(ahead: true);
+            var states = await MixesAsync(rig);
+            days.Add(await Task.WhenAll(states.Select(async s => (await rig.Store.OpenAsync(s.IssueId!.Value))!)));
+            Assert.That(states.Select(s => s.Day).Distinct().Count(), Is.EqualTo(1), "all the mixes are of one run");
+        }
+
+        Assert.That(days.Select(d => d.Length), Is.All.EqualTo(3));
+        for (var i = 1; i < days.Count; i++)
+        {
+            Assert.That(days[i].SelectMany(EditionRig.Tracks).Intersect(days[i - 1].SelectMany(EditionRig.Tracks)), Is.Empty, $"day {i}");
+            Assert.That(days[i].Zip(days[i - 1]).Count(p => Taste(p.First) == Taste(p.Second)), Is.Zero, $"places of day {i}");
+        }
+
+        static string Taste(Edition mix) => mix.Rows[0].Artist.Split(' ')[0];
+    }
+
+    [Test]
+    public async Task MusicThatIsPlayedAndSkippedMuchStillHasItsMix()
+    {
+        await using var rig = await EditionRig.CreateAsync(_worker);
+        await rig.WarmUpAsync();
+        for (var i = 0; i < 6; i++)
+        {
+            await rig.ArtistAsync($"рок {i}", 8, 1, "рок");
+            foreach (var track in await rig.ArtistAsync($"рэп {i}", 8, 0, "рэп"))
+            {
+                await rig.Taste.SkipAsync(track, ago: TimeSpan.FromDays(3));
+            }
+        }
+
+        rig.At(3, 2, 12);
+        await rig.Service.RunDueAsync(ahead: true);
+
+        Assert.That((await MixesAsync(rig)).Select(s => s.Subtitle!.Split(' ')[0]), Is.EquivalentTo(new[] { "Рок", "Рэп" }));
     }
 
     // Five artists of rap, ten tracks each.

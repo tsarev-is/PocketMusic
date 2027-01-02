@@ -2541,7 +2541,7 @@
   <data name="Follow.OfferTitle" xml:space="preserve"><value>Follow the artist?</value></data>
   <data name="Follow.OfferToggle" xml:space="preserve"><value>Download new releases automatically on Wi-Fi</value></data>
   <data name="Follow.PrivacyNewReleases" xml:space="preserve"><value>Similar artists and new releases</value></data>
-  <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Once a day on Wi-Fi the app asks ListenBrainz and MusicBrainz about similar artists, and MusicBrainz also about new releases of artists you follow. Only artist IDs are sent, without history or ratings</value></data>
+  <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Once a day on Wi-Fi the app asks ListenBrainz and MusicBrainz about similar artists, and MusicBrainz also about new releases of artists you follow. Artist IDs are sent, without history or ratings. If an ID is unknown, they get the name of the artist and the title of one track</value></data>
   <data name="Follow.PrivacySubscriptionDownloads" xml:space="preserve"><value>Downloads from follows</value></data>
   <data name="Follow.PrivacySubscriptionDownloadsHint" xml:space="preserve"><value>New releases of followed artists with auto-download download on their own, only on Wi-Fi</value></data>
   <data name="Follow.RadarOnly" xml:space="preserve"><value>New Releases only</value></data>

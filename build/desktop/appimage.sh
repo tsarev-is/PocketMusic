@@ -21,7 +21,12 @@ cat > "$app/pocket-music.desktop" <<'ENTRY'
 Type=Application
 Name=Pocket Music
 Comment=Your music collection
+Comment[de]=Deine Musiksammlung
+Comment[es]=Tu colección de música
+Comment[pl]=Twoja kolekcja muzyki
+Comment[pt]=Sua coleção de música
 Comment[ru]=Ваша коллекция музыки
+Comment[tr]=Müzik koleksiyonunuz
 Exec=PocketMusic.Desktop
 Icon=pocket-music
 Categories=AudioVideo;Audio;Player;

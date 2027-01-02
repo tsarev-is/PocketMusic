@@ -111,7 +111,7 @@ No, only for Android, Linux and Windows.
 
 ### What languages does it speak?
 
-English and Russian.
+English, German, Polish, Portuguese, Russian, Spanish and Turkish.
 
 ### How do I report a bug?
 

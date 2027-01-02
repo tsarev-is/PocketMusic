@@ -27,7 +27,7 @@ public static class Loc
         var other = Strings.ResourceManager.GetString(key + ".Other", culture);
         var few = Strings.ResourceManager.GetString(key + ".Few", culture);
         var many = Strings.ResourceManager.GetString(key + ".Many", culture);
-        if (TextFormat.For(culture) == TextFormat.Russian)
+        if (TextFormat.For(culture).HasFewAndMany)
             return new PluralForms(one, many ?? other ?? one, few, many);
         return new PluralForms(one, other ?? one);
     }

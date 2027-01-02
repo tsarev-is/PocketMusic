@@ -25,7 +25,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     private const int KeptDays = 120;
 
     /// <summary>
-    /// How long editions of «Сейчас подходит» are kept, and how long a mix without an edition in the last run shows its last one.
+    /// How long editions of «Сейчас подходит» are kept, and how many days back the mixes remember what they held.
     /// </summary>
     internal const int KeptSlotDays = 14;
     private const int MaxDaysAhead = 8;
@@ -72,13 +72,13 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     }
 
     /// <summary>
-    /// The newest visible edition of each slot. A different mix can have a different publication day.
+    /// The newest visible edition of the list: of the mixes, the whole last run that has any.
     /// </summary>
     /// <param name="list">
     /// The scheduled list to read.
     /// </param>
     /// <returns>
-    /// Visible cards in slot order, or a hint when there is no edition.
+    /// Visible cards in the order of their places, or a hint when there is no edition.
     /// </returns>
     public async Task<IReadOnlyList<EditionState>> HomeAsync(EditionList list)
     {
@@ -338,7 +338,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// Cancels while waiting for the writer.
     /// </param>
     /// <param name="replace">
-    /// Whether the edition of this day gives way to the new one, unless that one is empty. A mix that was not made again stays, with its number.
+    /// Whether the edition of this day gives way to the new one, unless that one is empty. The mixes of a day give way together: they are one run.
     /// </param>
     /// <param name="published">
     /// Gets the numbers of the editions written, or <see langword="null"/>.
@@ -379,13 +379,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
                 var day = EditionSchedule.Key(list, at);
                 replaced = list == EditionCatalog.Mix ? Recordings(c, day) : null;
 
-                // The line of a day without mixes has the number 0.
-                foreach (var slot in drafts.Select(d => d.Slot).Append(0).Distinct())
-                {
-                    RemovePlaylists(c, c.Query("SELECT id, playlist_id FROM generated_issue WHERE generator = @list AND issue_date = @day AND slot = @slot AND playlist_id IS NOT NULL",
-                        r => (r.GetInt64(0), r.GetInt64(1)), ("@list", list.Generator), ("@day", day), ("@slot", slot)));
-                    c.Execute("DELETE FROM generated_issue WHERE generator = @list AND issue_date = @day AND slot = @slot", ("@list", list.Generator), ("@day", day), ("@slot", slot));
-                }
+                RemoveDay(c, list, day);
             }
             else if (HasEdition(c, list, at))
             {
@@ -406,7 +400,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
 
             if (replace)
             {
-                // Also the mixes that stay: together with the new ones they are another run than the one that came from a paired device.
+                // Another run than the one that came from a paired device.
                 c.Execute("UPDATE generated_issue SET remade = 1, made = NULL WHERE generator = @list AND issue_date = @day",
                     ("@list", list.Generator), ("@day", EditionSchedule.Key(list, at)));
             }
@@ -476,10 +470,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             var drafts = Present(c, chosen);
             if (drafts.Length < chosen.Count || !wins(c))
                 return false;
-            var former = c.Query("SELECT id, playlist_id FROM generated_issue WHERE generator = @list AND issue_date = @day", r => (Id: r.GetInt64(0), Playlist: r.GetInt64OrNull(1)),
-                ("@list", list.Generator), ("@day", day));
-            RemovePlaylists(c, former.Where(f => f.Playlist is not null).Select(f => (f.Id, f.Playlist!.Value)));
-            c.Execute("DELETE FROM generated_issue WHERE generator = @list AND issue_date = @day", ("@list", list.Generator), ("@day", day));
+            RemoveDay(c, list, day);
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
             foreach (var draft in drafts)
             {
@@ -763,6 +754,14 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             ("@list", list.Generator), ("@day", EditionSchedule.Key(list, at.AddDays(list.Every is null ? -KeptDays : -KeptSlotDays))));
     }
 
+    private static void RemoveDay(SqliteConnection connection, EditionList list, string day)
+    {
+        (string, object?)[] run = [("@list", list.Generator), ("@day", day)];
+        RemovePlaylists(connection, connection.Query("SELECT id, playlist_id FROM generated_issue WHERE generator = @list AND issue_date = @day AND playlist_id IS NOT NULL",
+            r => (r.GetInt64(0), r.GetInt64(1)), run));
+        connection.Execute("DELETE FROM generated_issue WHERE generator = @list AND issue_date = @day", run);
+    }
+
     private static void RemovePlaylists(SqliteConnection connection, IEnumerable<(long Issue, long Playlist)> editions)
     {
         foreach (var (issue, playlist) in editions)
@@ -773,18 +772,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         }
     }
 
+    // The place of a mix is of its day alone: its last edition is the one of the same kind of music that shares most of its artists.
     private static long? Previous(SqliteConnection connection, long issueId) => connection.Scalar<long?>(
         $"""
-        SELECT p.id FROM generated_issue i JOIN generated_issue p ON p.generator = i.generator AND p.slot = i.slot AND p.issue_date < i.issue_date AND p.state = 'ready'
+        SELECT p.id FROM generated_issue i JOIN generated_issue p ON p.generator = i.generator AND (p.slot > 0) = (i.slot > 0) AND p.issue_date < i.issue_date AND p.state = 'ready'
             AND p.family IS i.family AND {Counts("p")}
-        WHERE i.id = @id ORDER BY p.issue_date DESC LIMIT 1
+        WHERE i.id = @id
+        ORDER BY p.issue_date DESC, (SELECT count(*) FROM json_each(coalesce(p.artists_json, '[]')) a WHERE a.value IN (SELECT value FROM json_each(coalesce(i.artists_json, '[]')))) DESC, p.slot <> i.slot, p.slot
+        LIMIT 1
         """, ("@id", issueId));
-
-    // A mix made before the families stands for its number only until the first mix with a family is out: then its number may belong to another kind of
-    // music. A run saved ahead of its hour leaves the mixes before it on Home until then.
-    private static string OfFamily(string issue) =>
-        $"({issue}.slot = 0 OR {issue}.family IS NOT NULL OR NOT EXISTS (SELECT 1 FROM generated_issue f WHERE f.generator = {issue}.generator AND f.family IS NOT NULL "
-        + "AND (f.released = 1 OR f.visible_from <= @local)))";
 
     // A mix shorter than the shortest one, made before the rule, is no edition of its number.
     private static string Counts(string issue) =>
@@ -796,7 +792,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     private (string, object?) Moment() => ("@local", EditionSchedule.Format(Local));
 
     private long? LastReady(SqliteConnection connection, EditionList list, int slot) => connection.Scalar<long?>(
-        $"SELECT id FROM generated_issue i WHERE generator = @list AND slot = @slot AND state = 'ready' AND {Visible} AND {Counts("i")} AND {OfFamily("i")} ORDER BY issue_date DESC LIMIT 1",
+        $"SELECT id FROM generated_issue i WHERE generator = @list AND slot = @slot AND state = 'ready' AND {Visible} AND {Counts("i")} ORDER BY issue_date DESC LIMIT 1",
         [("@list", list.Generator), ("@slot", slot), Moment()]);
 
     // The visible editions of a list, each with its place among the editions of its slot.
@@ -804,7 +800,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         $"""
         WITH issues AS (
             SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, first_by_sound, artists_json, {Counts("i")} AS counts, max(issue_date) OVER () AS last_run
-            FROM generated_issue i WHERE generator = @list AND {Visible} AND {OfFamily("i")}
+            FROM generated_issue i WHERE generator = @list AND {Visible}
         ),
         visible_issues AS (
             SELECT *, state = 'ready' AND counts OR hint IS '{nameof(EditionHint.NoSoundOfWeek)}' AS eligible,
@@ -812,15 +808,16 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             FROM issues
         ),
         ranked_issues AS (
-            SELECT *, row_number() OVER (PARTITION BY slot ORDER BY eligible DESC, issue_date DESC) AS slot_rank FROM visible_issues
+            SELECT *, row_number() OVER (PARTITION BY slot ORDER BY eligible DESC, issue_date DESC) AS slot_rank,
+                max(CASE WHEN slot > 0 AND eligible AND state = 'ready' THEN issue_date END) OVER () AS last_mixes
+            FROM visible_issues
         )
         SELECT {columns} FROM ranked_issues
         """;
 
-    // A mix is shown by its last edition of at least the shortest length, of the latest run or while it is kept: on Home, on the list page
-    // and in the numbers the mixes are called by alike.
-    private static string ShownMix(EditionList list, DateTime local) =>
-        $"slot > 0 AND slot_rank = 1 AND eligible AND state = 'ready' AND (issue_date = last_run OR issue_date >= '{EditionSchedule.Key(list, local.AddDays(-KeptSlotDays))}')";
+    // The mixes shown are the ones of the last run that has any, of at least the shortest length: on Home, on the list page and in the numbers the mixes are
+    // called by alike. A mix of an older run does not stand in beside them: it would stay there for days.
+    private const string ShownMixes = "slot > 0 AND eligible AND state = 'ready' AND issue_date = last_mixes";
 
     /// <summary>
     /// Reads the numbers the mixes are called by: the slots of the mixes shown at a moment, by the rule of <see cref="HomeAsync"/>.
@@ -835,7 +832,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// The numbers.
     /// </returns>
     internal static MixNumbers ReadNumbers(SqliteConnection connection, DateTime local) => new(connection.Query(
-        $"{Ranked("slot")} WHERE {ShownMix(EditionCatalog.Mix, local)} ORDER BY slot", r => r.GetInt32(0),
+        $"{Ranked("slot")} WHERE {ShownMixes} ORDER BY slot", r => r.GetInt32(0),
         [("@list", EditionCatalog.Mix.Generator), ("@local", EditionSchedule.Format(local))]));
 
     /// <summary>
@@ -898,10 +895,10 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     private IReadOnlyList<EditionState> States(SqliteConnection connection, EditionList list, bool home = false)
     {
         var local = Local;
-        // An empty run or a run with fewer mixes still arrived on time. Home keeps the last
-        // playable card of each slot, while the list page shows the actual result of the latest run.
+        // An empty run still arrived on time. Home keeps the last playable card of a list, while the list page shows the
+        // actual result of the latest run.
         // A week without an analyzed listen has no mood: the one of an earlier week is behind «Прошлый выпуск».
-        var latest = $"slot = 0 AND {(home ? "slot_rank = 1" : "issue_date = last_run")} OR {ShownMix(list, local)}";
+        var latest = $"slot = 0 AND {(home ? "slot_rank = 1" : "issue_date = last_run")} OR {ShownMixes}";
         var rows = connection.Query(
             $"{Ranked("id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run, first_by_sound, artists_json")} WHERE {latest} ORDER BY slot",
             r => (Id: r.GetInt64(0), Slot: r.GetInt32(1), At: EditionSchedule.ParseKey(list, r.GetString(2)), Ready: r.GetString(3) == "ready", Hint: r.GetStringOrNull(4),

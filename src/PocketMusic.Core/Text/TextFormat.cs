@@ -17,8 +17,19 @@ public static class TextFormat
     /// </summary>
     public static ITextFormatter Russian { get; } = new RussianFormatter();
 
+    private static readonly Dictionary<string, ITextFormatter> s_all = new(StringComparer.Ordinal)
+    {
+        [UiLanguage.English] = English,
+        [UiLanguage.Spanish] = new LanguageFormatter(LanguageWords.Spanish),
+        [UiLanguage.Portuguese] = new LanguageFormatter(LanguageWords.Portuguese),
+        [UiLanguage.German] = new LanguageFormatter(LanguageWords.German),
+        [UiLanguage.Turkish] = new LanguageFormatter(LanguageWords.Turkish),
+        [UiLanguage.Polish] = new LanguageFormatter(LanguageWords.Polish),
+        [UiLanguage.Russian] = Russian,
+    };
+
     /// <summary>
-    /// The formatter of the current interface language: Russian for a Russian UI culture, English for every other.
+    /// The formatter of the current interface language, English for a language the interface does not have.
     /// </summary>
     public static ITextFormatter Current => For(CultureInfo.CurrentUICulture);
 
@@ -29,10 +40,10 @@ public static class TextFormat
     /// The culture.
     /// </param>
     /// <returns>
-    /// Russian for <c>ru*</c>, otherwise English.
+    /// The one of its language, otherwise English.
     /// </returns>
     public static ITextFormatter For(CultureInfo culture) =>
-        culture.TwoLetterISOLanguageName == UiLanguage.Russian ? Russian : English;
+        s_all.GetValueOrDefault(culture.TwoLetterISOLanguageName, English);
 
     /// <summary>
     /// A number in the interface language.

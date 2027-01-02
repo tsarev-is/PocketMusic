@@ -96,4 +96,10 @@ public sealed class EnglishFormatter : ITextFormatter
 
     /// <inheritdoc />
     public string MonthName(int month, bool genitive = false) => Months[month - 1];
+
+    /// <inheritdoc />
+    public string ShortDate(DateTime date) => date.ToString("MMM d", Culture);
+
+    /// <inheritdoc />
+    public bool HasFewAndMany => false;
 }

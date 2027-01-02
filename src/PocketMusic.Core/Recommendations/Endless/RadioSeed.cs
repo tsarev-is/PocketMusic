@@ -104,11 +104,11 @@ public sealed record RadioSeed(RadioSeedKind Kind, long Id = 0)
     /// Localizes a saved radio label while keeping its track, artist, album or playlist name.
     /// </summary>
     /// <param name="title">
-    /// The saved label in either interface language.
+    /// The saved label in any interface language.
     /// </param>
     public static string LocalRadioTitle(string title)
     {
-        foreach (var language in new[] { UiLanguage.English, UiLanguage.Russian })
+        foreach (var language in UiLanguage.All)
         {
             var prefix = CoreStrings.ResourceManager.GetString("Radio.Seed", UiLanguage.Culture(language)) + " · ";
             if (title.StartsWith(prefix, StringComparison.Ordinal))

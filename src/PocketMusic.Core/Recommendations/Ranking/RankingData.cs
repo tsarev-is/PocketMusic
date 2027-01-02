@@ -87,7 +87,7 @@ internal sealed class RankingData
             styleNames.TryAdd(TextNormalizer.Normalize(genre), genre);
         }
 
-        var artists = connection.Query("SELECT id, name, mbid FROM artist WHERE kind = 'normal'",
+        var artists = connection.Query($"SELECT a.id, a.name, {ArtistIdentities.Of("a")} FROM artist a WHERE a.kind = 'normal'",
             r => (Id: r.GetInt64(0), Name: r.GetString(1), Mbid: r.GetStringOrNull(2)));
         var nodes = artists.ToDictionary(a => a.Id, a => ArtistGraph.Node(a.Id, a.Mbid));
         var names = connection.Query("SELECT key, name FROM graph_artist", r => (r.GetString(0), r.GetString(1)))
