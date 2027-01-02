@@ -23,6 +23,20 @@ namespace PocketMusic.Core.Metadata.ListenBrainz;
 internal sealed record LbSimilarArtist(string Mbid, string Name, double Score);
 
 /// <summary>
+/// A recording of one artist, found by the name and the track.
+/// </summary>
+/// <param name="Artist">
+/// The credited name.
+/// </param>
+/// <param name="Title">
+/// The title of the recording.
+/// </param>
+/// <param name="ArtistMbid">
+/// The artist of MusicBrainz.
+/// </param>
+internal sealed record LbRecording(string Artist, string Title, string ArtistMbid);
+
+/// <summary>
 /// A release of the common feed.
 /// </summary>
 /// <param name="ReleaseGroup">
@@ -60,8 +74,8 @@ internal sealed class ListenBrainzBusyException(DateTimeOffset until) : Exceptio
 }
 
 /// <summary>
-/// The anonymous client of ListenBrainz. A request for similar artists holds the MusicBrainz ID of one artist and nothing else; the feed
-/// of new releases is one request without any data of the owner.
+/// The anonymous client of ListenBrainz. A request for similar artists holds the MusicBrainz ID of one artist and nothing else, a request for an unknown ID
+/// the name of the artist and one track; the feed of new releases is one request without any data of the owner.
 /// </summary>
 internal sealed partial class ListenBrainzClient(HttpClient http, MetadataCache cache, MetadataUserAgent agent, TimeProvider time,
     ILogger<ListenBrainzClient> logger)
@@ -69,6 +83,7 @@ internal sealed partial class ListenBrainzClient(HttpClient http, MetadataCache 
     internal const string CacheProvider = "lb-similar";
     internal const string LimitProvider = "lb-limit";
     internal const string Path = "/similar-artists/json";
+    internal const string LookupPath = "/acr-lookup/json";
     internal const string FreshPath = "/1/explore/fresh-releases/";
     internal const string FreshQuery = "?days=14&past=true&future=false&sort=release_date";
 
@@ -88,6 +103,17 @@ internal sealed partial class ListenBrainzClient(HttpClient http, MetadataCache 
     private bool _limitRead;
 
     internal static bool IsQuery(string query) => Query().IsMatch(query);
+
+    /// <summary>
+    /// Tells whether a query is the one of <see cref="FindArtistAsync"/>: an artist and one track, nothing else.
+    /// </summary>
+    /// <param name="query">
+    /// The query of the address.
+    /// </param>
+    /// <returns>
+    /// Whether it is.
+    /// </returns>
+    internal static bool IsLookup(string query) => Lookup().IsMatch(query);
 
     /// <summary>
     /// Asks for the artists similar to one. The caller stores the answer together with what it makes of it.
@@ -122,6 +148,65 @@ internal sealed partial class ListenBrainzClient(HttpClient http, MetadataCache 
         {
             throw new MetadataUnavailableException("The answer of ListenBrainz could not be read.", exception);
         }
+    }
+
+    /// <summary>
+    /// Looks for the recording of an artist by the name and one track, to learn who the artist is. The caller keeps what it makes of the answer.
+    /// </summary>
+    /// <param name="artist">
+    /// The name of the artist.
+    /// </param>
+    /// <param name="title">
+    /// The title of the track.
+    /// </param>
+    /// <param name="intent">
+    /// The declared operation.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the request.
+    /// </param>
+    /// <returns>
+    /// The recordings of one artist each, none when ListenBrainz knows nothing like it: a joint one does not tell whose the ID is.
+    /// </returns>
+    /// <exception cref="ListenBrainzBusyException">
+    /// The service limits the requests for longer than two minutes.
+    /// </exception>
+    /// <exception cref="MetadataUnavailableException">
+    /// The service does not answer.
+    /// </exception>
+    internal async Task<IReadOnlyList<LbRecording>> FindArtistAsync(string artist, string title, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        var json = await GetAsync($"https://labs.api.listenbrainz.org{LookupPath}?artist_credit_name={Uri.EscapeDataString(artist.Trim())}&recording_name={Uri.EscapeDataString(title.Trim())}",
+            intent, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return ParseLookup(json);
+        }
+        catch (JsonException exception)
+        {
+            throw new MetadataUnavailableException("The answer of ListenBrainz could not be read.", exception);
+        }
+    }
+
+    private static IReadOnlyList<LbRecording> ParseLookup(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new JsonException("The list of recordings is expected.");
+        }
+
+        var result = new List<LbRecording>();
+        foreach (var row in document.RootElement.EnumerateArray())
+        {
+            if (row.ValueKind == JsonValueKind.Object && Text(row, "artist_credit_name") is { Length: > 0 } artist && Text(row, "recording_name") is { Length: > 0 } title &&
+                row.TryGetProperty("artist_mbids", out var ids) && ids.ValueKind == JsonValueKind.Array && ids.GetArrayLength() == 1 && ids[0].ValueKind == JsonValueKind.String)
+            {
+                result.Add(new LbRecording(artist, title, ids[0].GetString()!));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -320,4 +405,7 @@ internal sealed partial class ListenBrainzClient(HttpClient http, MetadataCache 
 
     [GeneratedRegex(@"^\?artist_mbids=[0-9a-fA-F-]{36}&algorithm=[A-Za-z0-9_]+$")]
     private static partial Regex Query();
+
+    [GeneratedRegex(@"^\?artist_credit_name=[^&=]+&recording_name=[^&=]+$")]
+    private static partial Regex Lookup();
 }

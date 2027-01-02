@@ -203,7 +203,8 @@ internal static class OutboundRegistry
         {
             if (redirect)
                 return null;
-            if (uri.IdnHost == "labs.api.listenbrainz.org" && path == ListenBrainz.ListenBrainzClient.Path && ListenBrainz.ListenBrainzClient.IsQuery(uri.Query))
+            if (uri.IdnHost == "labs.api.listenbrainz.org" && (path == ListenBrainz.ListenBrainzClient.Path && ListenBrainz.ListenBrainzClient.IsQuery(uri.Query) ||
+                path == ListenBrainz.ListenBrainzClient.LookupPath && ListenBrainz.ListenBrainzClient.IsLookup(uri.Query)))
                 return OutboundProvider.ListenBrainz;
             return uri.IdnHost == "musicbrainz.org" && (path == "/ws/2/recording" && MusicBrainz.MusicBrainzClient.IsArtistQuery(uri.Query) ||
                 path.Split('/') is ["", "ws", "2", "artist", var artist] && Guid.TryParseExact(artist, "D", out _) &&

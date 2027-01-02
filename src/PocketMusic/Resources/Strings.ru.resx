@@ -2569,7 +2569,7 @@
   <data name="Follow.OfferTitle" xml:space="preserve"><value>Подписаться на исполнителя?</value></data>
   <data name="Follow.OfferToggle" xml:space="preserve"><value>Скачивать новые релизы автоматически по Wi-Fi</value></data>
   <data name="Follow.PrivacyNewReleases" xml:space="preserve"><value>Похожесть и новые релизы</value></data>
-  <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Раз в сутки по Wi-Fi приложение спрашивает ListenBrainz и MusicBrainz о похожих исполнителях, а MusicBrainz и о новых релизах исполнителей, на которых вы подписаны. Отправляются идентификаторы исполнителей, без истории и оценок. Если идентификатор неизвестен, MusicBrainz получает имя исполнителя и название одного его трека</value></data>
+  <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Раз в сутки по Wi-Fi приложение спрашивает ListenBrainz и MusicBrainz о похожих исполнителях, а MusicBrainz и о новых релизах исполнителей, на которых вы подписаны. Отправляются идентификаторы исполнителей, без истории и оценок. Если идентификатор неизвестен, они получают имя исполнителя и название одного его трека</value></data>
   <data name="Follow.PrivacySubscriptionDownloads" xml:space="preserve"><value>Загрузки по подпискам</value></data>
   <data name="Follow.PrivacySubscriptionDownloadsHint" xml:space="preserve"><value>Новые релизы подписок с автозагрузкой скачиваются сами, только по Wi-Fi</value></data>
   <data name="Follow.RadarOnly" xml:space="preserve"><value>Только в радаре</value></data>

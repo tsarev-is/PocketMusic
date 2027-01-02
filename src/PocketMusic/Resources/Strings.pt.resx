@@ -2353,7 +2353,7 @@
     <data name="Follow.OfferTitle" xml:space="preserve"><value>Seguir o artista?</value></data>
     <data name="Follow.OfferToggle" xml:space="preserve"><value>Baixar novos lançamentos automaticamente por Wi-Fi</value></data>
     <data name="Follow.PrivacyNewReleases" xml:space="preserve"><value>Artistas parecidos e novos lançamentos</value></data>
-    <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Uma vez por dia, por Wi-Fi, o app consulta o ListenBrainz e o MusicBrainz sobre artistas parecidos, e o MusicBrainz também sobre novos lançamentos dos artistas que você segue. São enviados os IDs dos artistas, sem histórico nem avaliações. Se um ID for desconhecido, o MusicBrainz recebe o nome do artista e o título de uma música</value></data>
+    <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Uma vez por dia, por Wi-Fi, o app consulta o ListenBrainz e o MusicBrainz sobre artistas parecidos, e o MusicBrainz também sobre novos lançamentos dos artistas que você segue. São enviados os IDs dos artistas, sem histórico nem avaliações. Se um ID for desconhecido, eles recebem o nome do artista e o título de uma música</value></data>
     <data name="Follow.PrivacySubscriptionDownloads" xml:space="preserve"><value>Downloads dos artistas seguidos</value></data>
     <data name="Follow.PrivacySubscriptionDownloadsHint" xml:space="preserve"><value>Os novos lançamentos de artistas seguidos com download automático são baixados sozinhos, só por Wi-Fi</value></data>
     <data name="Follow.RadarOnly" xml:space="preserve"><value>Só no Radar de novidades</value></data>

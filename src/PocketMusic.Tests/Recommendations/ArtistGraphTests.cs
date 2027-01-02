@@ -324,6 +324,91 @@ public sealed class ArtistGraphRefreshTests
         Assert.That(rig.Network.Requests.Count(r => IsSimilar(r.Uri)), Is.EqualTo(6), "ListenBrainz is asked about all three both times");
     }
 
+    private static bool IsLookup(Uri uri) => uri is { Host: "labs.api.listenbrainz.org", AbsolutePath: ListenBrainzClient.LookupPath };
+
+    private static string Lookup(string title, string name, params string[] ids) =>
+        $$"""[{"index":0,"artist_credit_name":"{{name}}","recording_name":"{{title}}","artist_mbids":[{{string.Join(',', ids.Select(i => $"\"{i}\""))}}]}]""";
+
+    [Test]
+    public async Task ListenBrainzTellsTheIdAndMusicBrainzIsNotAskedForIt()
+    {
+        await using var rig = await RigAsync();
+        await UnknownAsync(rig);
+        rig.Network.Json(IsLookup, Lookup("река & \\\"море\\\"", "Без Номера", Outside));
+        rig.Network.Json(IsSimilar, $$"""[{"artist_mbid":"{{Mine}}","name":"Первый","score":10}]""");
+        rig.Network.Status(u => u.Host == "musicbrainz.org", HttpStatusCode.ServiceUnavailable);
+
+        await RunAsync(rig);
+
+        Assert.That(Uri.UnescapeDataString(rig.Network.Requests.Single(r => IsLookup(r.Uri)).Uri.Query), Is.EqualTo("?artist_credit_name=Без номера&recording_name=Река & \"Море\""));
+        Assert.That(rig.Network.Requests.Count(r => IsSearch(r.Uri)), Is.Zero);
+        Assert.That(rig.Library.Read(ArtistGraphStore.Nodes)[50], Is.EqualTo(ArtistGraph.Node(Outside)));
+        Assert.That(rig.Network.Requests.Count(r => IsSimilar(r.Uri) && r.Uri.Query.Contains(Outside, StringComparison.Ordinal)), Is.EqualTo(1), "a busy MusicBrainz keeps nothing back");
+    }
+
+    [Test]
+    public async Task AnArtistListenBrainzDoesNotKnowIsLeftToMusicBrainzAndNotSentThereAgainForAMonth()
+    {
+        await using var rig = await RigAsync();
+        await UnknownAsync(rig);
+        rig.Network.Json(IsLookup, "[]");
+        rig.Network.Json(IsSimilar, "[]");
+        rig.Network.Json(IsRelations, NoRelations);
+        var busy = true;
+        rig.Network.Route(IsSearch, _ => busy ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : FakeWeb.JsonAnswer(Recordings(("Река & \\\"Море\\\"", "Без номера", Outside))));
+
+        await RunAsync(rig);
+        Assert.That(rig.Library.Read(ArtistGraphStore.Nodes)[50], Is.EqualTo(ArtistGraph.Node(50, null)));
+        Assert.That(rig.Library.Read(c => ArtistIdentities.Due(c, rig.Library.Time.GetUtcNow() - ArtistGraphRefresh.Fresh, 1)).Select(a => (a.Key, a.IsMissed)), Is.EqualTo(new[] { ("без номера", true) }));
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute(
+            """
+            INSERT INTO artist (id, name, name_norm, sort_name) VALUES (60, 'Яблоко', 'яблоко', 'Яблоко');
+            INSERT INTO recording_artist (recording_id, artist_id) VALUES (51, 60);
+            """));
+        Assert.That(rig.Library.Read(c => ArtistIdentities.Due(c, rig.Library.Time.GetUtcNow() - ArtistGraphRefresh.Fresh, 1)).Single().Key, Is.EqualTo("яблоко"), "the one never asked goes first");
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM recording_artist WHERE artist_id = 60; DELETE FROM artist WHERE id = 60"));
+
+        busy = false;
+        rig.Library.Time.Advance(TimeSpan.FromDays(1));
+        await RunAsync(rig);
+        Assert.That(rig.Library.Read(ArtistGraphStore.Nodes)[50], Is.EqualTo(ArtistGraph.Node(Outside)));
+        Assert.That(rig.Network.Requests.Count(r => IsLookup(r.Uri)), Is.EqualTo(1));
+    }
+
+    [TestCase("Ручей", "Без номера", false, TestName = "Another track of ListenBrainz proves nothing")]
+    [TestCase("Река & \\\"Море\\\"", "Без номера", true, TestName = "A joint recording does not tell whose the ID is")]
+    public async Task AnUnclearAnswerOfListenBrainzIsNotTaken(string title, string name, bool joint)
+    {
+        await using var rig = await RigAsync();
+        await UnknownAsync(rig);
+        rig.Network.Json(IsLookup, Lookup(title, name, joint ? [Outside, Second] : [Outside]));
+        rig.Network.Json(IsSearch, Recordings());
+        rig.Network.Json(IsSimilar, "[]");
+        rig.Network.Json(IsRelations, NoRelations);
+
+        await RunAsync(rig);
+
+        Assert.That(rig.Library.Read(ArtistGraphStore.Nodes)[50], Is.EqualTo(ArtistGraph.Node(50, null)));
+        Assert.That(rig.Network.Requests.Count(r => IsSearch(r.Uri)), Is.EqualTo(1));
+    }
+
+    [TestCase(HttpStatusCode.NotFound, "")]
+    [TestCase(HttpStatusCode.OK, "<html>")]
+    public async Task WithoutTheLookupTheSimilarArtistsAreStillAskedFor(HttpStatusCode status, string answer)
+    {
+        await using var rig = await RigAsync();
+        await UnknownAsync(rig);
+        rig.Network.Route(IsLookup, _ => new HttpResponseMessage(status) { Content = new StringContent(answer) });
+        rig.Network.Json(IsSearch, Recordings(("Река & \\\"Море\\\"", "Без номера", Outside)));
+        rig.Network.Json(IsSimilar, "[]");
+        rig.Network.Json(IsRelations, NoRelations);
+
+        await RunAsync(rig);
+
+        Assert.That(rig.Library.Read(ArtistGraphStore.Nodes)[50], Is.EqualTo(ArtistGraph.Node(Outside)));
+        Assert.That(rig.Network.Requests.Count(r => IsSimilar(r.Uri)), Is.EqualTo(3));
+    }
+
     [TestCase("Песня (feat. Гость) [Remix]", "Песня")]
     [TestCase("Песня - Live at Home", "Песня")]
     [TestCase("Исполнитель - Песня", "Исполнитель - Песня")]
@@ -342,6 +427,12 @@ public sealed class ArtistGraphRefreshTests
         Assert.That(Of(search + "recording%3A%22A%22%20AND%20artist%3A%22B%22&limit=100&fmt=json"), Is.Null);
         Assert.That(Of(search + "recording%3A%22A%22%20AND%20artist%3A%22B%22&more=1&limit=10&fmt=json"), Is.Null);
         Assert.That(Of("https://musicbrainz.org/ws/2/artist?query=artist%3A%22B%22&limit=10&fmt=json"), Is.Null);
+
+        const string lookup = "https://labs.api.listenbrainz.org/acr-lookup/json?artist_credit_name=";
+        Assert.That(Of(lookup + "%D0%90%26B&recording_name=C"), Is.EqualTo(OutboundProvider.ListenBrainz));
+        Assert.That(Of(lookup + "A&recording_name="), Is.Null);
+        Assert.That(Of(lookup + "A&recording_name=B&user=C"), Is.Null);
+        Assert.That(Of("https://api.listenbrainz.org/acr-lookup/json?artist_credit_name=A&recording_name=B"), Is.Null);
     }
 
     private static bool IsSimilar(Uri uri) => uri is { Host: "labs.api.listenbrainz.org", AbsolutePath: ListenBrainzClient.Path };

@@ -34,7 +34,7 @@ public enum GraphRefreshOutcome
 
 /// <summary>
 /// The daily batch of «Похожесть и новые релизы»: asks ListenBrainz and MusicBrainz about the artists of the library by their MusicBrainz
-/// IDs, in portions. An artist without an ID is first looked for in MusicBrainz by the name and one track. The order is the age of the saved answer,
+/// IDs, in portions. An artist without an ID is first looked for by the name and one track, in ListenBrainz and then in MusicBrainz. The order is the age of the saved answer,
 /// never the taste, so that the choice of the artists tells nothing about it.
 /// </summary>
 public sealed class ArtistGraphRefresh
@@ -99,21 +99,36 @@ public sealed class ArtistGraphRefresh
 
         // One intent for the run: «Что приложение отправляло» shows one line for each service, not one for each artist.
         var intent = OutboundIntent.Similarity(MayAsk);
-        bool listenBrainz = true, musicBrainz = _services.IsEnabled(OutboundProvider.MusicBrainz);
+        bool listenBrainz = true, lookup = true, musicBrainz = _services.IsEnabled(OutboundProvider.MusicBrainz);
         var asked = 0;
         try
         {
             // Each service goes its own way: while one is down, the other still gets to every artist. An artist whose ID is found is asked about at once, so
             // that a run cut short leaves what it has learned in use.
             var similar = await DueAsync(ListenBrainzClient.CacheProvider, cancellationToken).ConfigureAwait(false);
-            var unknown = musicBrainz ? await _writer.Database.ReadAsync(c => ArtistIdentities.Due(c, _clock.GetUtcNow() - Fresh, Portion), cancellationToken).ConfigureAwait(false) : [];
+            var unknown = await _writer.Database.ReadAsync(c => ArtistIdentities.Due(c, _clock.GetUtcNow() - Fresh, Portion), cancellationToken).ConfigureAwait(false);
             foreach (var mbid in similar)
             {
-                await AskListenBrainzAsync(mbid).ConfigureAwait(false);
+                await AskSimilarAsync(mbid).ConfigureAwait(false);
             }
 
             var known = similar.ToHashSet(StringComparer.Ordinal);
+            var left = new List<UnknownArtist>();
             foreach (var artist in unknown)
+            {
+                var found = artist.IsMissed ? null : await LookUpAsync(artist).ConfigureAwait(false);
+                if (found is null)
+                {
+                    left.Add(artist);
+                }
+                else if (known.Add(found))
+                {
+                    await AskSimilarAsync(found).ConfigureAwait(false);
+                }
+            }
+
+            // MusicBrainz refuses much more often: only what is left goes there.
+            foreach (var artist in left)
             {
                 string? found = null;
                 await AskMusicBrainzAsync(async () =>
@@ -123,7 +138,7 @@ public sealed class ArtistGraphRefresh
                 }).ConfigureAwait(false);
                 if (found is { } mbid && known.Add(mbid))
                 {
-                    await AskListenBrainzAsync(mbid).ConfigureAwait(false);
+                    await AskSimilarAsync(mbid).ConfigureAwait(false);
                 }
             }
 
@@ -148,7 +163,36 @@ public sealed class ArtistGraphRefresh
         _logger.LogInformation("The graph of artists was refreshed with {Count} answers.", asked);
         return GraphRefreshOutcome.Done;
 
-        async Task AskListenBrainzAsync(string mbid)
+        // The lookup is an experiment of ListenBrainz and may go: without it the similar artists are still asked for, and MusicBrainz tells the IDs.
+        async Task<string?> LookUpAsync(UnknownArtist artist)
+        {
+            if (!lookup)
+            {
+                return null;
+            }
+
+            ScheduledRun.Check(cancellationToken);
+            string? found = null;
+            lookup = await TryAsync("The lookup of ListenBrainz", async () =>
+            {
+                found = ArtistIdentities.Choose(artist, await _listenBrainz.FindArtistAsync(artist.Name, artist.Title, intent, cancellationToken).ConfigureAwait(false));
+                await _writer.ExecuteAsync(c =>
+                {
+                    if (found is null)
+                    {
+                        MetadataCache.Put(c, ArtistIdentities.MissProvider, artist.Key, string.Empty, null, _clock.GetUtcNow());
+                    }
+                    else
+                    {
+                        ArtistIdentities.Store(c, artist, found, _clock.GetUtcNow());
+                    }
+                }, cancellationToken).ConfigureAwait(false);
+                asked++;
+            }).ConfigureAwait(false);
+            return found;
+        }
+
+        async Task AskSimilarAsync(string mbid)
         {
             if (!listenBrainz)
             {

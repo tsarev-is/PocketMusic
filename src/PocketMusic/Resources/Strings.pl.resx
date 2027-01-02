@@ -2381,7 +2381,7 @@
     <data name="Follow.OfferTitle" xml:space="preserve"><value>Obserwować wykonawcę?</value></data>
     <data name="Follow.OfferToggle" xml:space="preserve"><value>Pobieraj nowe wydania automatycznie przez Wi-Fi</value></data>
     <data name="Follow.PrivacyNewReleases" xml:space="preserve"><value>Podobni wykonawcy i nowe wydania</value></data>
-    <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Raz dziennie przez Wi-Fi aplikacja pyta ListenBrainz i MusicBrainz o podobnych wykonawców, a MusicBrainz także o nowe wydania obserwowanych wykonawców. Wysyłane są identyfikatory wykonawców, bez historii i ocen. Jeśli identyfikator jest nieznany, MusicBrainz otrzymuje nazwę wykonawcy i tytuł jednego utworu</value></data>
+    <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Raz dziennie przez Wi-Fi aplikacja pyta ListenBrainz i MusicBrainz o podobnych wykonawców, a MusicBrainz także o nowe wydania obserwowanych wykonawców. Wysyłane są identyfikatory wykonawców, bez historii i ocen. Jeśli identyfikator jest nieznany, otrzymują one nazwę wykonawcy i tytuł jednego utworu</value></data>
     <data name="Follow.PrivacySubscriptionDownloads" xml:space="preserve"><value>Pobieranie od obserwowanych</value></data>
     <data name="Follow.PrivacySubscriptionDownloadsHint" xml:space="preserve"><value>Nowe wydania obserwowanych wykonawców z autopobieraniem pobierają się same, tylko przez Wi-Fi</value></data>
     <data name="Follow.RadarOnly" xml:space="preserve"><value>Tylko w Radarze premier</value></data>

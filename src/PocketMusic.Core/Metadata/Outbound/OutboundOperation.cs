@@ -95,7 +95,7 @@ public enum OutboundOperation
 
     /// <summary>
     /// «Похожесть и новые релизы»: the MusicBrainz IDs of the artists of the library, in a batch once a day over Wi-Fi, and for an artist without
-    /// one the name and the title of one track, for MusicBrainz to tell the ID. It has the switch of <see cref="NewReleases"/>: for the owner both are one operation.
+    /// one the name and the title of one track, for ListenBrainz or else MusicBrainz to tell the ID. It has the switch of <see cref="NewReleases"/>: for the owner both are one operation.
     /// </summary>
     ArtistSimilarity,
 

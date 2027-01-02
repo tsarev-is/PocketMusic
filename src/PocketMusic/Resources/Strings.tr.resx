@@ -2353,7 +2353,7 @@
     <data name="Follow.OfferTitle" xml:space="preserve"><value>Sanatçı takip edilsin mi?</value></data>
     <data name="Follow.OfferToggle" xml:space="preserve"><value>Yeni yayınları Wi-Fi'de otomatik indir</value></data>
     <data name="Follow.PrivacyNewReleases" xml:space="preserve"><value>Benzer sanatçılar ve yeni çıkanlar</value></data>
-    <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Uygulama günde bir kez Wi-Fi üzerinden ListenBrainz ve MusicBrainz'e benzer sanatçıları, MusicBrainz'e ayrıca takip ettiğiniz sanatçıların yeni yayınlarını sorar. Sanatçı kimlikleri, geçmiş ve beğeniler olmadan gönderilir. Kimlik bilinmiyorsa MusicBrainz'e sanatçının adı ve bir parçasının adı gider</value></data>
+    <data name="Follow.PrivacyNewReleasesHint" xml:space="preserve"><value>Uygulama günde bir kez Wi-Fi üzerinden ListenBrainz ve MusicBrainz'e benzer sanatçıları, MusicBrainz'e ayrıca takip ettiğiniz sanatçıların yeni yayınlarını sorar. Sanatçı kimlikleri, geçmiş ve beğeniler olmadan gönderilir. Kimlik bilinmiyorsa bu hizmetlere sanatçının adı ve bir parçasının adı gider</value></data>
     <data name="Follow.PrivacySubscriptionDownloads" xml:space="preserve"><value>Takip edilenlerden indirmeler</value></data>
     <data name="Follow.PrivacySubscriptionDownloadsHint" xml:space="preserve"><value>Otomatik indirmesi açık olan takip ettiğiniz sanatçıların yeni yayınları kendiliğinden, yalnızca Wi-Fi'de indirilir</value></data>
     <data name="Follow.RadarOnly" xml:space="preserve"><value>Yalnızca Yeni çıkanlar</value></data>
