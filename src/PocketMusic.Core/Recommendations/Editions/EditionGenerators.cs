@@ -578,7 +578,7 @@ internal static partial class EditionGenerators
     {
         var pool = data.Pool();
         var loved = data.Profile.Artists.Where(id => data.Profile.Artist(id) is { Value: > LovedAffinity, Weight: >= LovedWeight }).ToHashSet();
-        var lovedNodes = loved.Where(data.Ranking.Nodes.ContainsKey).ToDictionary(id => data.Ranking.Nodes[id], id => id, StringComparer.Ordinal);
+        var lovedNodes = loved.Where(data.Ranking.Nodes.ContainsKey).Select(id => data.Ranking.Nodes[id]).ToHashSet(StringComparer.Ordinal);
         var excluded = ExcludedArtists.Read(connection);
 
         // A joint release has a row for each artist of it that is known: one excluded artist is enough to leave it out, whoever stands for it in the list.
@@ -680,7 +680,7 @@ internal static partial class EditionGenerators
             }
 
             var node = release.ArtistMbid is { } mbid ? Recommendations.Graph.ArtistGraph.Node(mbid) : null;
-            var neighbour = node is null ? null : data.Graph.Neighbours(node).FirstOrDefault(n => lovedNodes.ContainsKey(n.Node));
+            var neighbour = node is null ? null : data.Graph.Neighbours(node).FirstOrDefault(n => lovedNodes.Contains(n.Node));
             return neighbour is null ? (0, null)
                 : (1 + Math.Min(1, neighbour.Strength), new Explanation(ExplanationKind.NewBySimilar, data.Ranking.Names[neighbour.Node], release.Artist));
         }

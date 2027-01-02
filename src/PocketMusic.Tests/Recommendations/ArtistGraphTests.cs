@@ -7,6 +7,7 @@ using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Graph;
+using PocketMusic.Core.Text;
 using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Metadata;
 
@@ -225,6 +226,124 @@ public sealed class ArtistGraphRefreshTests
         Assert.That(await rig.Journal.ReadAsync(), Is.Empty);
     }
 
+    private static bool IsSearch(Uri uri) => uri is { Host: "musicbrainz.org", AbsolutePath: "/ws/2/recording" };
+
+    private static string Recordings(params (string Title, string Name, string Mbid)[] found) => "{\"recordings\":[" + string.Join(',', found.Select((f, i) =>
+        $$$"""{"id":"{{{ArtistGraphTests.Mbid(900 + i)}}}","score":100,"title":"{{{f.Title}}}","artist-credit":[{"name":"{{{f.Name}}}","artist":{"id":"{{{f.Mbid}}}","name":"{{{f.Name}}}"}}]}""")) + "]}";
+
+    // The artist 50 with two tracks, one of them with a guest, and no MusicBrainz ID.
+    private static Task UnknownAsync(MetadataRig rig, string name = "Без номера") => rig.Library.Writer.ExecuteAsync(c =>
+    {
+        c.Execute("INSERT INTO artist (id, name, name_norm, sort_name) VALUES (50, @name, @norm, @name)", ("@name", name), ("@norm", NameNormalizer.Normalize(name)));
+        foreach (var (id, title) in new[] { (50, "Дуэт"), (51, "Река & \"Море\"") })
+        {
+            c.Execute(
+                """
+                INSERT INTO recording (id, title, duration_ms) VALUES (@i, @title, 200000);
+                INSERT INTO recording_artist (recording_id, artist_id) VALUES (@i, 50);
+                INSERT INTO track (id, recording_id, title_norm, added_at) VALUES (@i, @i, @title, 1);
+                INSERT INTO file (id, path, size, mtime, container, codec, tags_read_at) VALUES (@i, @path, 1, 1, 'mp3', 'mp3', 1);
+                INSERT INTO track_file (track_id, file_id, is_primary) VALUES (@i, @i, 1);
+                """,
+                ("@i", id), ("@title", title), ("@path", $"/x/{id}.mp3"));
+        }
+
+        c.Execute("INSERT INTO recording_artist (recording_id, artist_id, role, position) VALUES (50, 1, 'feat', 1)");
+    });
+
+    [Test]
+    public async Task AnArtistWithoutAnIdIsFoundByTheNameAndOneTrackAndStandsInTheGraph()
+    {
+        await using var rig = await RigAsync();
+        await UnknownAsync(rig);
+        rig.Network.Json(IsSearch, Recordings(("Река & \\\"Море\\\"", "Без Номера", Outside), ("Река", "Другой", Second)));
+        rig.Network.Json(IsSimilar, $$"""[{"artist_mbid":"{{Mine}}","name":"Первый","score":10}]""");
+        rig.Network.Json(IsRelations, NoRelations);
+
+        Assert.That(await RunAsync(rig), Is.EqualTo(GraphRefreshOutcome.Done));
+
+        var search = rig.Network.Requests.Single(r => IsSearch(r.Uri)).Uri;
+        Assert.That(Uri.UnescapeDataString(search.Query), Is.EqualTo("?query=recording:\"Река & \\\"Море\\\"\" AND artist:\"Без номера\"&limit=10&fmt=json"), "the track of the artist alone, and nothing else");
+        Assert.That(rig.Network.Requests.Count(r => IsSimilar(r.Uri) && r.Uri.Query.Contains(Outside, StringComparison.Ordinal)), Is.EqualTo(1), "the similar ones are asked for on the same day");
+        Assert.That(rig.Library.Read(c => c.Scalar<string>("SELECT mbid FROM artist WHERE id = 50")), Is.Null, "the library itself keeps no guess");
+        Assert.That(rig.Library.Read(ArtistGraphStore.Nodes)[50], Is.EqualTo(ArtistGraph.Node(Outside)));
+
+        var store = new ArtistGraphStore(rig.Library.Writer, rig.Services, rig.Library.Time);
+        Assert.That((await store.SimilarAsync(50)).Select(a => a.ArtistId), Is.EqualTo(new long?[] { 1 }));
+        Assert.That((await store.SimilarAsync(1)).Select(a => a.ArtistId), Does.Contain(50L), "and the other way round it is the artist of the library");
+
+        var count = rig.Network.Requests.Count;
+        rig.Library.Time.Advance(TimeSpan.FromDays(1));
+        await RunAsync(rig);
+        Assert.That(rig.Network.Requests, Has.Count.EqualTo(count));
+    }
+
+    [TestCase("Река & \\\"Море\\\"", "Кто-то", TestName = "Another artist is not it")]
+    [TestCase("Ручей", "Без номера", TestName = "Another track proves nothing")]
+    [TestCase("Река & \\\"Море\\\"", "Без номера", true, TestName = "Two namesakes with the track leave it open")]
+    public async Task AnUnclearAnswerLeavesTheArtistAsItIsForAMonth(string title, string name, bool twice = false)
+    {
+        await using var rig = await RigAsync();
+        await UnknownAsync(rig);
+        rig.Network.Json(IsSearch, Recordings([(title, name, Outside), .. twice ? new[] { (title, name, ArtistGraphTests.Mbid(8)) } : []]));
+        rig.Network.Json(IsSimilar, "[]");
+        rig.Network.Json(IsRelations, NoRelations);
+
+        await RunAsync(rig);
+        Assert.That(rig.Library.Read(ArtistGraphStore.Nodes)[50], Is.EqualTo(ArtistGraph.Node(50, null)));
+
+        rig.Library.Time.Advance(TimeSpan.FromDays(20));
+        await RunAsync(rig);
+        Assert.That(rig.Network.Requests.Count(r => IsSearch(r.Uri)), Is.EqualTo(1));
+        rig.Library.Time.Advance(TimeSpan.FromDays(11));
+        await RunAsync(rig);
+        Assert.That(rig.Network.Requests.Where(r => IsSearch(r.Uri)).Select(r => r.Uri.Query).ToArray(), Has.Length.EqualTo(2).And.All.EqualTo(rig.Network.Requests.First(r => IsSearch(r.Uri)).Uri.Query));
+    }
+
+    [Test]
+    public async Task ABusyMusicBrainzIsAskedTheSameAgainAndARowOfRefusalsEndsItsPart()
+    {
+        await using var rig = await RigAsync();
+        await UnknownAsync(rig);
+        var busy = 3;
+        rig.Network.Route(IsSearch, _ => busy-- > 0 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : FakeWeb.JsonAnswer(Recordings(("Река & \\\"Море\\\"", "Без номера", Outside))));
+        rig.Network.Json(IsSimilar, "[]");
+        rig.Network.Json(IsRelations, NoRelations);
+
+        await RunAsync(rig);
+        Assert.That(rig.Network.Requests.Count(r => IsSearch(r.Uri)), Is.EqualTo(4));
+        Assert.That(rig.Library.Read(ArtistGraphStore.Nodes)[50], Is.EqualTo(ArtistGraph.Node(Outside)));
+
+        rig.Library.Time.Advance(TimeSpan.FromDays(31));
+        rig.Network.Status(IsRelations, HttpStatusCode.ServiceUnavailable);
+        var asked = rig.Network.Requests.Count(r => IsRelations(r.Uri));
+        Assert.That(await RunAsync(rig), Is.EqualTo(GraphRefreshOutcome.Done));
+        var again = rig.Network.Requests.Where(r => IsRelations(r.Uri)).Skip(asked).ToArray();
+        Assert.That(again, Has.Length.InRange(ArtistGraphRefresh.Pauses.Length / 2, 1 + ArtistGraphRefresh.Pauses.Length), "then it is left for the next day");
+        Assert.That(again[^1].At - again[0].At, Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(60)));
+        Assert.That(rig.Network.Requests.Count(r => IsSimilar(r.Uri)), Is.EqualTo(6), "ListenBrainz is asked about all three both times");
+    }
+
+    [TestCase("Песня (feat. Гость) [Remix]", "Песня")]
+    [TestCase("Песня - Live at Home", "Песня")]
+    [TestCase("Исполнитель - Песня", "Исполнитель - Песня")]
+    [TestCase("(Вступление)", "(Вступление)")]
+    [TestCase("Live", "Live")]
+    public void TheSongIsAskedForWithoutItsAdditions(string title, string song) => Assert.That(ArtistIdentities.Song(title), Is.EqualTo(song));
+
+    [Test]
+    public void OnlyATrackAndItsArtistMayGoOut()
+    {
+        static OutboundProvider? Of(string address) => OutboundRegistry.HttpProvider(OutboundOperation.ArtistSimilarity, new Uri(address), HttpMethod.Get, redirect: false);
+
+        const string search = "https://musicbrainz.org/ws/2/recording?query=";
+        Assert.That(Of(search + "recording%3A%22%D0%90%22%20AND%20artist%3A%22B%22&limit=10&fmt=json"), Is.EqualTo(OutboundProvider.MusicBrainz));
+        Assert.That(Of(search + "recording%3A%22A%22%20AND%20artist%3A%22%22&limit=10&fmt=json"), Is.Null);
+        Assert.That(Of(search + "recording%3A%22A%22%20AND%20artist%3A%22B%22&limit=100&fmt=json"), Is.Null);
+        Assert.That(Of(search + "recording%3A%22A%22%20AND%20artist%3A%22B%22&more=1&limit=10&fmt=json"), Is.Null);
+        Assert.That(Of("https://musicbrainz.org/ws/2/artist?query=artist%3A%22B%22&limit=10&fmt=json"), Is.Null);
+    }
+
     private static bool IsSimilar(Uri uri) => uri is { Host: "labs.api.listenbrainz.org", AbsolutePath: ListenBrainzClient.Path };
 
     private static bool IsRelations(Uri uri) => uri.Host == "musicbrainz.org" && uri.AbsolutePath.StartsWith("/ws/2/artist/", StringComparison.Ordinal);
@@ -248,7 +367,7 @@ public sealed class ArtistGraphRefreshTests
                     ("@i", i), ("@mbid", ArtistGraphTests.Mbid(i)), ("@name", "Исполнитель " + i), ("@path", $"/x/{i}.mp3"));
             }
 
-            // An artist without a MusicBrainz ID is never asked about: the name would be the only thing to send.
+            // An artist without a MusicBrainz ID and without tracks is never asked about: the name alone would tell nothing.
             c.Execute("INSERT INTO artist (id, name, name_norm, sort_name) VALUES (1000, 'Без ID', 'без id', 'Без ID')");
         });
         return rig;
@@ -259,10 +378,11 @@ public sealed class ArtistGraphRefreshTests
         var client = new ListenBrainzClient(rig.Http, rig.Cache, rig.Agent, rig.Library.Time, NullLogger<ListenBrainzClient>.Instance);
         var refresh = new ArtistGraphRefresh(rig.Library.Writer, client, rig.Client, rig.Services, rig.Library.Time, NullLogger<ArtistGraphRefresh>.Instance, rig.Playing);
         var run = refresh.RunAsync(cancellationToken);
-        for (var i = 0; i < 1500 && !run.IsCompleted; i++)
+        // Not faster: on a busy computer a request would run out of its thirty seconds before it is made.
+        for (var i = 0; i < 20_000 && !run.IsCompleted; i++)
         {
-            await Task.Delay(10);
-            rig.Library.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(5);
+            rig.Library.Time.Advance(TimeSpan.FromMilliseconds(100));
         }
 
         return await run;

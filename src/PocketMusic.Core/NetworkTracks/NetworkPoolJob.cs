@@ -371,7 +371,7 @@ public sealed class NetworkPoolJob
         }
 
         // Every artist of the library, also a hidden one: a name of the collection never goes out.
-        var own = connection.Query("SELECT name, mbid FROM artist", r => (Name: TextNormalizer.Normalize(r.GetString(0)), Mbid: r.GetStringOrNull(1)));
+        var own = connection.Query($"SELECT a.name, {ArtistIdentities.Of("a")} FROM artist a", r => (Name: TextNormalizer.Normalize(r.GetString(0)), Mbid: r.GetStringOrNull(1)));
         var names = own.Select(a => a.Name).ToHashSet(StringComparer.Ordinal);
         var nodes = own.Where(a => a.Mbid is not null).Select(a => ArtistGraph.Node(a.Mbid!)).ToHashSet(StringComparer.Ordinal);
         var before = now.ToUnixTimeMilliseconds() - (long)Fresh.TotalMilliseconds;

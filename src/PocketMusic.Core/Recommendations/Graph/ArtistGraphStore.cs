@@ -77,7 +77,7 @@ public sealed class ArtistGraphStore(LibraryDbWriter writer, ExternalServices se
         var network = NetworkAllowed;
         return await writer.Database.ReadAsync<IReadOnlyList<SimilarArtist>>(c =>
         {
-            var node = ArtistGraph.Node(artistId, c.Scalar<string>("SELECT mbid FROM artist WHERE id = @id AND kind = 'normal'", ("@id", artistId)));
+            var node = ArtistGraph.Node(artistId, c.Scalar<string>($"SELECT {ArtistIdentities.Of("a")} FROM artist a WHERE a.id = @id AND a.kind = 'normal'", ("@id", artistId)));
             var edges = c.Query(
                 $"SELECT a, b, kind, weight, evidence FROM artist_edge WHERE (a = @node OR b = @node) AND {Kinds(network)}", ReadEdge, ("@node", node));
             var result = new List<SimilarArtist>();
@@ -157,7 +157,7 @@ public sealed class ArtistGraphStore(LibraryDbWriter writer, ExternalServices se
     /// The node of every artist that is a person or a group.
     /// </returns>
     internal static Dictionary<long, string> Nodes(SqliteConnection connection) => connection.Query(
-        "SELECT id, mbid FROM artist WHERE kind = 'normal'", r => (Id: r.GetInt64(0), Mbid: r.GetStringOrNull(1)))
+        $"SELECT a.id, {ArtistIdentities.Of("a")} FROM artist a WHERE a.kind = 'normal'", r => (Id: r.GetInt64(0), Mbid: r.GetStringOrNull(1)))
         .ToDictionary(a => a.Id, a => ArtistGraph.Node(a.Id, a.Mbid));
 
     internal static void Write(SqliteConnection connection, IEnumerable<ArtistEdge> edges, long now)
@@ -202,7 +202,7 @@ public sealed class ArtistGraphStore(LibraryDbWriter writer, ExternalServices se
         var local = connection.Query(
             $"""
             SELECT a.id, a.name, EXISTS (SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id = ra.recording_id WHERE ra.artist_id = a.id) own
-            FROM artist a WHERE {(mbid is null ? "a.id = CAST(@key AS INTEGER)" : "a.mbid = @key")} ORDER BY own DESC, a.id LIMIT 1
+            FROM artist a WHERE {(mbid is null ? "a.id = CAST(@key AS INTEGER)" : ArtistIdentities.Is("a", "@key"))} ORDER BY own DESC, a.id LIMIT 1
             """,
             r => (Id: r.GetInt64(0), Name: r.GetString(1), Own: r.GetBoolean(2)), ("@key", mbid ?? neighbour.Node["local:".Length..]))
             .Select(a => ((long Id, string Name, bool Own)?)a).FirstOrDefault();

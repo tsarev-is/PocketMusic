@@ -34,7 +34,8 @@ public enum GraphRefreshOutcome
 
 /// <summary>
 /// The daily batch of «Похожесть и новые релизы»: asks ListenBrainz and MusicBrainz about the artists of the library by their MusicBrainz
-/// IDs, in portions. The order is the age of the saved answer, never the taste, so that the choice of the artists tells nothing about it.
+/// IDs, in portions. An artist without an ID is first looked for in MusicBrainz by the name and one track. The order is the age of the saved answer,
+/// never the taste, so that the choice of the artists tells nothing about it.
 /// </summary>
 public sealed class ArtistGraphRefresh
 {
@@ -44,6 +45,10 @@ public sealed class ArtistGraphRefresh
     internal const int Portion = 250;
 
     internal static readonly TimeSpan Fresh = TimeSpan.FromDays(30);
+
+    // While MusicBrainz is busy it turns away most requests, whoever asks, and wants a pause of a second. Its queue keeps two: the same question is asked
+    // again, then after a growing pause, and only a row of refusals ends its part of the run.
+    internal static readonly TimeSpan[] Pauses = [.. new[] { 0, 0, 0, 1, 1, 2, 2, 4, 8, 15, 30 }.Select(s => TimeSpan.FromSeconds(s))];
 
     private const double SimilarWeight = 1;
     private const double MemberWeight = 1;
@@ -98,33 +103,37 @@ public sealed class ArtistGraphRefresh
         var asked = 0;
         try
         {
-            // Each service has its own queue: while one is down, the other still gets to every artist.
-            var similarDue = await DueAsync(ListenBrainzClient.CacheProvider, cancellationToken).ConfigureAwait(false);
-            var relationsDue = await DueAsync(MusicBrainzClient.RelationsProvider, cancellationToken).ConfigureAwait(false);
-            for (var i = 0; i < Math.Max(listenBrainz ? similarDue.Count : 0, musicBrainz ? relationsDue.Count : 0); i++)
+            // Each service goes its own way: while one is down, the other still gets to every artist. An artist whose ID is found is asked about at once, so
+            // that a run cut short leaves what it has learned in use.
+            var similar = await DueAsync(ListenBrainzClient.CacheProvider, cancellationToken).ConfigureAwait(false);
+            var unknown = musicBrainz ? await _writer.Database.ReadAsync(c => ArtistIdentities.Due(c, _clock.GetUtcNow() - Fresh, Portion), cancellationToken).ConfigureAwait(false) : [];
+            foreach (var mbid in similar)
             {
-                ScheduledRun.Check(cancellationToken);
-                if (listenBrainz && i < similarDue.Count)
-                {
-                    var mbid = similarDue[i];
-                    listenBrainz = await TryAsync("ListenBrainz", async () =>
-                    {
-                        var (similar, answer) = await _listenBrainz.LoadSimilarAsync(mbid, intent, cancellationToken).ConfigureAwait(false);
-                        await StoreSimilarAsync(mbid, similar, answer, cancellationToken).ConfigureAwait(false);
-                        asked++;
-                    }).ConfigureAwait(false);
-                }
+                await AskListenBrainzAsync(mbid).ConfigureAwait(false);
+            }
 
-                if (musicBrainz && i < relationsDue.Count)
+            var known = similar.ToHashSet(StringComparer.Ordinal);
+            foreach (var artist in unknown)
+            {
+                string? found = null;
+                await AskMusicBrainzAsync(async () =>
                 {
-                    var mbid = relationsDue[i];
-                    musicBrainz = await TryAsync("MusicBrainz", async () =>
-                    {
-                        var (relations, answer) = await _musicBrainz.LoadArtistRelationsAsync(mbid, intent, cancellationToken).ConfigureAwait(false);
-                        await StoreRelationsAsync(mbid, relations, answer, cancellationToken).ConfigureAwait(false);
-                        asked++;
-                    }).ConfigureAwait(false);
+                    found = ArtistIdentities.Choose(artist, await _musicBrainz.FindArtistAsync(artist.Name, artist.Title, intent, cancellationToken).ConfigureAwait(false));
+                    await _writer.ExecuteAsync(c => ArtistIdentities.Store(c, artist, found, _clock.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+                if (found is { } mbid && known.Add(mbid))
+                {
+                    await AskListenBrainzAsync(mbid).ConfigureAwait(false);
                 }
+            }
+
+            foreach (var mbid in musicBrainz ? await DueAsync(MusicBrainzClient.RelationsProvider, cancellationToken).ConfigureAwait(false) : [])
+            {
+                await AskMusicBrainzAsync(async () =>
+                {
+                    var (relations, answer) = await _musicBrainz.LoadArtistRelationsAsync(mbid, intent, cancellationToken).ConfigureAwait(false);
+                    await StoreRelationsAsync(mbid, relations, answer, cancellationToken).ConfigureAwait(false);
+                }).ConfigureAwait(false);
             }
         }
         catch (Exception exception) when (exception is OutboundWifiRequiredException or PlaybackDeferredException)
@@ -138,6 +147,45 @@ public sealed class ArtistGraphRefresh
 
         _logger.LogInformation("The graph of artists was refreshed with {Count} answers.", asked);
         return GraphRefreshOutcome.Done;
+
+        async Task AskListenBrainzAsync(string mbid)
+        {
+            if (!listenBrainz)
+            {
+                return;
+            }
+
+            ScheduledRun.Check(cancellationToken);
+            listenBrainz = await TryAsync("ListenBrainz", async () =>
+            {
+                var (similar, answer) = await _listenBrainz.LoadSimilarAsync(mbid, intent, cancellationToken).ConfigureAwait(false);
+                await StoreSimilarAsync(mbid, similar, answer, cancellationToken).ConfigureAwait(false);
+                asked++;
+            }).ConfigureAwait(false);
+        }
+
+        async Task AskMusicBrainzAsync(Func<Task> ask)
+        {
+            if (!musicBrainz)
+            {
+                return;
+            }
+
+            ScheduledRun.Check(cancellationToken);
+            for (var refused = 0; !await TryAsync("MusicBrainz", ask).ConfigureAwait(false); refused++)
+            {
+                if (refused == Pauses.Length)
+                {
+                    musicBrainz = false;
+                    return;
+                }
+
+                await Task.Delay(Pauses[refused], _clock, cancellationToken).ConfigureAwait(false);
+                ScheduledRun.Check(cancellationToken);
+            }
+
+            asked++;
+        }
     }
 
     // A service that does not answer ends its part of the run; the other one goes on, and the saved answers stay in use.
@@ -150,17 +198,17 @@ public sealed class ArtistGraphRefresh
         }
         catch (Exception exception) when (exception is MetadataUnavailableException or ListenBrainzBusyException)
         {
-            _logger.LogInformation("{Service} is left for the next run ({ErrorType}).", service, exception.GetType().Name);
+            _logger.LogInformation("{Service} did not answer ({ErrorType}).", service, exception.GetType().Name);
             return false;
         }
     }
 
     private Task<List<string>> DueAsync(string provider, CancellationToken cancellationToken) => _writer.Database.ReadAsync(c => c.Query(
-        """
-        SELECT a.mbid FROM (SELECT DISTINCT mbid FROM artist WHERE mbid IS NOT NULL AND kind = 'normal' AND id IN (
+        $"""
+        SELECT a.mbid FROM (SELECT DISTINCT {ArtistIdentities.Of("o")} AS mbid FROM artist o WHERE o.kind = 'normal' AND o.id IN (
             SELECT ra.artist_id FROM recording_artist ra JOIN v_track_visible t ON t.recording_id = ra.recording_id)) a
         LEFT JOIN metadata_cache m ON m.provider = @provider AND m.key = a.mbid
-        WHERE coalesce(m.fetched_at, 0) < @old ORDER BY coalesce(m.fetched_at, 0), a.mbid LIMIT @count
+        WHERE a.mbid IS NOT NULL AND coalesce(m.fetched_at, 0) < @old ORDER BY coalesce(m.fetched_at, 0), a.mbid LIMIT @count
         """,
         r => r.GetString(0), ("@old", (_clock.GetUtcNow() - Fresh).ToUnixTimeMilliseconds()), ("@provider", provider), ("@count", Portion)), cancellationToken);
 
@@ -210,7 +258,7 @@ public sealed class ArtistGraphRefresh
     private long Now => _clock.GetUtcNow().ToUnixTimeMilliseconds();
 
     private static HashSet<string> OwnArtists(SqliteConnection connection) =>
-        connection.Query("SELECT DISTINCT mbid FROM artist WHERE mbid IS NOT NULL", r => r.GetString(0)).ToHashSet(StringComparer.Ordinal);
+        connection.Query($"SELECT {ArtistIdentities.Of("a")} FROM artist a", r => r.GetStringOrNull(0)).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
     private static void Name(SqliteConnection connection, IEnumerable<(string Mbid, string Name)> artists)
     {

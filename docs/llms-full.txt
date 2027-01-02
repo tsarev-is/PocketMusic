@@ -533,7 +533,7 @@ The phone builds its lists at night, after 3 am, if it is charging, or has more 
 
 ### How the app learns your taste
 
-Pocket Music counts full plays, skips, hearts and your reactions. To learn which artists are similar, it asks the open databases ListenBrainz and MusicBrainz, sending artist IDs only. The sound of each track is analysed on the phone: tempo, key and character help build mixes that sound good in a row.
+Pocket Music counts full plays, skips, hearts and your reactions. To learn which artists are similar, it asks the open databases ListenBrainz and MusicBrainz, sending artist IDs, or the name and one track of an artist whose ID is not known yet. The sound of each track is analysed on the phone: tempo, key and character help build mixes that sound good in a row.
 
 Coming from another service? Import your Spotify history or YouTube Music history, and recommendations learn your taste faster.
 
@@ -1007,7 +1007,7 @@ Cover Art Archive | A release ID | Album covers
 
 LRCLIB | Artist, title, album and duration | Lyrics
 
-ListenBrainz and MusicBrainz | Artist IDs only, once a day on Wi-Fi | Similar artists and new releases
+ListenBrainz and MusicBrainz | Artist IDs, once a day on Wi-Fi. For an artist without one, MusicBrainz gets the name and the title of one track | Similar artists and new releases
 
 YouTube Music | Your search query, a track ID, artist names when looking for new music, artist and title of tracks LRCLIB has no lyrics for | Search, downloads, new music in mixes, covers for albums without one, lyrics
 

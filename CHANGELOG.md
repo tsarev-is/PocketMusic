@@ -6,6 +6,11 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+### Added
+
+- New music from the network for all your mixes, not only for a few. The app looks for artists similar to yours by their IDs in MusicBrainz, and most files have none. Now it asks MusicBrainz for the ID once a day on Wi-Fi, by the name of the artist and the title of one of their tracks. History and ratings are not sent. “Similar artists and new releases” in the external services switches it off, and its description says what is sent.
+- Desktop: the computer finds similar artists by itself, as the phone does. Mixes made on the computer had no new music of their own before.
+
 ### Changed
 
 - The mixes of a day are made anew, all together. No mix has a track that any mix of the day before had, unless your collection of that music is too small for it, and the same music does not stand in the same place two days in a row. A mix takes about a third of your tracks of its kind, so a kind with some fifty tracks makes a mix of fifteen or so, and goes round in three days.

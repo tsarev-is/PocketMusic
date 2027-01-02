@@ -474,8 +474,8 @@ internal sealed class EditionData
             """,
             r => new NewRelease(r.GetString(0), r.GetString(1), r.GetStringOrNull(2), r.GetInt64(3), r.GetString(4), r.GetStringOrNull(5), true));
         var feed = connection.Query(
-            """
-            SELECT f.release_group, coalesce(a.name, f.artist), f.artist_mbid, a.id, f.title, f.release_date FROM fresh_release f LEFT JOIN artist a ON a.mbid = f.artist_mbid
+            $"""
+            SELECT f.release_group, coalesce(a.name, f.artist), f.artist_mbid, a.id, f.title, f.release_date FROM fresh_release f LEFT JOIN artist a ON {ArtistIdentities.Is("a", "f.artist_mbid")}
             ORDER BY f.release_date DESC, f.release_group, a.id
             """,
             r => new NewRelease(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt64OrNull(3), r.GetString(4), r.GetString(5), false));

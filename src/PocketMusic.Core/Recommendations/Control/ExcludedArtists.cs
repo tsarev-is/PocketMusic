@@ -56,11 +56,11 @@ internal sealed class ExcludedArtists
         }
 
         var library = connection.Query(
-            "SELECT a.id, a.name, a.mbid, f.created_at_utc FROM feedback f JOIN artist a ON a.id = f.target_id WHERE f.target_type = 'artist' AND f.kind = 'never'",
-            r => (Exclusion: new Exclusion(r.GetInt64(0), r.GetString(1), r.GetInt64(3)), Mbid: r.GetStringOrNull(2))).ToDictionary(a => a.Exclusion.Id);
-        foreach (var (artist, mbid) in library.Values)
+            $"SELECT a.id, a.name, a.mbid, f.created_at_utc, {ArtistIdentities.Of("a")} FROM feedback f JOIN artist a ON a.id = f.target_id WHERE f.target_type = 'artist' AND f.kind = 'never'",
+            r => (Exclusion: new Exclusion(r.GetInt64(0), r.GetString(1), r.GetInt64(3)), Mbid: r.GetStringOrNull(2), Found: r.GetStringOrNull(4))).ToDictionary(a => a.Exclusion.Id);
+        foreach (var (artist, mbid, found) in library.Values)
         {
-            result.Add(artist, artist.Name, ArtistGraph.Node(artist.Id, mbid), mbid is null);
+            result.Add(artist, artist.Name, ArtistGraph.Node(artist.Id, found), mbid is null);
         }
 
         foreach (var (id, name, joined) in connection.Query(
