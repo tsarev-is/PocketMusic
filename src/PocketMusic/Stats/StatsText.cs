@@ -101,8 +101,10 @@ internal static class StatsText
 
     private static string Percentage(decimal rate, bool speech)
     {
-        var rounded = (long)Math.Round(rate, MidpointRounding.AwayFromZero);
-        return speech ? Percent.Count(rounded) : TextFormat.Number(rounded) + "\u00a0%";
+        var rounded = (int)Math.Round(rate, MidpointRounding.AwayFromZero);
+
+        // Turkish says the word before the number, and its voice reads the sign so.
+        return speech && Percent.One != "%" ? Percent.Count(rounded) : TextFormat.Percent(rounded);
     }
 
     private static string Separator(bool speech) => speech ? ", " : " · ";

@@ -126,6 +126,50 @@ public sealed class TextFormatterTests
         }
     }
 
+    private static ITextFormatter Of(string language) => TextFormat.For(UiLanguage.Culture(language));
+
+    [TestCase("es", "1 canción", "2 canciones", "5 canciones", "21 canciones")]
+    [TestCase("pt", "1 música", "2 músicas", "5 músicas", "21 músicas")]
+    [TestCase("de", "1 Titel", "2 Titel", "5 Titel", "21 Titel")]
+    [TestCase("tr", "1 parça", "2 parça", "5 parça", "21 parça")]
+    [TestCase("pl", "1 utwór", "2 utwory", "5 utworów", "21 utworów")]
+    public void TheOtherLanguagesCount(string language, string one, string two, string five, string twentyOne)
+    {
+        var format = Of(language);
+        Assert.That(new long[] { 1, 2, 5, 21 }.Select(n => format.Count(n, format.Noun(Noun.Track))), Is.EqualTo(new[] { one, two, five, twentyOne }));
+        foreach (var noun in Enum.GetValues<Noun>())
+            Assert.That(format.Noun(noun).One, Is.Not.Empty, $"{noun}");
+    }
+
+    [Test]
+    public void PolishTakesTheFewAfterTwoToFourExceptInTheTeens()
+    {
+        var format = Of("pl");
+        var files = format.Noun(Noun.File);
+        Assert.That(new long[] { 2, 4, 22, 104 }.Select(n => format.Form(n, files)), Is.All.EqualTo("pliki"));
+        Assert.That(new long[] { 0, 5, 11, 12, 14, 21, 101, 112 }.Select(n => format.Form(n, files)), Is.All.EqualTo("plików"));
+        Assert.That(format.SpokenTimeGenitive(TimeSpan.FromSeconds(3722)), Is.EqualTo("1 godziny 2 minut 2 sekund"));
+    }
+
+    [TestCase("es", "12.400,5", "45\u00a0%", "3 d 4 h", "hace 3 días", "5 de enero de 2026", "5 de ene.")]
+    [TestCase("pt", "12.400,5", "45%", "3 d 4 h", "há 3 dias", "5 de janeiro de 2026", "5 de jan.")]
+    [TestCase("de", "12.400,5", "45\u00a0%", "3 Tg. 4 Std.", "vor 3 Tagen", "5. Januar 2026", "5. Jan.")]
+    [TestCase("tr", "12.400,5", "%45", "3 g 4 sa", "3 gün önce", "5 Ocak 2026", "5 Oca")]
+    [TestCase("pl", "12\u00a0400,5", "45%", "3 d 4 godz.", "3 dni temu", "5 stycznia 2026", "5 sty")]
+    public void TheOtherLanguagesWriteNumbersTimesAndDates(string language, string number, string percent, string length, string ago, string date, string shortDate)
+    {
+        var format = Of(language);
+        var day = new DateTime(2026, 1, 5);
+        var now = new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+        Assert.That(format.Number(12400.5m), Is.EqualTo(number));
+        Assert.That(format.Percent(45), Is.EqualTo(percent));
+        Assert.That(format.TotalTime(TimeSpan.FromHours(76)), Is.EqualTo(length));
+        Assert.That(format.RelativeDate(now.AddDays(-3), now, TimeZoneInfo.Utc), Is.EqualTo(ago));
+        Assert.That(format.Date(day, withYear: true), Is.EqualTo(date));
+        Assert.That(format.ShortDate(day), Is.EqualTo(shortDate));
+        Assert.That(Enumerable.Range(1, 12).Select(m => format.MonthName(m)).Distinct().Count(), Is.EqualTo(12));
+    }
+
     [Test]
     public void MonthNames()
     {

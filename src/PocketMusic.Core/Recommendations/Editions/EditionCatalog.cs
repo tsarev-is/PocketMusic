@@ -118,7 +118,7 @@ public static class EditionCatalog
         int.TryParse(slot, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number is >= 1 and <= MaxMixes ? number : 0;
 
     private static IEnumerable<string> SavedTitles(EditionList list) =>
-        new[] { UiLanguage.English, UiLanguage.Russian }.Select(language =>
+        UiLanguage.All.Select(language =>
             CoreStrings.ResourceManager.GetString(list.TitleKey, UiLanguage.Culture(language)) ?? list.TitleKey);
 
     /// <summary>

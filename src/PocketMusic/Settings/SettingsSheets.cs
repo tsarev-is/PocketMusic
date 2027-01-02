@@ -67,7 +67,7 @@ internal static class SettingsSheets
     private static IEnumerable<Control> Languages(SettingsViewModel model)
     {
         yield return SettingsLayout.SectionHeading(Strings.Settings_Language);
-        foreach (var choice in new[] { null, UiLanguage.English, UiLanguage.Russian })
+        foreach (var choice in UiLanguage.All.Prepend<string?>(null))
         {
             var radio = SettingsLayout.Choice(SettingsText.Language(choice, model.SystemLanguage), model.ChosenLanguage == choice, "AppearanceLanguages");
             radio.Click += (_, _) => model.ChooseLanguage(choice);

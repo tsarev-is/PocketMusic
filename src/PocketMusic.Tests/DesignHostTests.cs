@@ -399,10 +399,10 @@ public sealed class DesignHostTests
             progress.IsVisible = true;
             progress.ReportFraction("Копия", null);
             progress.ReportFraction("Копия", .404);
-            Assert.That(AutomationProperties.GetName(progress), Is.EqualTo("Копия, 40%"));
+            Assert.That(AutomationProperties.GetName(progress), Is.EqualTo("Копия, 40\u00a0%"));
             var peer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(progress);
             Assert.That((peer.GetName(), peer.IsContentElement(), peer.GetAutomationControlType()),
-                Is.EqualTo(("Копия, 40%", true, Avalonia.Automation.Peers.AutomationControlType.ProgressBar)));
+                Is.EqualTo(("Копия, 40\u00a0%", true, Avalonia.Automation.Peers.AutomationControlType.ProgressBar)));
             progress.ReportFraction("Копия", 1);
             Assert.That(announcements, Is.EqualTo(new[] { "Копия, Начато", "Копия, Завершено" }));
             DesignControlTests.Tap(window, Center(favorite, window));

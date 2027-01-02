@@ -203,7 +203,7 @@ No. Pocket Music has no account and no server of its own. An account is needed o
 
 Which languages does it speak?
 
-English and Russian. It follows the system language by default; change it in Settings, Appearance, Language.
+English, German, Polish, Portuguese, Russian, Spanish and Turkish. It follows the system language by default; change it in Settings, Appearance, Language.
 
 Is there a version for the computer?
 

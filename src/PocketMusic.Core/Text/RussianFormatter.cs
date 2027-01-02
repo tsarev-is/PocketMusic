@@ -114,4 +114,14 @@ public sealed class RussianFormatter : ITextFormatter
         if (time.Seconds > 0 || parts.Count == 0) parts.Add(Count(time.Seconds, second));
         return string.Join(" ", parts);
     }
+
+    /// <inheritdoc />
+    public string ShortDate(DateTime date)
+    {
+        var day = date.ToString("d MMM", Culture);
+        return day.EndsWith('.') || date.Month == 5 ? day : day + ".";
+    }
+
+    /// <inheritdoc />
+    public bool HasFewAndMany => true;
 }

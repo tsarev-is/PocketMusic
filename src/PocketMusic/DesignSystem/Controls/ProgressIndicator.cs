@@ -83,7 +83,7 @@ public sealed class ProgressIndicator : StackPanel
     /// The share that is done, from 0 to 1; <see langword="null"/> while it is not known.
     /// </param>
     public void ReportFraction(string operation, double? fraction) => Update(operation, fraction, operation,
-        fraction is { } share ? string.Format(Strings.ActionState, operation, $"{Math.Round(Math.Clamp(share, 0, 1) * 100)}%") : operation,
+        fraction is { } share ? string.Format(Strings.ActionState, operation, TextFormat.Percent((int)Math.Round(Math.Clamp(share, 0, 1) * 100))) : operation,
         finished: fraction >= 1);
 
     private void Update(string operation, double? share, string text, string name, bool finished)

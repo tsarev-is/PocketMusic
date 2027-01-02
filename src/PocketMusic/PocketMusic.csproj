@@ -4,7 +4,7 @@
         <TargetFramework>net10.0</TargetFramework>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
         <IsTrimmable>true</IsTrimmable>
-        <!-- Strings.resx holds English, the satellite Strings.ru.resx Russian. -->
+        <!-- Strings.resx holds English, each satellite Strings.(language).resx another language. -->
         <NeutralLanguage>en</NeutralLanguage>
     </PropertyGroup>
 

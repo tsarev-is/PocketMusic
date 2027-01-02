@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Pocket Music</string>
+    <string name="widget_empty">Müzik seçmek için dokunun</string>
+    <string name="widget_open">Şimdi çalıyor</string>
+    <string name="widget_previous">Önceki parça</string>
+    <string name="widget_play">Oynat</string>
+    <string name="widget_pause">Duraklat</string>
+    <string name="widget_next">Sonraki parça</string>
+    <string name="widget_like">Beğenilenlere ekle</string>
+    <string name="widget_unlike">Beğenilenlerden çıkar</string>
+</resources>

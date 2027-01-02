@@ -32,14 +32,34 @@ VIAddVersionKey LegalCopyright "MIT License"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE English
 !insertmacro MUI_LANGUAGE Russian
+!insertmacro MUI_LANGUAGE German
+!insertmacro MUI_LANGUAGE Spanish
+!insertmacro MUI_LANGUAGE Polish
+!insertmacro MUI_LANGUAGE PortugueseBR
+!insertmacro MUI_LANGUAGE Turkish
 
 LangString Running ${LANG_ENGLISH} "Pocket Music is running. Quit it (also from the tray) and try again."
 LangString Running ${LANG_RUSSIAN} "Pocket Music запущен. Закройте его (в том числе в трее) и повторите."
+LangString Running ${LANG_GERMAN} "Pocket Music läuft noch. Beende die App (auch im Infobereich) und versuche es erneut."
+LangString Running ${LANG_SPANISH} "Pocket Music está abierto. Ciérralo (también en la bandeja) e inténtalo de nuevo."
+LangString Running ${LANG_POLISH} "Pocket Music jest uruchomiony. Zamknij go (także w zasobniku) i spróbuj ponownie."
+LangString Running ${LANG_PORTUGUESEBR} "O Pocket Music está aberto. Feche-o (também na bandeja) e tente novamente."
+LangString Running ${LANG_TURKISH} "Pocket Music çalışıyor. Uygulamadan çıkın (sistem tepsisinden de) ve yeniden deneyin."
 
 LangString Foreign ${LANG_ENGLISH} "This folder holds other files. Choose an empty one or a new one."
 LangString Foreign ${LANG_RUSSIAN} "В этой папке есть другие файлы. Выберите пустую или новую."
+LangString Foreign ${LANG_GERMAN} "In diesem Ordner liegen andere Dateien. Wähle einen leeren oder neuen Ordner."
+LangString Foreign ${LANG_SPANISH} "Esta carpeta contiene otros archivos. Elige una vacía o una nueva."
+LangString Foreign ${LANG_POLISH} "W tym folderze są inne pliki. Wybierz pusty lub nowy folder."
+LangString Foreign ${LANG_PORTUGUESEBR} "Esta pasta tem outros arquivos. Escolha uma vazia ou uma nova."
+LangString Foreign ${LANG_TURKISH} "Bu klasörde başka dosyalar var. Boş ya da yeni bir klasör seçin."
 LangString Space ${LANG_ENGLISH} "There is not enough free space on the disk."
 LangString Space ${LANG_RUSSIAN} "На диске не хватает места."
+LangString Space ${LANG_GERMAN} "Auf dem Datenträger ist nicht genug Platz."
+LangString Space ${LANG_SPANISH} "No hay suficiente espacio libre en el disco."
+LangString Space ${LANG_POLISH} "Na dysku brakuje miejsca."
+LangString Space ${LANG_PORTUGUESEBR} "Não há espaço livre suficiente no disco."
+LangString Space ${LANG_TURKISH} "Diskte yeterli boş alan yok."
 
 Var Update
 

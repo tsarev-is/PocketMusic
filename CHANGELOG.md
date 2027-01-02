@@ -8,6 +8,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ### Added
 
+- Spanish, Portuguese, German, Turkish and Polish, beside English and Russian, on the phone and in the desktop client. The app takes the language of the system; choose another one in the Android settings of the app, or on the computer in the settings, “Appearance”, “Language”.
 - New music from the network for all your mixes, not only for a few. The app looks for artists similar to yours by their IDs in MusicBrainz, and most files have none. Now it asks MusicBrainz for the ID once a day on Wi-Fi, by the name of the artist and the title of one of their tracks. History and ratings are not sent. “Similar artists and new releases” in the external services switches it off, and its description says what is sent.
 - Desktop: the computer finds similar artists by itself, as the phone does. Mixes made on the computer had no new music of their own before.
 

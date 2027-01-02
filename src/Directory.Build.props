@@ -8,7 +8,7 @@
         <EnableSourceLink>false</EnableSourceLink>
         <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
         <!-- The interface languages: only their satellite assemblies go into the package. -->
-        <SatelliteResourceLanguages>en;ru</SatelliteResourceLanguages>
+        <SatelliteResourceLanguages>en;ru;es;pt;de;tr;pl</SatelliteResourceLanguages>
     </PropertyGroup>
 
     <!-- Default Android SDK and JDK when they sit in the usual places; explicit -p: values still win. -->

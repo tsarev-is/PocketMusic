@@ -583,7 +583,7 @@ public static class ShellTexts
     /// <summary>
     /// The interface languages: the names a queue was saved with can be in any of them.
     /// </summary>
-    private static readonly CultureInfo[] Languages = [CultureInfo.InvariantCulture, CultureInfo.GetCultureInfo("ru")];
+    private static readonly CultureInfo[] Languages = [.. UiLanguage.All.Select(UiLanguage.Culture)];
 
     /// <summary>
     /// The names the app gives a queue of tracks itself, kept with the queue in the language of that moment.

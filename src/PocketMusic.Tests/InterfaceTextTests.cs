@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Text;
 
 namespace PocketMusic.Tests;
 
@@ -55,20 +56,31 @@ public sealed class InterfaceTextTests
     }
 
     [Test]
-    public void EveryKeyHasBothLanguagesWithTheSamePlaceholders()
+    public void EveryKeyHasAllLanguagesWithTheSamePlaceholders()
     {
         var problems = new List<string>();
-        Assert.That(ResourcePairs().Count(), Is.EqualTo(2), "Strings and CoreStrings");
-        foreach (var (neutral, russian) in ResourcePairs())
-            problems.AddRange(MissingTranslations(Resx(neutral), Resx(russian)).Select(problem => Path.GetFileName(neutral) + ": " + problem));
         var android = Path.Combine(RepositoryPaths.Root(), "src", "PocketMusic.Android", "Resources");
-        foreach (var russian in Directory.EnumerateFiles(Path.Combine(android, "values-ru"), "*.xml"))
+        Assert.That(NeutralFiles().Count(), Is.EqualTo(2), "Strings and CoreStrings");
+        foreach (var language in Translations)
         {
-            var name = Path.GetFileName(russian);
-            problems.AddRange(MissingTranslations(AndroidStrings(Path.Combine(android, "values", name)), AndroidStrings(russian))
-                .Select(problem => name + ": " + problem));
+            foreach (var neutral in NeutralFiles())
+                problems.AddRange(MissingTranslations(Resx(neutral), Resx(Translated(neutral, language)), language).Select(problem => Path.GetFileName(neutral) + ": " + problem));
+            var files = Directory.EnumerateFiles(Path.Combine(android, "values-" + language), "*.xml").ToArray();
+            Assert.That(files, Is.Not.Empty, language);
+            foreach (var file in files)
+                problems.AddRange(MissingTranslations(AndroidStrings(Path.Combine(android, "values", Path.GetFileName(file))), AndroidStrings(file), language)
+                    .Select(problem => Path.GetFileName(file) + ": " + problem));
         }
+
         Assert.That(problems, Is.Empty);
+    }
+
+    [Test]
+    public void ATranslationIsWrittenInItsLanguage()
+    {
+        var found = Translations.Where(language => language != UiLanguage.Russian).SelectMany(language => NeutralFiles().Select(neutral => Translated(neutral, language)))
+            .SelectMany(path => Resx(path).Where(entry => Cyrillic.IsMatch(entry.Value)).Select(entry => Path.GetFileName(path) + ": " + entry.Key));
+        Assert.That(found, Is.Empty);
     }
 
     [Test]
@@ -174,28 +186,32 @@ public sealed class InterfaceTextTests
     /// <param name="english">
     /// The neutral values by key.
     /// </param>
-    /// <param name="russian">
-    /// The Russian values by key.
+    /// <param name="translated">
+    /// The values of the other language by key.
+    /// </param>
+    /// <param name="language">
+    /// That language.
     /// </param>
     /// <returns>
     /// One line per problem, naming the key.
     /// </returns>
-    internal static List<string> MissingTranslations(IReadOnlyDictionary<string, string> english, IReadOnlyDictionary<string, string> russian)
+    internal static List<string> MissingTranslations(IReadOnlyDictionary<string, string> english, IReadOnlyDictionary<string, string> translated, string language = UiLanguage.Russian)
     {
+        var name = UiLanguage.Culture(language).Parent.EnglishName;
         var problems = new List<string>();
-        var plurals = english.Keys.Concat(russian.Keys).Select(PluralStem).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        foreach (var key in english.Keys.Concat(russian.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        var plurals = english.Keys.Concat(translated.Keys).Select(PluralStem).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        foreach (var key in english.Keys.Concat(translated.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
             if (PluralStem(key) is not null)
                 continue;
             var hasEnglish = english.TryGetValue(key, out var en) && !string.IsNullOrWhiteSpace(en);
-            var hasRussian = russian.TryGetValue(key, out var ru) && !string.IsNullOrWhiteSpace(ru);
+            var hasTranslated = translated.TryGetValue(key, out var ru) && !string.IsNullOrWhiteSpace(ru);
             if (!hasEnglish)
                 problems.Add(key + ": no English value");
-            else if (!hasRussian)
-                problems.Add(key + ": no Russian value");
+            else if (!hasTranslated)
+                problems.Add(key + $": no {name} value");
             else
-                problems.AddRange(PlaceholderProblem(key, en!, ru!));
+                problems.AddRange(PlaceholderProblem(key, en!, ru!, name));
             if (hasEnglish && Cyrillic.IsMatch(en!))
                 problems.Add(key + ": Cyrillic in the English value");
         }
@@ -205,11 +221,11 @@ public sealed class InterfaceTextTests
             foreach (var form in new[] { "One", "Other" })
                 if (!english.TryGetValue(stem + "." + form, out var value) || string.IsNullOrWhiteSpace(value))
                     problems.Add($"{stem}: no English form {form}");
-            foreach (var form in new[] { "One", "Few", "Many" })
-                if (!russian.TryGetValue(stem + "." + form, out var value) || string.IsNullOrWhiteSpace(value))
-                    problems.Add($"{stem}: no Russian form {form}");
-            // Every form of both languages, each on its own: a Russian form is never hidden behind the English one of the same name.
-            var forms = PluralForms.SelectMany(form => new[] { english.GetValueOrDefault(stem + "." + form), russian.GetValueOrDefault(stem + "." + form) })
+            foreach (var form in TextFormat.For(UiLanguage.Culture(language)).HasFewAndMany ? new[] { "One", "Few", "Many" } : ["One", "Other"])
+                if (!translated.TryGetValue(stem + "." + form, out var value) || string.IsNullOrWhiteSpace(value))
+                    problems.Add($"{stem}: no {name} form {form}");
+            // Every form of both languages, each on its own: a translated form is never hidden behind the English one of the same name.
+            var forms = PluralForms.SelectMany(form => new[] { english.GetValueOrDefault(stem + "." + form), translated.GetValueOrDefault(stem + "." + form) })
                 .OfType<string>().Select(Placeholders).Distinct().ToList();
             if (forms.Count > 1)
                 problems.Add($"{stem}: forms with different placeholders");
@@ -235,12 +251,12 @@ public sealed class InterfaceTextTests
             .Select(token => $"{relativePath}:{source[..token.Index].Count(c => c == '\n') + 1}: {token.Groups["text"].Value}")
             .ToList();
 
-    private static IEnumerable<string> PlaceholderProblem(string key, string english, string russian)
+    private static IEnumerable<string> PlaceholderProblem(string key, string english, string translated, string language)
     {
         var en = Placeholders(english);
-        var ru = Placeholders(russian);
+        var ru = Placeholders(translated);
         if (en != ru)
-            yield return $"{key}: placeholders {(en.Length == 0 ? "none" : en)} in English, {(ru.Length == 0 ? "none" : ru)} in Russian";
+            yield return $"{key}: placeholders {(en.Length == 0 ? "none" : en)} in English, {(ru.Length == 0 ? "none" : ru)} in {language}";
     }
 
     private static string Placeholders(string text) =>
@@ -263,14 +279,17 @@ public sealed class InterfaceTextTests
     }
 
     // Every neutral resource file of the projects with its Russian one; a neutral file without a Russian one fails the parity check.
-    private static IEnumerable<(string Neutral, string Russian)> ResourcePairs() =>
+    private static IEnumerable<string> Translations => UiLanguage.All.Where(language => language != UiLanguage.English);
+
+    private static IEnumerable<string> NeutralFiles() =>
         new[] { "PocketMusic", "PocketMusic.Core", "PocketMusic.Android" }
             .SelectMany(project => Sources(Path.Combine(RepositoryPaths.Root(), "src", project), "*.resx"))
-            .Where(path => !Path.GetFileNameWithoutExtension(path).Contains('.'))
-            .Select(path => (path, Path.ChangeExtension(path, ".ru.resx")));
+            .Where(path => !Path.GetFileNameWithoutExtension(path).Contains('.'));
+
+    private static string Translated(string neutral, string language) => Path.ChangeExtension(neutral, $".{language}.resx");
 
     private static IEnumerable<(string Name, string Path)> ResourceFiles() =>
-        ResourcePairs().SelectMany(pair => new[] { pair.Neutral, pair.Russian }).Select(path => (Path.GetFileName(path), path));
+        NeutralFiles().SelectMany(neutral => Translations.Select(language => Translated(neutral, language)).Prepend(neutral)).Select(path => (Path.GetFileName(path), path));
 
     private static IEnumerable<(string Name, string Path)> AndroidValueFiles()
     {

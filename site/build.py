@@ -591,7 +591,7 @@ def llms(pages, changelog):
         "> Pocket Music is a free, open source (MIT) music player for Android 14 and newer (arm64), 64-bit Linux and 64-bit Windows. It plays your "
         "own music files, searches and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek, and makes recommendations (My Radio, "
         "mixes, new releases, weekly discoveries) from the listening history on your own devices. The phone and the computer sync directly in the "
-        "local network, and each can control the music on the other. No ads, no subscription, no account, no server. Interface in English and Russian.", "",
+        "local network, and each can control the music on the other. No ads, no subscription, no account, no server. Interface in English, German, Polish, Portuguese, Russian, Spanish and Turkish.", "",
         f"Latest version: {latest_phone(changelog)['version']} for Android ({latest_phone(changelog)['date']}), {desktop_version()} for Linux and Windows. "
         "The files are on GitHub releases, not in Google Play; the app updates itself from there.", "",
         "## Pages", "",

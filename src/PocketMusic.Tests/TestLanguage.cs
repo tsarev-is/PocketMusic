@@ -1,4 +1,5 @@
 using System.Globalization;
+using PocketMusic.Core.Text;
 
 [assembly: SetUICulture("ru-RU")]
 
@@ -35,7 +36,7 @@ internal static class TestLanguage
     /// </returns>
     public static IDisposable Use(string language)
     {
-        var culture = language == "ru" ? Russian : English;
+        var culture = UiLanguage.Culture(language);
         var previousDefault = CultureInfo.DefaultThreadCurrentUICulture;
         var previous = CultureInfo.CurrentUICulture;
         CultureInfo.DefaultThreadCurrentUICulture = culture;

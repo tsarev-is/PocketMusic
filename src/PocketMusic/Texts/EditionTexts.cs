@@ -185,10 +185,7 @@ public static class EditionTexts
     /// </returns>
     public static string PlaylistName(Edition edition)
     {
-        var culture = TextFormat.Current.Culture;
-        var day = TextFormat.Current == TextFormat.Russian ? edition.Day.ToString("d MMM", culture) : edition.Day.ToString("MMM d", culture);
-        if (TextFormat.Current == TextFormat.Russian && !day.EndsWith('.') && edition.Day.Month != 5)
-            day += ".";
+        var day = TextFormat.Current.ShortDate(edition.Day.ToDateTime(TimeOnly.MinValue));
         return edition.Title + " · " + day + (edition.Hour is { } hour ? ", " + Hour(hour) : string.Empty);
     }
 

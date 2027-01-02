@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+    <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+    <resheader name="version"><value>2.0</value></resheader>
+    <data name="Car.FromNetwork" xml:space="preserve"><value>Çevrimiçi</value></data>
+    <data name="Car.Home" xml:space="preserve"><value>Ana sayfa</value></data>
+    <data name="Car.Playlists" xml:space="preserve"><value>Çalma listeleri</value></data>
+    <data name="Car.Library" xml:space="preserve"><value>Kitaplık</value></data>
+    <data name="Car.Continue" xml:space="preserve"><value>Devam et</value></data>
+    <data name="Car.MyRadio" xml:space="preserve"><value>Radyom</value></data>
+    <data name="Car.Liked" xml:space="preserve"><value>Beğenilenler</value></data>
+    <data name="Car.Recent" xml:space="preserve"><value>Son eklenenler</value></data>
+    <data name="Car.Artists" xml:space="preserve"><value>Sanatçılar</value></data>
+    <data name="Car.Albums" xml:space="preserve"><value>Albümler</value></data>
+    <data name="Car.Tracks" xml:space="preserve"><value>Parçalar</value></data>
+    <data name="Car.Play" xml:space="preserve"><value>Oynat</value></data>
+    <data name="Car.Shuffle" xml:space="preserve"><value>Karıştır</value></data>
+    <data name="Car.NewEdition" xml:space="preserve"><value>Yeni sürüm</value></data>
+    <data name="Car.Like" xml:space="preserve"><value>Beğenilenlere ekle</value></data>
+    <data name="Car.Unlike" xml:space="preserve"><value>Beğenilenlerden kaldır</value></data>
+    <data name="Car.ShuffleOn" xml:space="preserve"><value>Karıştırmayı aç</value></data>
+    <data name="Car.ShuffleOff" xml:space="preserve"><value>Karıştırmayı kapat</value></data>
+    <data name="Car.RepeatAll" xml:space="preserve"><value>Sırayı tekrarla</value></data>
+    <data name="Car.RepeatOne" xml:space="preserve"><value>Parçayı tekrarla</value></data>
+    <data name="Car.RepeatOff" xml:space="preserve"><value>Tekrarı kapat</value></data>
+    <data name="Car.Unavailable" xml:space="preserve"><value>Müzik şu anda kullanılamıyor</value></data>
+    <data name="Car.NotFound" xml:space="preserve"><value>Koleksiyonunuzda bulunamadı: {0}</value></data>
+    <data name="Car.SearchSource" xml:space="preserve"><value>“{0}” araması</value></data>
+    <data name="Speech.Track" xml:space="preserve"><value>Parça “{0}”, sanatçı {1}, {2}</value></data>
+    <data name="Speech.Playing" xml:space="preserve"><value>şu an çalıyor</value></data>
+    <data name="Speech.Paused" xml:space="preserve"><value>duraklatıldı</value></data>
+    <data name="Speech.Disliked" xml:space="preserve"><value>beğenmediniz, atlanıyor</value></data>
+    <data name="Speech.Excluded" xml:space="preserve"><value>sanatçı hariç tutuldu, atlanıyor</value></data>
+    <data name="Speech.FromNetwork" xml:space="preserve"><value>çevrimiçi</value></data>
+    <data name="Tracks.Untitled" xml:space="preserve"><value>Parça {0}</value></data>
+    <data name="Tracks.YouTubeVideo" xml:space="preserve"><value>YouTube videosu · {0}</value></data>
+    <data name="Tracks.NotInCollection" xml:space="preserve"><value>Koleksiyonunuzda yok</value></data>
+    <data name="Library.UnknownArtist" xml:space="preserve"><value>Bilinmeyen sanatçı</value></data>
+    <data name="Library.Folders.One" xml:space="preserve"><value>klasör</value></data>
+    <data name="Queue.Title" xml:space="preserve"><value>Sıra</value></data>
+    <data name="Replacement.QualityHigher" xml:space="preserve"><value>daha yüksek kalite</value></data>
+    <data name="Replacement.BelowTarget" xml:space="preserve"><value>daha iyi ama hedefin altında</value></data>
+    <data name="Replacement.MoreSpace" xml:space="preserve"><value>daha çok yer kaplar</value></data>
+    <data name="Replacement.AlbumInsteadOfClip" xml:space="preserve"><value>videonun sesi yerine albüm kaydı</value></data>
+    <data name="Replacement.NotConfirmed" xml:space="preserve"><value>Kalite doğrulanmadı</value></data>
+    <data name="Replacement.Gain" xml:space="preserve"><value>{0}: {2} yerine {1}</value></data>
+    <data name="Sniff.Unreadable" xml:space="preserve"><value>dosya okunamıyor: {0}</value></data>
+    <data name="Sniff.Unsupported" xml:space="preserve"><value>biçim desteklenmiyor: {0}</value></data>
+    <data name="Sniff.TooShort" xml:space="preserve"><value>çok kısa</value></data>
+    <data name="Sniff.UnknownFormat" xml:space="preserve"><value>bilinmeyen biçim</value></data>
+    <data name="Sniff.Id3HeaderCut" xml:space="preserve"><value>ID3 başlığı eksik</value></data>
+    <data name="Sniff.CutInsideTags" xml:space="preserve"><value>dosya etiketlerin içinde kesiliyor</value></data>
+    <data name="Sniff.NoAudioAfterTags" xml:space="preserve"><value>etiketlerden sonra ses yok</value></data>
+    <data name="Sniff.OggPageCut" xml:space="preserve"><value>Ogg sayfası eksik</value></data>
+    <data name="Sniff.Mp4NoAudio" xml:space="preserve"><value>MP4 dosyasında ses kanalı yok</value></data>
+    <data name="Sniff.Mp4NotAac" xml:space="preserve"><value>MP4 mp4a, AAC değil</value></data>
+    <data name="Sniff.EbmlHeaderCut" xml:space="preserve"><value>EBML başlığı eksik</value></data>
+    <data name="Sniff.NoMatroskaSegment" xml:space="preserve"><value>Matroska segmenti yok</value></data>
+    <data name="Sniff.MatroskaNoAudio" xml:space="preserve"><value>Matroska dosyasında ses kanalı yok</value></data>
+    <data name="Editions.ArtistsAnd" xml:space="preserve"><value>{0} ve {1}</value></data>
+    <data name="Editions.Family.HipHop" xml:space="preserve"><value>Hip hop</value></data>
+    <data name="Editions.Family.Electronic" xml:space="preserve"><value>Elektronik</value></data>
+    <data name="Editions.Family.Rock" xml:space="preserve"><value>Rock</value></data>
+    <data name="Editions.Family.Pop" xml:space="preserve"><value>Pop</value></data>
+    <data name="Editions.Family.Classical" xml:space="preserve"><value>Klasik</value></data>
+    <data name="Editions.Family.Jazz" xml:space="preserve"><value>Caz</value></data>
+    <data name="Editions.Family.Folk" xml:space="preserve"><value>Folk</value></data>
+    <data name="Editions.Mix" xml:space="preserve"><value>Miks</value></data>
+    <data name="Editions.OnRepeat" xml:space="preserve"><value>Tekrar tekrar</value></data>
+    <data name="Editions.FavoritesMix" xml:space="preserve"><value>Beğenilenler miksi</value></data>
+    <data name="Editions.ReleaseRadar" xml:space="preserve"><value>Yeni çıkanlar</value></data>
+    <data name="Editions.Discoveries" xml:space="preserve"><value>Haftalık keşifler</value></data>
+    <data name="Editions.ForgottenFavorites" xml:space="preserve"><value>Unutulan favoriler</value></data>
+    <data name="Editions.WeeklyMood" xml:space="preserve"><value>Haftanın modu</value></data>
+    <data name="Editions.RightNow" xml:space="preserve"><value>Şu an için</value></data>
+    <data name="Mood.DarkEvenings" xml:space="preserve"><value>Karanlık akşamlar</value></data>
+    <data name="Mood.HeavySound" xml:space="preserve"><value>Sert sesler</value></data>
+    <data name="Mood.FullPower" xml:space="preserve"><value>Tam güç</value></data>
+    <data name="Mood.WarmEvenings" xml:space="preserve"><value>Sıcacık akşamlar</value></data>
+    <data name="Mood.GoodMood" xml:space="preserve"><value>Keyifler yerinde</value></data>
+    <data name="Mood.BrightMorning" xml:space="preserve"><value>Enerjik sabah</value></data>
+    <data name="Mood.BeforeTheParty" xml:space="preserve"><value>Partiden önce</value></data>
+    <data name="Mood.EveningWithFriends" xml:space="preserve"><value>Arkadaşlarla akşam</value></data>
+    <data name="Mood.DancingTillDawn" xml:space="preserve"><value>Sabaha kadar dans</value></data>
+    <data name="Mood.SlowEvenings" xml:space="preserve"><value>Ağır akşamlar</value></data>
+    <data name="Mood.CalmDays" xml:space="preserve"><value>Sakin günler</value></data>
+    <data name="Mood.GentleLift" xml:space="preserve"><value>Hafif bir canlanma</value></data>
+    <data name="Mood.QuietSadness" xml:space="preserve"><value>Sessiz hüzün</value></data>
+    <data name="Mood.ThoughtfulDays" xml:space="preserve"><value>Düşünceli günler</value></data>
+    <data name="Mood.BrightSadness" xml:space="preserve"><value>Tatlı hüzün</value></data>
+    <data name="Facets.MixedStyles" xml:space="preserve"><value>Karışık tarzlar</value></data>
+    <data name="Recaps.MonthTitle" xml:space="preserve"><value>{0} özeti</value></data>
+    <data name="Recaps.YearTitle" xml:space="preserve"><value>{0} yılım</value></data>
+    <data name="Imports.TransferFrom" xml:space="preserve"><value>Aktarım: {0}</value></data>
+    <data name="Imports.DefaultName" xml:space="preserve"><value>İçe aktarma</value></data>
+    <data name="Imports.FromYouTubeMusic" xml:space="preserve"><value>YouTube Music'ten</value></data>
+    <data name="Imports.FromM3u" xml:space="preserve"><value>M3U dosyasından</value></data>
+    <data name="Imports.FromCsv" xml:space="preserve"><value>CSV dosyasından</value></data>
+    <data name="Imports.FromText" xml:space="preserve"><value>Metinden</value></data>
+    <data name="Imports.FromSpotify" xml:space="preserve"><value>Spotify'dan</value></data>
+    <data name="Imports.WishlistYouTubeMusic" xml:space="preserve"><value>YouTube Music'ten aktarıldı</value></data>
+    <data name="Imports.WishlistSpotify" xml:space="preserve"><value>Spotify'dan aktarıldı</value></data>
+    <data name="Imports.WishlistList" xml:space="preserve"><value>İçe aktarılan liste</value></data>
+    <data name="Imports.LikedVideos" xml:space="preserve"><value>Beğenilenler</value></data>
+    <data name="Imports.VkUnknownPage" xml:space="preserve"><value>bilinmeyen sayfa</value></data>
+    <data name="Imports.VkNoName" xml:space="preserve"><value>sanatçı veya parça adı yok</value></data>
+    <data name="Imports.VkBadRow" xml:space="preserve"><value>satır okunamadı</value></data>
+    <data name="Imports.VkEntries" xml:space="preserve"><value>{0} · kayıt {1}</value></data>
+    <data name="Imports.VkJson" xml:space="preserve"><value>JSON · müzik bölümündeki dosya {0} · açılmadı</value></data>
+    <data name="Imports.VkContents" xml:space="preserve"><value>içindekiler</value></data>
+    <data name="Imports.VkPlaylist" xml:space="preserve"><value>çalma listesi</value></data>
+    <data name="Imports.VkTracks" xml:space="preserve"><value>ses kayıtları</value></data>
+    <data name="Imports.VkPage" xml:space="preserve"><value>{0} · {1} · {2} · satır {3}</value></data>
+    <data name="Imports.VkTotal" xml:space="preserve"><value>{0} · sayfa {1} · satır {2}</value></data>
+    <data name="Imports.VkName" xml:space="preserve"><value>&lt;ad&gt;</value></data>
+    <data name="Imports.VkText" xml:space="preserve"><value>[metin {0}]</value></data>
+    <data name="Library.Folders.Other" xml:space="preserve"><value>klasör</value></data>
+    <data name="Car.Back15" xml:space="preserve"><value>15 sn geri</value></data>
+    <data name="Car.Forward30" xml:space="preserve"><value>30 sn ileri</value></data>
+    <data name="Radio.MoodCalm" xml:space="preserve"><value>Sakin</value></data>
+    <data name="Radio.MoodDance" xml:space="preserve"><value>Dans</value></data>
+    <data name="Radio.MoodEnergetic" xml:space="preserve"><value>Enerjik</value></data>
+    <data name="Radio.MoodFocus" xml:space="preserve"><value>Odaklanma</value></data>
+    <data name="Radio.MoodRun" xml:space="preserve"><value>Koşu</value></data>
+    <data name="Radio.MoodSad" xml:space="preserve"><value>Hüzünlü</value></data>
+    <data name="Radio.Seed" xml:space="preserve"><value>Radyo</value></data>
+    <data name="Search.ArtistChoir" xml:space="preserve"><value>koro</value></data>
+    <data name="Search.ArtistGroup" xml:space="preserve"><value>grup</value></data>
+    <data name="Search.ArtistOrchestra" xml:space="preserve"><value>orkestra</value></data>
+    <data name="Search.ArtistPerson" xml:space="preserve"><value>sanatçı</value></data>
+</root>

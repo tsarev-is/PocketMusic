@@ -147,7 +147,7 @@ internal sealed class WeekMood
     private static readonly string[] MoodKeys = ["Mood.DarkEvenings", "Mood.HeavySound", "Mood.FullPower", "Mood.WarmEvenings", "Mood.GoodMood", "Mood.BrightMorning", "Mood.BeforeTheParty", "Mood.EveningWithFriends", "Mood.DancingTillDawn", "Mood.SlowEvenings", "Mood.CalmDays", "Mood.GentleLift", "Mood.QuietSadness", "Mood.ThoughtfulDays", "Mood.BrightSadness"];
 
     private static readonly System.Globalization.CultureInfo[] Languages =
-        [Text.UiLanguage.Culture(Text.UiLanguage.English), Text.UiLanguage.Culture(Text.UiLanguage.Russian)];
+        [.. Text.UiLanguage.All.Select(Text.UiLanguage.Culture)];
 
     private static double[] Place(SoundTraits t) =>
         [t.Moods.Aggressive, t.Moods.Happy, t.Moods.Party, t.Moods.Relaxed, t.Moods.Sad, ((t.Arousal ?? 5) - 1) / 8, ((t.Valence ?? 5) - 1) / 8];

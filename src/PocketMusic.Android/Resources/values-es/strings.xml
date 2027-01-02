@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Pocket Music</string>
+    <string name="widget_empty">Toca para elegir música</string>
+    <string name="widget_open">Ahora suena</string>
+    <string name="widget_previous">Canción anterior</string>
+    <string name="widget_play">Reproducir</string>
+    <string name="widget_pause">Pausa</string>
+    <string name="widget_next">Canción siguiente</string>
+    <string name="widget_like">Añadir a Me gusta</string>
+    <string name="widget_unlike">Quitar de Me gusta</string>
+</resources>

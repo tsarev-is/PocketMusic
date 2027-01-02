@@ -115,8 +115,8 @@ internal static class AndroidLanguage
 
     /// <summary>
     /// A context whose Android resources (widget, notifications, Android Auto texts in <c>values*/strings.xml</c>) use the interface
-    /// language: when the app follows a system whose first language is neither English nor Russian, Android would otherwise take
-    /// Russian from further down the list while the interface is English.
+    /// language: when the app follows a system whose first language the interface does not have, Android would otherwise take
+    /// another one from further down the list while the interface is English.
     /// </summary>
     /// <param name="context">
     /// The base context given to <c>AttachBaseContext</c>.
