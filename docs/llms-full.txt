@@ -10,7 +10,7 @@ Music player for Android, Linux and Windows
 Pocket Music plays your collection, downloads the songs you are missing and makes mixes to your taste. Your phone and computer stay in sync by themselves.
 
 Download
-Version 1.1.0 · 27 December 2026 · All files
+Version 1.2.0 · 2 January 2027 · All files
 
 - Free
 
@@ -125,7 +125,7 @@ All questions and answers
 Take the app, bring your history from Spotify or YouTube Music, and the first mixes are on their way.
 
 Download
-Version 1.1.0 · 27 December 2026 · All files
+Version 1.2.0 · 2 January 2027 · All files
 
 ## Download Pocket Music for Android, Linux and Windows
 
@@ -137,7 +137,7 @@ Android 14 or newer, 64-bit ARM processor (arm64).
 
 Download APK
 
-Version 1.1.0 · about 60 MB
+Version 1.2.0 · about 60 MB
 
 - Open the file.
 
@@ -153,7 +153,7 @@ Android step by step
 
 Download AppImage
 
-Version 1.1.0 · about 140 MB
+Version 1.2.0 · about 140 MB
 
 - Allow the file to run, in its properties or with chmod +x.
 
@@ -169,7 +169,7 @@ More about Linux
 
 Download installer
 
-Version 1.1.0 · about 75 MB
+Version 1.2.0 · about 75 MB
 
 - Run the file.
 
@@ -1007,7 +1007,7 @@ Cover Art Archive | A release ID | Album covers
 
 LRCLIB | Artist, title, album and duration | Lyrics
 
-ListenBrainz and MusicBrainz | Artist IDs, once a day on Wi-Fi. For an artist without one, MusicBrainz gets the name and the title of one track | Similar artists and new releases
+ListenBrainz and MusicBrainz | Artist IDs, once a day on Wi-Fi. For an artist without one, the name and the title of one track | Similar artists and new releases
 
 YouTube Music | Your search query, a track ID, artist names when looking for new music, artist and title of tracks LRCLIB has no lyrics for | Search, downloads, new music in mixes, covers for albums without one, lyrics
 
