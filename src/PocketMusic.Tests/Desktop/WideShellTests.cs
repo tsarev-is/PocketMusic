@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Lyrics;
 using PocketMusic.DesignSystem;
@@ -84,6 +85,28 @@ public sealed class WideShellTests
         Assert.That(open.CornerRadius, Is.EqualTo(default(CornerRadius)));
         Assert.That(shell.BoundsInWindow(open).X, Is.Zero);
         Assert.That(shell.BoundsInWindow(open.GetVisualDescendants().OfType<Artwork>().Single()).X, Is.EqualTo(16).Within(.5));
+    }
+
+    [AvaloniaTest]
+    public async Task ATabThatWasLeft_StaysPlain_AfterTheColorsOfTheAppChange()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1200);
+        foreach (var tab in new[] { "TabButton.Search", "TabButton.Library", "TabButton.Home" })
+        {
+            shell.Click(tab);
+        }
+
+        shell.Window.RequestedThemeVariant = shell.Window.ActualThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+        shell.Pump();
+
+        var selected = shell.Get<Button>("TabButton.Home");
+        Assert.That(selected.IsSet(Button.BackgroundProperty), Is.True);
+        foreach (var left in new[] { "TabButton.Search", "TabButton.Library" }.Select(shell.Get<Button>))
+        {
+            Assert.That(left.IsSet(Button.BackgroundProperty) && Equals(left.Background, selected.Background), Is.False, left.Name);
+            Assert.That(left.GetVisualDescendants().OfType<PmIcon>().First().Foreground, Is.Not.EqualTo(selected.GetVisualDescendants().OfType<PmIcon>().First().Foreground), left.Name);
+        }
     }
 
     [AvaloniaTest]

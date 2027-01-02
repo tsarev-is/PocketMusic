@@ -82,6 +82,7 @@ public sealed class ShellView : UserControl, IShellSurface
     private readonly Grid _nowPlayingLayer = new() { Name = "NowPlayingLayer", IsVisible = false };
     private readonly Dictionary<TabViewModel, Grid> _tabPanels = [];
     private readonly Dictionary<TabViewModel, Button> _tabButtonsById = [];
+    private readonly Dictionary<TabViewModel, IDisposable[]> _tabColors = [];
     private readonly InsetsHost _insets = new();
     private readonly NameScope _names = new();
     private TimeProvider _clock = Ui.Service<TimeProvider>() ?? TimeProvider.System;
@@ -345,6 +346,7 @@ public sealed class ShellView : UserControl, IShellSurface
         _queueColumn.TryCloseTop();
         _tabPanels.Clear();
         _tabButtonsById.Clear();
+        _tabColors.Clear();
         _nowPlayingLayer.Children.Clear();
         _aboveSheets.Children.Clear();
         if (_model is not { } model)
@@ -791,20 +793,19 @@ public sealed class ShellView : UserControl, IShellSurface
         var color = tab.IsSelected ? "Accent" : "Text.Secondary";
         // On a computer the button colors both, and the one under the pointer lights up.
         button.Classes.Set("nav", _wide);
-        if (_wide && !tab.IsSelected)
+        foreach (var former in _tabColors.GetValueOrDefault(tab, []))
         {
-            icon.ClearValue(TextBlock.ForegroundProperty);
-            label.ClearValue(TextBlock.ForegroundProperty);
-        }
-        else
-        {
-            icon.Role(TextBlock.ForegroundProperty, color);
-            label.Role(TextBlock.ForegroundProperty, color);
+            former.Dispose();
         }
 
+        _tabColors[tab] = _wide && !tab.IsSelected ? [] :
+        [
+            icon.Role(TextBlock.ForegroundProperty, color),
+            label.Role(TextBlock.ForegroundProperty, color),
+            .. _wide ? new[] { button.Role(BackgroundProperty, "Surface2") } : [],
+        ];
+
         label.FontWeight = tab.IsSelected ? FontWeight.SemiBold : FontWeight.Normal;
-        if (_wide && tab.IsSelected) button.Role(BackgroundProperty, "Surface2");
-        else button.ClearValue(BackgroundProperty);
     }
 
     // A static dot at the corner of the icon: something behind the tab waits for the owner.

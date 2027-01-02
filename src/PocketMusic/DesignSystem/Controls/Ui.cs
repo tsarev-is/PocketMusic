@@ -181,7 +181,11 @@ internal static class Ui
         return button;
     }
 
-    internal static void Role(this StyledElement element, AvaloniaProperty property, string key) =>
+    /// <summary>
+    /// Gives a property a color of the design, which follows the theme and the cover. To take it away again, dispose the result: after
+    /// <see cref="AvaloniaObject.ClearValue(AvaloniaProperty)"/> alone the next change of the colors would bring it back.
+    /// </summary>
+    internal static IDisposable Role(this StyledElement element, AvaloniaProperty property, string key) =>
         element.Bind(property, element.GetResourceObservable(key));
 
     internal static void Place(this Grid grid, Control control, int column, int row = 0)

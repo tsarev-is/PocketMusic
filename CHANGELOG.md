@@ -21,6 +21,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 - A mix no longer stays on Home for days with the same tracks. When a kind of music had no new mix, its card kept the old one for up to two weeks, beside the new ones.
 - Music that you play much and also skip much is back in the mixes. After enough skips, a whole kind of music could go from them.
+- Desktop: only the open page is marked at the side. After a change of the theme or of the colors, the pages you had left were marked as well.
 
 ## [1.1.0] - 2026-12-27
 

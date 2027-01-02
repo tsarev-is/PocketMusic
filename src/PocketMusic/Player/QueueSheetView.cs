@@ -34,6 +34,7 @@ public sealed class QueueSheetView : ItemsControl
     private TopLevel? _inputRoot;
     private bool _keyboardInput;
     private Control? _dragged;
+    private IDisposable? _lifted;
     private double _viewportY;
     private double _grab;
     private IInputElement? _activeBefore;
@@ -144,7 +145,7 @@ public sealed class QueueSheetView : ItemsControl
         // The lifted row has a surface of its own: it passes over the others without mixing its text with theirs.
         if (_dragged is Panel lifted)
         {
-            lifted.Role(Panel.BackgroundProperty, "Surface3");
+            _lifted = lifted.Role(Panel.BackgroundProperty, "Surface3");
         }
         _model.DragStarted();
         _autoScroll.Start();
@@ -226,11 +227,8 @@ public sealed class QueueSheetView : ItemsControl
         {
             _dragged.RenderTransform = null;
             _dragged.ZIndex = 0;
-            if (_dragged is Panel lifted)
-            {
-                lifted.ClearValue(Panel.BackgroundProperty);
-            }
-
+            _lifted?.Dispose();
+            _lifted = null;
             _dragged = null;
             KeyboardNavigation.SetTabOnceActiveElement(this, _activeBefore);
             _activeBefore = null;
